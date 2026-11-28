@@ -83,7 +83,16 @@ final class ChatHeads {
     private static boolean loaded, touching;
     /** Spread out (true) or in one stack (false, the usual way while there's more than one). */
     private static boolean spread;
-    private static final Runnable restack = () -> { if (spread && !touching) { spread = false; draw(); } };
+    private static final Runnable restack = () -> { if (spread && !touching) { spread = false; draw(); afterLook(); } };
+    /** How strong they were before you spread them out to look (a step: see stage). */
+    private static int beforeLook = 1;
+    /**
+     * After a look or a move without opening a chat: back to how strong they were (faded stays faded),
+     * no stronger than settled, since you've seen them now.
+     */
+    private static void afterLook() { stage(Math.max(beforeLook, 1)); }
+    /** Checks only: stacks them again now, as a tap elsewhere or the timer would. */
+    static void restackForTests() { main().removeCallbacks(restack); restack.run(); }
     /** Full strength (0), half (1), faded (2). */
     private static int stage = 2;
     private static String floating = "";
@@ -233,7 +242,7 @@ final class ChatHeads {
         spot = new WindowManager.LayoutParams(dp(68), WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH, PixelFormat.TRANSLUCENT);
         // Spread out, a tap anywhere else stacks them again.
-        column.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE && spread) { main().removeCallbacks(restack); spread = false; draw(); } return false; });
+        column.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE && spread) { main().removeCallbacks(restack); spread = false; draw(); afterLook(); } return false; });
         column.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.setSystemGestureExclusionRects(List.of(new Rect(0, 0, r - l, b - t))));
         spot.gravity = Gravity.TOP | Gravity.START;
         spot.setTitle("Message Center chat heads");
@@ -280,7 +289,9 @@ final class ChatHeads {
             box.addView(badge, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP | Gravity.END));
         }
         box.setContentDescription("Floating chats: " + shown.size() + " chats" + (total > 0 ? ", " + total + " new" : "") + ". Tap to show them, or drag to move.");
-        box.setOnClickListener(v -> { spread = true; draw(); main().removeCallbacks(restack); main().postDelayed(restack, 6000); });
+        // Spread out to look: solid while they're spread, then back to how they were (see afterLook).
+        box.setOnClickListener(v -> { beforeLook = stage; spread = true; main().removeCallbacks(toHalf); main().removeCallbacks(toFaded); draw(); fadeTo(1f);
+            main().removeCallbacks(restack); main().postDelayed(restack, 6000); });
         box.setOnTouchListener(new Drag(shown.get(0)));
         stackBox = box; stacked = new ArrayList<>(shown.subList(0, behind + 1));
         if (trail != null) { box.setAlpha(0f); trail.box = box; }
@@ -367,14 +378,17 @@ final class ChatHeads {
                         lift = null; dropLifted();
                         if (over) { main().post(() -> remove(app, id)); return true; }
                         v.setAlpha(1f);
-                        stage(0); main().postDelayed(restack, 6000);
+                        fadeTo(1f); main().postDelayed(restack, 6000); // still spread: solid until they stack again
                         return true;
                     }
                     if (dragging && over) { main().post(() -> clear(app)); return true; }
                     if (dragging) settle();
-                    stage(0);
+                    // Moved, or about to spread or open: not a new message, so no stronger than before (a tap's click does the rest).
+                    if (spread) fadeTo(1f);
+                    else if (!click) { beforeLook = stage; afterLook(); }
                     if (spread && !click) main().postDelayed(restack, 6000);
-                    if (click) v.performClick();
+                    // A tap spreads the stack or opens a chat; if it did neither, they go back to how they were.
+                    if (click) { if (!spread) beforeLook = stage; v.performClick(); if (!spread && floating.isEmpty()) afterLook(); }
                     return true;
                 }
                 default: return false;
