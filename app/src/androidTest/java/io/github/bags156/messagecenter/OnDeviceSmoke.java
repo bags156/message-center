@@ -1380,6 +1380,12 @@ public final class OnDeviceSmoke extends Instrumentation {
             runOnMainSync(()->{heads[0]=ChatHeads.view();shown[0]=((android.view.ViewGroup)heads[0]).getChildCount();});
             check(shown[0]==2,"Tapping the stack didn't spread the heads out ("+shown[0]+")");
             shoot("shot-chat-heads-spread");
+            // Looking without opening one: solid while spread, then stacked again as faded as they were before the look.
+            runOnMainSync(()->alpha[0]=heads[0].getAlpha());check(alpha[0]>0.95f,"Spread out, the heads aren't solid ("+alpha[0]+")");
+            runOnMainSync(ChatHeads::restackForTests);Thread.sleep(900);runOnMainSync(()->{heads[0]=ChatHeads.view();alpha[0]=heads[0].getAlpha();shown[0]=((android.view.ViewGroup)heads[0]).getChildCount();});
+            check(shown[0]==1&&Math.abs(alpha[0]-0.25f)<0.06f,"After a look without opening a chat, the heads didn't stack and fade back ("+shown[0]+", "+alpha[0]+", not 0.25)");
+            runOnMainSync(()->((android.view.ViewGroup)heads[0]).getChildAt(0).performClick());waitForIdleSync();Thread.sleep(300);
+            runOnMainSync(()->{heads[0]=ChatHeads.view();shown[0]=((android.view.ViewGroup)heads[0]).getChildCount();});check(shown[0]==2,"The stack didn't spread out again");
             // The chat's notification, as a new message would leave it: reading it in the floating window clears it.
             android.app.NotificationManager nm=ctx.getSystemService(android.app.NotificationManager.class);
             nm.createNotificationChannel(new android.app.NotificationChannel("smoke-heads","Smoke check",android.app.NotificationManager.IMPORTANCE_LOW));
