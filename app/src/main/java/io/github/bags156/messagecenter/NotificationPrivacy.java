@@ -38,7 +38,11 @@ final class NotificationPrivacy {
     /** What this chat's notifications show right now: while locked, no more than the lock screen choice allows. */
     static String mode(Context c, String chat) {
         String m = chosen(c, chat), lock = lockMode(c);
-        return SAME.equals(lock) || !locked(c) ? m : stricter(m, lock);
+        if (SAME.equals(lock) || !locked(c)) return m;
+        // In Android Auto the phone sits locked, and the car's screen is where messages are shown and read
+        // out: the lock screen choice would leave only "New message". Chats kept off the car keep it.
+        if (CarLink.connected(c) && !new ChatSettings(c).hiddenFromCar(chat)) return m;
+        return stricter(m, lock);
     }
 
     static final String LOCK_KEY = "notification_lock", SAME = "same";
