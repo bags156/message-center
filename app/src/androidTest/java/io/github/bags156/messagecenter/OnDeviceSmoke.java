@@ -445,6 +445,11 @@ public final class OnDeviceSmoke extends Instrumentation {
                 .put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","Are you up?")))),0,true);}
         nm.notify("chat:lock-loop",1,new android.app.Notification.Builder(ctx,"paired-messages").setSmallIcon(android.R.drawable.sym_action_chat).setContentTitle("Lou Lock").setContentText("Are you up?").build());
         try{NotificationPrivacy.set(ctx,NotificationPrivacy.ALL);NotificationPrivacy.setLockMode(ctx,NotificationPrivacy.NAME);NotificationPrivacy.lockedForChecks=true;
+            // In Android Auto the phone sits locked: the car still gets what was said (so it can read it out), unless the chat's kept off the car.
+            check(NotificationPrivacy.NAME.equals(NotificationPrivacy.mode(ctx,"lock-loop")),"The lock screen choice doesn't apply while locked");
+            try{CarLink.connectedForTests=true;check(NotificationPrivacy.ALL.equals(NotificationPrivacy.mode(ctx,"lock-loop")),"In Android Auto, notifications still hide what was said (it reads out only \"New message\")");
+                new ChatSettings(ctx).setHiddenFromCar("lock-loop",true);check(NotificationPrivacy.NAME.equals(NotificationPrivacy.mode(ctx,"lock-loop")),"A chat kept off the car shows what was said on the lock screen while driving");}
+            finally{CarLink.connectedForTests=null;new ChatSettings(ctx).setHiddenFromCar("lock-loop",false);}
             PairedService.refreshChatNotifications(ctx);Thread.sleep(1200);long locked=postTime(nm,"chat:lock-loop");
             check(locked>0,"The chat's notification wasn't redrawn as the phone locked");
             for(int i=0;i<3;i++){PairedService.refreshChatNotifications(ctx);Thread.sleep(700);}

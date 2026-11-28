@@ -15,8 +15,15 @@ final class CarLink {
     static final String STATE = "CarConnectionState";
     static volatile Boolean connectedForTests;
 
+    private static volatile long checkedAt; private static volatile boolean lastAnswer;
+    /** Asked often (each notification's privacy), so an answer is reused for a few seconds. */
     static boolean connected(Context c) {
         Boolean forced = connectedForTests; if (forced != null) return forced;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (checkedAt != 0 && now - checkedAt < 3000) return lastAnswer;
+        boolean answer = ask(c); lastAnswer = answer; checkedAt = now; return answer;
+    }
+    private static boolean ask(Context c) {
         try (Cursor q = c.getContentResolver().query(HOST, new String[]{STATE}, null, null, null)) {
             if (q == null || !q.moveToFirst()) return false;
             int column = q.getColumnIndex(STATE);

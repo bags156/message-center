@@ -955,7 +955,12 @@ public final class PairedService extends Service {
             .setSemanticAction(forCar?Notification.Action.SEMANTIC_ACTION_MARK_AS_READ:Notification.Action.SEMANTIC_ACTION_NONE).addExtras(noUi()).build();
     }
     /** Sends a reply typed into a notification, or saves it to send once connected. */
+    /** "Sent by voice" note on replies from Android Auto (Settings › Messages), like iPhones' "Sent with Siri". */
+    static final String VOICE_NOTE="\n\u2014 sent by voice";
+    static boolean voiceNoteOn(Context context){return context.getSharedPreferences("paired",MODE_PRIVATE).getBoolean("voice_note",true);}
     static void replyFromNotification(Context context,String chat,String text,Runnable done) {
+        // A reply from Android Auto was dictated (the car only takes spoken replies): say so, so typos make sense.
+        if(CarLink.connected(context)&&voiceNoteOn(context))text=text+VOICE_NOTE;
         PairedService s=current;
         if(s==null||!s.ready||s.store.chat(chat)==null){new Outbox(context).add(chat,text,"");if(s!=null){s.changed("OUTBOX");s.showReply(chat,text,"will send when connected");}else{try{start(context);}catch(Exception ignored){}}done.run();return;}
         JSONObject c=s.store.chat(chat);
