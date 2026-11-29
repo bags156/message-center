@@ -2272,6 +2272,11 @@ public final class OnDeviceSmoke extends Instrumentation {
         runOnMainSync(()->{try{for(Object person:(java.util.List<?>)field("people").get(a)){java.lang.reflect.Field n=person.getClass().getDeclaredField("name");n.setAccessible(true);names.add((String)n.get(person));}}catch(Exception e){throw new RuntimeException(e);}});
         int lastNamed=-1,firstNumber=names.size();for(int i=0;i<names.size();i++){if(ContactSearch.numberLike(names.get(i)))firstNumber=Math.min(firstNumber,i);else lastNamed=i;}
         check(names.contains("Jordan Example")&&firstNumber<names.size()&&lastNamed<firstNumber,"Number-only contacts aren't after everyone with a name ("+lastNamed+" vs "+firstNumber+" of "+names.size()+")");
+        // Typing straight after the screen opens (the whole list to show), each letter timed until the app is idle again, drawing included.
+        runOnMainSync(()->{try{queryF.set(a,"");}catch(Exception e){throw new RuntimeException(e);}});onMain(a,"newChat");
+        android.widget.EditText fresh=(android.widget.EditText)field("contactSearch").get(a);java.util.List<Long> opened=new java.util.ArrayList<>();
+        for(char ch:"person 4".toCharArray()){long t0=System.nanoTime();runOnMainSync(()->fresh.append(String.valueOf(ch)));waitForIdleSync();opened.add((System.nanoTime()-t0)/1_000_000);}
+        note("PROBE contact typing after opening: "+opened+" ms to idle");
         runOnMainSync(()->{try{search.setText("");phoneF.set(a,null);googleF.set(a,null);queryF.set(a,"");field("people").set(a,null);field("frequentPeople").set(a,null);}catch(Exception e){throw new RuntimeException(e);}});
         try(PairedStore store=new PairedStore(getTargetContext())){store.deleteChat("riley");store.deleteChat("nameless");}
         onMain(a,"inbox");}
