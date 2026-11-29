@@ -4106,7 +4106,10 @@ public class PairedActivity extends Activity {
         pickedChips=null;groupNext=null;
         if(groupMode){android.widget.HorizontalScrollView hs=new android.widget.HorizontalScrollView(this);hs.setHorizontalScrollBarEnabled(false);hs.setClipToPadding(false);
             pickedChips=row();pickedChips.setPadding(dp(16),0,dp(16),dp(6));hs.addView(pickedChips);root.addView(hs,new LinearLayout.LayoutParams(-1,-2));renderPicked();}
-        scroll=new ScrollView(this);items=vertical();items.setPadding(dp(8),0,dp(8),dp(96));scroll.addView(items);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        // A recycling list: only the rows on screen are drawn, so a letter never waits behind hundreds of them.
+        contactList=new android.widget.ListView(this);contactList.setDivider(null);contactList.setSelector(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        contactList.setCacheColorHint(Color.TRANSPARENT);contactList.setPadding(dp(8),0,dp(8),dp(96));contactList.setClipToPadding(false);
+        contactEntries.clear();contactsShownFor=null;contactList.setAdapter(contactAdapter);root.addView(contactList,new LinearLayout.LayoutParams(-1,0,1));
         if(groupMode){groupNext=text("",16,onFab,true);groupNext.setGravity(Gravity.CENTER);groupNext.setPadding(0,dp(14),0,dp(14));pressDim(groupNext);
             groupNext.setOnClickListener(v->{if(picked.size()>=2)nameGroup();});
             LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-1,-2);np.setMargins(dp(16),dp(4),dp(16),dp(12));root.addView(groupNext,np);updateGroupNext();}
@@ -4149,42 +4152,71 @@ public class PairedActivity extends Activity {
     private void watchCalls(boolean on){android.content.ContentResolver r=getContentResolver();if(callWatch!=null){try{r.unregisterContentObserver(callWatch);}catch(Exception ignored){}callWatch=null;}
         if(!on||!callsOn())return;callWatch=new android.database.ContentObserver(ui){@Override public void onChange(boolean self){if(screen.equals("chat")&&!chatId.isEmpty())loadCalls(chatId);}};
         try{r.registerContentObserver(android.provider.CallLog.Calls.CONTENT_URI,true,callWatch);}catch(Exception e){callWatch=null;}}
-    /** Which drawing of the list is current: rows still being added for an older one stop. */
-    private int contactsDrawn;
-    private void renderContacts(){if(items==null||!screen.equals("newchat"))return;int draw=++contactsDrawn;items.removeAllViews();String q=contactQuery.trim(),number=ChatText.normalizeNumber(q);
+    /**
+     * The new-conversation list: its fixed rows (Create group, Use a number, labels, notes) as views,
+     * and people, whose rows are made only as they scroll into view and reused after.
+     */
+    private android.widget.ListView contactList;private final List<Object> contactEntries=new ArrayList<>();
+    /** What the list was last drawn for: a new search starts back at the top. */
+    private String contactsShownFor;
+    private final android.widget.BaseAdapter contactAdapter=new android.widget.BaseAdapter(){
+        public int getCount(){return contactEntries.size();}public Object getItem(int i){return contactEntries.get(i);}public long getItemId(int i){return i;}
+        @Override public int getViewTypeCount(){return 1;}
+        // Fixed rows are never handed to another position.
+        @Override public int getItemViewType(int i){return contactEntries.get(i) instanceof View?android.widget.AdapterView.ITEM_VIEW_TYPE_IGNORE:0;}
+        public View getView(int i,View reuse,android.view.ViewGroup parent){Object e=contactEntries.get(i);if(e instanceof View)return (View)e;
+            ContactHolder h=reuse!=null&&reuse.getTag() instanceof ContactHolder?(ContactHolder)reuse.getTag():new ContactHolder();h.bind((Person)e);return h.view;}};
+    /** One person's row, made once and shown for whoever scrolls into its place. */
+    private final class ContactHolder{final LinearLayout view;final FrameLayout face;final ImageView outline;final TextView letter,name,detail,check;Person person;
+        ContactHolder(){view=row();view.setPadding(dp(8),dp(8),dp(8),dp(8));pressable(view);
+            face=new FrameLayout(PairedActivity.this);
+            // Known only by their number: a person outline, not the number's first digit.
+            outline=new ImageView(PairedActivity.this);outline.setImageResource(R.drawable.ic_person);outline.setImageTintList(ColorStateList.valueOf(Color.WHITE));int pad=Math.round(dp(44)*0.22f);outline.setPadding(pad,pad,pad,pad);
+            face.addView(outline,new FrameLayout.LayoutParams(-1,-1));
+            letter=text("",Math.round(44*0.42f),Color.WHITE,false);letter.setGravity(Gravity.CENTER);face.addView(letter,new FrameLayout.LayoutParams(-1,-1));
+            view.addView(face,new LinearLayout.LayoutParams(dp(44),dp(44)));
+            LinearLayout texts=vertical();texts.setPadding(dp(16),0,dp(8),0);name=text("",17,ink,false);detail=text("",14,muted,false);texts.addView(name);texts.addView(detail);
+            view.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
+            if(groupMode){check=text("",18,onFab,true);check.setGravity(Gravity.CENTER);view.addView(check,new LinearLayout.LayoutParams(dp(26),dp(26)));}else check=null;
+            view.setTag(this);view.setOnClickListener(v->tapped());}
+        String label(){return person.name.startsWith("Use ")?person.number:person.name;}
+        void bind(Person p){person=p;face.setBackground(oval(PairedProtocol.color(p.hex,Avatars.fallbackColor(p.name))));
+            outline.setVisibility(p.unnamed?View.VISIBLE:View.GONE);letter.setVisibility(p.unnamed?View.GONE:View.VISIBLE);if(!p.unnamed)letter.setText(PairedProtocol.initial(p.name));
+            name.setText(p.name);boolean more=!p.formatted.isEmpty()&&!p.formatted.equals(p.name);detail.setText(more?p.formatted:"");detail.setVisibility(more?View.VISIBLE:View.GONE);
+            if(check!=null){boolean on=picked.containsKey(p.number);tick(check,on);view.setContentDescription(label()+(on?", in the group":""));}}
+        void tapped(){Person p=person;if(p==null)return;if(check==null){startChat(p.number);return;}
+            String label=label();boolean on=!picked.containsKey(p.number);if(on){picked.put(p.number,label);pickedHex.put(p.number,p.hex);}else{picked.remove(p.number);pickedHex.remove(p.number);}
+            view.setContentDescription(label+(on?", in the group":""));
+            // Picked from a search: the search empties for the next person. Picked from the list: it stays where it was.
+            if(!contactQuery.trim().isEmpty()&&contactSearch!=null)contactSearch.setText("");else tick(check,on);
+            renderPicked();updateGroupNext();}}
+    private void renderContacts(){if(contactList==null||!screen.equals("newchat"))return;List<Object> list=new ArrayList<>();String q=contactQuery.trim(),number=ChatText.normalizeNumber(q);
         if(!groupMode&&q.isEmpty()){LinearLayout g=row();g.setPadding(dp(8),dp(10),dp(8),dp(10));pressable(g);FrameLayout face=new FrameLayout(this);face.setBackground(oval(fab));
             ImageView icon=new ImageView(this);icon.setImageResource(R.drawable.ic_people);icon.setImageTintList(ColorStateList.valueOf(onFab));icon.setPadding(dp(10),dp(10),dp(10),dp(10));
             face.addView(icon,new FrameLayout.LayoutParams(-1,-1));g.addView(face,new LinearLayout.LayoutParams(dp(44),dp(44)));
             LinearLayout texts=vertical();texts.setPadding(dp(16),0,dp(8),0);texts.addView(text("Create group",17,ink,false));texts.addView(text("Two or more people",14,muted,false));g.addView(texts);
-            g.setOnClickListener(v->{groupMode=true;picked.clear();pickedHex.clear();groupName="";contactQuery="";newChat();});items.addView(g);}
+            g.setOnClickListener(v->{groupMode=true;picked.clear();pickedHex.clear();groupName="";contactQuery="";newChat();});list.add(g);}
         // Picked people stay in their places in the list, ticked (and up top as chips).
         Set<String> shown=new HashSet<>();
-        if(!number.isEmpty()&&!picked.containsKey(number)){items.addView(contactRow("Use "+number,number,"",""));shown.add(number);}
+        if(!number.isEmpty()&&!picked.containsKey(number)){list.add(contactRow("Use "+number,number,"",""));shown.add(number);}
         // Without the contacts permission, only Google's partial list can be searched; one row to fix that.
-        if(!PhoneContacts.allowed(this))items.addView(allowContactsRow());
+        if(!PhoneContacts.allowed(this))list.add(allowContactsRow());
         String ql=ContactSearch.fold(q),qd=ChatText.digits(q);
         List<Person> rows=new ArrayList<>();int frequent=0;
         if(q.isEmpty()&&frequentPeople!=null)for(Person p:frequentPeople)if(shown.add(p.number))rows.add(p);
         frequent=rows.size();
-        // Best matches first (by how well they match); ties keep the list's own (alphabetical) order.
+        // Best matches first (by how well they match); ties keep the list's own (alphabetical) order. Everyone who matches is listed.
         List<List<Person>> byScore=new ArrayList<>();for(int i=0;i<4;i++)byScore.add(new ArrayList<>());
         if(people!=null)for(Person p:people){if(shown.contains(p.number))continue;int sc=ContactSearch.score(p.folded,p.nick,p.digits,ql,qd);if(sc<0)continue;byScore.get(Math.min(sc,3)).add(p);shown.add(p.number);}
-        int max=q.isEmpty()?600:80,hits=0;for(List<Person> group:byScore)for(Person p:group)if(hits<max){rows.add(p);hits++;}
+        for(List<Person> group:byScore)rows.addAll(group);
         boolean loading=people==null||phoneContacts==null&&PhoneContacts.allowed(this)||contacts==null&&!contactsFailed;
         if(rows.isEmpty()){
-            if(loading)items.addView(sectionLabel("Loading contacts…"));
-            else if(!q.isEmpty()&&number.isEmpty()){TextView none=text("No one called “"+q+"”. Type their number to message them.",15,muted,false);none.setPadding(dp(8),dp(16),dp(8),dp(8));items.addView(none);}}
-        if(contactsFailed&&phoneContacts==null){TextView note=text("Google Messages didn't send its contact list. You can still type a number.",13,muted,false);note.setPadding(dp(8),dp(12),dp(8),dp(4));items.addView(note);}
-        contactRows(draw,rows,frequent,0);}
-    /**
-     * The people, a screenful now and the rest a few at a time after, so the next letter you type is
-     * never waiting behind hundreds of rows. A newer drawing stops this one.
-     */
-    private void contactRows(int draw,List<Person> rows,int frequent,int from){if(draw!=contactsDrawn||items==null||!screen.equals("newchat"))return;
-        int end=Math.min(rows.size(),from+(from==0?16:30));
-        for(int i=from;i<end;i++){if(i==0&&frequent>0)items.addView(sectionLabel("Frequent"));if(i==frequent)items.addView(sectionLabel(contactQuery.trim().isEmpty()?"All contacts":"Contacts"));
-            Person p=rows.get(i);items.addView(contactRow(p.name,p.number,p.formatted,p.hex));}
-        if(end<rows.size()){int next=end;ui.post(()->contactRows(draw,rows,frequent,next));}}
+            if(loading)list.add(sectionLabel("Loading contacts…"));
+            else if(!q.isEmpty()&&number.isEmpty()){TextView none=text("No one called “"+q+"”. Type their number to message them.",15,muted,false);none.setPadding(dp(8),dp(16),dp(8),dp(8));list.add(none);}}
+        if(contactsFailed&&phoneContacts==null){TextView note=text("Google Messages didn't send its contact list. You can still type a number.",13,muted,false);note.setPadding(dp(8),dp(12),dp(8),dp(4));list.add(note);}
+        for(int i=0;i<rows.size();i++){if(i==0&&frequent>0)list.add(sectionLabel("Frequent"));if(i==frequent)list.add(sectionLabel(q.isEmpty()?"All contacts":"Contacts"));list.add(rows.get(i));}
+        contactEntries.clear();contactEntries.addAll(list);contactAdapter.notifyDataSetChanged();
+        if(!q.equals(contactsShownFor)){contactsShownFor=q;contactList.setSelection(0);}}
     /**
      * Everyone to search: this phone's contacts, then anyone else from Google's list or your chats,
      * one row per number. Google often sends a number with no name, so names are filled in from
