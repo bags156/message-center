@@ -93,4 +93,17 @@ public class ArrivalPlanTest {
         org.junit.Assert.assertEquals(java.util.Arrays.asList("a"), ArrivalPlan.repeats(java.util.Arrays.asList(b, a)));
         org.junit.Assert.assertTrue(ArrivalPlan.repeats(java.util.Arrays.asList(a, leave, other)).isEmpty());
     }
+    @org.junit.Test public void placesFoundBySearchAreSizedToFit() {
+        // A town's point is its middle: the whole town counts.
+        org.junit.Assert.assertEquals(ArrivalPlan.TOWN_M, ArrivalPlan.sizeFor(null, "Morrilton", "Morrilton"), 0);
+        org.junit.Assert.assertEquals(ArrivalPlan.TOWN_M, ArrivalPlan.sizeFor(null, null, "Morrilton"), 0);
+        // A street address is a spot.
+        org.junit.Assert.assertEquals(ArrivalPlan.RADIUS_M, ArrivalPlan.sizeFor("Broadway Street", "201", "Morrilton"), 0);
+        // A park or a neighborhood: a bit wider.
+        org.junit.Assert.assertEquals(ArrivalPlan.NEARBY_M, ArrivalPlan.sizeFor(null, "Petit Jean State Park", "Morrilton"), 0);
+        org.junit.Assert.assertEquals(ArrivalPlan.NEARBY_M, ArrivalPlan.sizeFor(null, "Ozark National Forest", null), 0);
+        org.junit.Assert.assertEquals(ArrivalPlan.RADIUS_M, ArrivalPlan.snap(150), 0);
+        org.junit.Assert.assertEquals(ArrivalPlan.NEARBY_M, ArrivalPlan.snap(1000), 0);
+        org.junit.Assert.assertEquals(ArrivalPlan.TOWN_M, ArrivalPlan.snap(5000), 0);
+    }
 }

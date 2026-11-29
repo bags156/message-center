@@ -3452,7 +3452,7 @@ public class PairedActivity extends Activity {
         if(!getSystemService(android.location.LocationManager.class).isLocationEnabled()){toast("Turn on Location in your phone's settings first.");return;}
         List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
         for(JSONObject p:Arrivals.places(this)){labels.add("📍 "+p.optString("name"));actions.add(()->arrivalDetails(id,p,-1));}
-        labels.add("Where I am now…");actions.add(()->currentLocation(loc->{if(loc==null){toast("Couldn't find your location. Try again outside or with Wi-Fi on.");return;}namePlace(id,loc.getLatitude(),loc.getLongitude(),Arrivals.places(this).isEmpty()?"Home":"",0);}));
+        labels.add("Where I am now…");actions.add(()->currentLocation(loc->{if(loc==null){toast("Couldn't find your location. Try again outside or with Wi-Fi on.");return;}namePlace(id,loc.getLatitude(),loc.getLongitude(),Arrivals.places(this).isEmpty()?"Home":"",0,ArrivalPlan.RADIUS_M);}));
         labels.add("Search for an address…");actions.add(()->searchPlace(id));
         menuSheet("Text "+arrivalWho(id)+" when I arrive at…",labels,actions);}
     /** Your location now (or the last one Android knows), or null; on the main thread. */
@@ -3470,21 +3470,28 @@ public class PairedActivity extends Activity {
             toast("Searching…");new android.location.Geocoder(this).getFromLocationName(text,5,new android.location.Geocoder.GeocodeListener(){
                 @Override public void onGeocode(List<android.location.Address> found){ui.post(()->{if(found.isEmpty()){toast("Nothing found for “"+text+"”.");return;}List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
                     for(android.location.Address a:found){String line=a.getMaxAddressLineIndex()>=0?a.getAddressLine(0):text;labels.add(line);String suggest=a.getFeatureName()!=null&&!a.getFeatureName().matches("\\d+")?a.getFeatureName():text;
-                        actions.add(()->namePlace(id,a.getLatitude(),a.getLongitude(),suggest,-1));}
+                        float size=ArrivalPlan.sizeFor(a.getThoroughfare()!=null?a.getThoroughfare():a.getSubThoroughfare(),a.getFeatureName(),a.getLocality());
+                        actions.add(()->namePlace(id,a.getLatitude(),a.getLongitude(),suggest,-1,size));}
                     menuSheet("Which one?",labels,actions);});}
                 @Override public void onError(String message){ui.post(()->toast("Address search didn't work. Check your connection, or go there and choose “Where I am now”."));}});}).show();q.requestFocus();}
     /** metersAway: how far you are from it now (0 when it's where you are), or -1 to find out. */
-    private void namePlace(String id,double lat,double lng,String suggested,double metersAway){EditText name=input("Name it: Home, Work, Gym…");name.setSingleLine(true);name.setText(suggested);name.setSelection(name.getText().length());
+    private void namePlace(String id,double lat,double lng,String suggested,double metersAway,float size){EditText name=input("Name it: Home, Work, Gym…");name.setSingleLine(true);name.setText(suggested);name.setSelection(name.getText().length());
         FrameLayout box=new FrameLayout(this);box.setPadding(dp(20),dp(8),dp(20),0);box.addView(name);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Save this place").setView(box).setNegativeButton("Cancel",null).setPositiveButton("Next",null).create();
         dialog.setOnShowListener(x->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String n=name.getText().toString().trim();if(n.isEmpty()){name.setError("Give it a name");return;}
-            dialog.dismiss();arrivalDetails(id,Arrivals.savePlace(this,n,lat,lng),metersAway);}));dialog.show();name.requestFocus();}
+            dialog.dismiss();arrivalDetails(id,Arrivals.savePlace(this,n,lat,lng,size),metersAway);}));dialog.show();name.requestFocus();}
     /** When (arriving or leaving), what to say, once or every time, and an optional check-in time for arrivals. */
     private void arrivalDetails(String id,JSONObject place,double metersAway){String where=place.optString("name");LinearLayout box=vertical();box.setPadding(dp(20),dp(8),dp(20),0);
         android.widget.RadioGroup when=new android.widget.RadioGroup(this);when.setOrientation(LinearLayout.HORIZONTAL);
         android.widget.RadioButton arrive=new android.widget.RadioButton(this),leave=new android.widget.RadioButton(this);arrive.setText("When I arrive");leave.setText("When I leave");
         for(android.widget.RadioButton r:new android.widget.RadioButton[]{arrive,leave}){r.setId(View.generateViewId());r.setTextColor(ink);when.addView(r,new LinearLayout.LayoutParams(0,-2,1));}
         arrive.setChecked(true);box.addView(when);gap(box,6);
+        // How close counts as there: a town's point is only its middle, so a town is the whole town.
+        TextView sizeLabel=text("Counts as there",13,muted,false);sizeLabel.setPadding(dp(4),0,0,0);box.addView(sizeLabel);
+        android.widget.RadioGroup size=new android.widget.RadioGroup(this);float[] sizes={ArrivalPlan.RADIUS_M,ArrivalPlan.NEARBY_M,ArrivalPlan.TOWN_M};
+        String[] sizeNames={"At the spot","Within 1 km","Anywhere in town"};float current=ArrivalPlan.snap(place.optDouble("radius",ArrivalPlan.RADIUS_M));
+        for(int i=0;i<3;i++){android.widget.RadioButton r=new android.widget.RadioButton(this);r.setId(View.generateViewId());r.setText(sizeNames[i]);r.setTextColor(ink);r.setTag(sizes[i]);size.addView(r);if(sizes[i]==current)r.setChecked(true);}
+        box.addView(size);gap(box,6);
         EditText message=input("Message");message.setText(ArrivalPlan.defaultText(where));box.addView(message);
         android.widget.CheckBox every=new android.widget.CheckBox(this);every.setText("Every time");every.setTextColor(ink);LinearLayout.LayoutParams el=new LinearLayout.LayoutParams(-2,-2);el.topMargin=dp(8);box.addView(every,el);
         // Check-in: "if I'm not there by…", for a one-time arrival text.
@@ -3512,10 +3519,13 @@ public class PairedActivity extends Activity {
             boolean repeat=every.isChecked(),leaving=leave.isChecked(),checkIn=check.isChecked();String lateText=late.getText().toString().trim();
             if(checkIn&&deadline[0]<=System.currentTimeMillis()){toast("Pick the time you'll be there by.");pickTime.run();return;}
             if(checkIn&&lateText.isEmpty()){late.setError("Write what to send if you're late");return;}dialog.dismiss();
-            java.util.function.Consumer<Double> start=away->{String state=ArrivalPlan.startState(away,ArrivalPlan.RADIUS_M,leaving);
+            View sizeChosen=size.findViewById(size.getCheckedRadioButtonId());float radius=sizeChosen==null?ArrivalPlan.RADIUS_M:(Float)sizeChosen.getTag();
+            // The saved place remembers its size for next time.
+            JSONObject spot=radius==ArrivalPlan.snap(place.optDouble("radius",ArrivalPlan.RADIUS_M))&&place.has("radius")?place:Arrivals.savePlace(this,where,place.optDouble("lat"),place.optDouble("lng"),radius);
+            java.util.function.Consumer<Double> start=away->{String state=ArrivalPlan.startState(away,radius,leaving);
                 JSONObject kind=new JSONObject();try{kind.put("chat",id).put("place",where).put("on",leaving?ArrivalPlan.LEAVE:ArrivalPlan.ARRIVE);}catch(Exception ignored){}
                 boolean replacing=false;for(JSONObject o:Arrivals.forChat(this,id))if(ArrivalPlan.same(o,kind))replacing=true;
-                Arrivals.add(this,id,place,text,repeat,state,leaving,checkIn?deadline[0]:0,checkIn?lateText:"");String who=arrivalWho(id);
+                Arrivals.add(this,id,spot,text,repeat,state,leaving,checkIn?deadline[0]:0,checkIn?lateText:"");String who=arrivalWho(id);
                 toast((replacing?"Replaced the earlier one. ":"")+(leaving?(ArrivalPlan.AWAY_FIRST.equals(state)?"It'll text "+who+" when you leave "+where+", after you get there.":"It'll text "+who+" when you leave "+where+".")
                     :ArrivalPlan.AWAY_FIRST.equals(state)?"You're there now, so it'll text "+who+" the next time you arrive.":"It'll text "+who+" when you arrive at "+where+(checkIn?", or at the check-in time if you're not there.":".")));
                 if(screen.equals("chat"))renderMessages(false);};
@@ -3529,7 +3539,9 @@ public class PairedActivity extends Activity {
         String when=leaving?"leave "+place+(away?" (after you get there)":""):(away?"next ":"")+"arrive at "+place;
         String checkIn=a.optLong("deadline")<=0?"":a.optBoolean("lateSent")?" • late text sent":a.optLong("arrivedAt")>0?"":a.optBoolean("lateMissed")?" • the check-in time passed without the late text going":" • if you're not there by "+android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(a.optLong("deadline")))+": “"+a.optString("lateText")+"”";
         TextView s=text("🏁 Sends when you "+when+(a.optBoolean("everyTime")?" • every time":"")+checkIn+" • tap for options",12,muted,false);s.setGravity(Gravity.END);s.setPadding(0,dp(4),dp(6),0);items.addView(s,new LinearLayout.LayoutParams(-1,-2));
-        View.OnClickListener act=v->menuSheet("Text on arrival",java.util.Arrays.asList("Cancel it"),java.util.Arrays.<Runnable>asList(()->{Arrivals.cancel(this,id);renderMessages(false);}));
+        // A one-time text can go now (you're there, or close enough); either can be canceled.
+        View.OnClickListener act=v->{if(a.optBoolean("everyTime"))menuSheet("Text on arrival",java.util.Arrays.asList("Cancel it"),java.util.Arrays.<Runnable>asList(()->{Arrivals.cancel(this,id);renderMessages(false);}));
+            else menuSheet("Text on arrival",java.util.Arrays.asList("Send it now","Cancel it"),java.util.Arrays.<Runnable>asList(()->{Arrivals.sendNow(this,id);renderMessages(false);},()->{Arrivals.cancel(this,id);renderMessages(false);}));};
         b.setOnClickListener(act);s.setOnClickListener(act);}}
     /** Settings: what's watching, and the places you've saved. */
     private void arrivalSettings(){List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();

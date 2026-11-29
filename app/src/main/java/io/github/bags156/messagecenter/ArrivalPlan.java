@@ -18,6 +18,21 @@ import java.util.Locale;
 final class ArrivalPlan {
     /** How close counts as arrived: a house and its driveway, a small office building. */
     static final float RADIUS_M = 150f;
+    /** Bigger circles: "nearby" (a park, a neighborhood) and a whole town or city. */
+    static final float NEARBY_M = 1000f, TOWN_M = 5000f;
+    /**
+     * How big a place found by address search is: a street address is a spot; a town or city (its
+     * name is the result) is the whole town, since its point is only the middle of it; anything else
+     * (a park, a neighborhood) a bit wider than a spot.
+     */
+    static float sizeFor(String street, String feature, String locality) {
+        if (street != null && !street.trim().isEmpty()) return RADIUS_M;
+        boolean town = locality != null && !locality.trim().isEmpty();
+        if (town && (feature == null || feature.trim().isEmpty() || feature.trim().equalsIgnoreCase(locality.trim()))) return TOWN_M;
+        return NEARBY_M;
+    }
+    /** The nearest of the three sizes offered. */
+    static float snap(double radius) { return radius >= 2500 ? TOWN_M : radius >= 500 ? NEARBY_M : RADIUS_M; }
     static final long ONCE_FOR_MS = 24 * 3_600_000L;
     /** ARMED: the next arrival (or departure) sends. AWAY_FIRST: it waits for the opposite move first. */
     static final String ARMED = "armed", AWAY_FIRST = "away_first";

@@ -2221,6 +2221,14 @@ public final class OnDeviceSmoke extends Instrumentation {
         check(Arrivals.arrived(c,onTime.optString("id"),true)&&!Arrivals.late(c,onTime.optString("id")),"A late text went although you'd arrived");
         java.util.List<String> said=new java.util.ArrayList<>();for(JSONObject o:outbox.forChat("arrive"))said.add(o.optString("text"));
         check(said.contains("Leaving home now.")&&said.contains("Off now")&&said.contains("Not home yet, running late.")&&!said.contains("Running late"),"The leaving and check-in texts weren't queued right: "+said);
+        // A town counts as the whole town; the arrival takes the place's size. "Send it now" sends and stops waiting.
+        JSONObject town=Arrivals.savePlace(c,"Townsville",34.0,-92.0,ArrivalPlan.TOWN_M);
+        JSONObject inTown=Arrivals.add(c,"arrive",town,"Made it to Townsville!",false,ArrivalPlan.ARMED);
+        check(Math.abs(inTown.optDouble("radius")-ArrivalPlan.TOWN_M)<1,"An arrival at a town didn't take the town's size ("+inTown.optDouble("radius")+")");
+        check(Arrivals.sendNow(c,inTown.optString("id")),"Send it now didn't send the arrival text");
+        boolean sentByHand=false;for(JSONObject o:outbox.forChat("arrive"))if(o.optString("text").equals("Made it to Townsville!"))sentByHand=true;
+        check(sentByHand&&Arrivals.forChat(c,"arrive").stream().noneMatch(o->o.optString("id").equals(inTown.optString("id"))),"After Send it now, the text wasn't queued or still waits");
+        Arrivals.removePlace(c,"Townsville");
         // Setting another for the same chat and place replaces the earlier one (instead of two "Made it home!" texts).
         JSONObject first=Arrivals.add(c,"arrive",place,"Made it home!",false,ArrivalPlan.ARMED);
         JSONObject second=Arrivals.add(c,"arrive",place,"Made it home!",false,ArrivalPlan.ARMED,false,System.currentTimeMillis()+6_000,"Still on the way.");
