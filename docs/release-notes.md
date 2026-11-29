@@ -1,5 +1,5 @@
-Message Center 1.5.89.
+Message Center 1.5.90.
 
-- Chat heads fade back after a look. Tapping the stack to see who's there (without opening a chat) used to count as new activity: the heads went back to full strength, then stayed half-visible for the whole settled time before fading. Now they stay solid while spread out, and once they stack again they go back to how faded they were. Moving the heads works the same way.
+- Smoother contact search in New conversation. The list used to rebuild every row on each letter you typed, and when the screen opened it built up to 600 contact rows on the same thread that handles typing, so the first letters could stutter. It now draws only the rows on screen and reuses them as you scroll, so typing just changes what's shown. Everyone who matches is listed now (it used to stop at 80 for a search and 600 for the full list).
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.

@@ -2248,16 +2248,25 @@ public final class OnDeviceSmoke extends Instrumentation {
         check(shows.apply("Person 499","Person 499"),"The 500th contact can't be found (only part of the list is searched)");
         check(shows.apply("xqzv","No one called"),"No message when nobody matches");
         boolean asks=shows.apply("","Search all your contacts");check(asks==!PhoneContacts.allowed(a),"The \"Search all your contacts\" row "+(asks?"shows with":"is missing without")+" the contacts permission");
-        check(onList.test("Person 499"),"With nothing typed, the whole list isn't drawn (a few at a time)");
+        // With nothing typed, everyone is listed (drawn as they scroll into view): the last of 500 is there to scroll to.
+        android.widget.ListView list=(android.widget.ListView)field("contactList").get(a);int[] at={-1};
+        runOnMainSync(()->{for(int i=0;i<list.getCount();i++){Object e=list.getItemAtPosition(i);if(e instanceof android.view.View)continue;try{java.lang.reflect.Field n=e.getClass().getDeclaredField("name");n.setAccessible(true);if("Person 499".equals(n.get(e))){at[0]=i;break;}}catch(Exception x){throw new RuntimeException(x);}}});
+        check(at[0]>=0,"With nothing typed, the whole list isn't there to scroll through");
+        runOnMainSync(()->list.setSelection(at[0]));waitForIdleSync();check(onList.test("Person 499"),"Scrolling to the end of the list doesn't show the last contact");
+        int[] made={0};runOnMainSync(()->made[0]=list.getChildCount());check(made[0]<40,"The list made rows for people who aren't on screen ("+made[0]+")");
         // Typing fast: every letter lands, each is handled quickly, and the list ends up matching what was typed.
         String typed="person 49";java.util.List<Long> each=new java.util.ArrayList<>();
-        for(char ch:typed.toCharArray())runOnMainSync(()->{long t0=System.nanoTime();search.append(String.valueOf(ch));try{method("renderContacts").invoke(a);}catch(Exception e){throw new RuntimeException(e);}each.add((System.nanoTime()-t0)/1_000_000);});
+        // Each letter, timed through to the list laying out the rows it now shows.
+        runOnMainSync(()->list.setSelection(0));waitForIdleSync();
+        for(char ch:typed.toCharArray())runOnMainSync(()->{long t0=System.nanoTime();search.append(String.valueOf(ch));try{method("renderContacts").invoke(a);}catch(Exception e){throw new RuntimeException(e);}
+            list.measure(android.view.View.MeasureSpec.makeMeasureSpec(list.getWidth(),android.view.View.MeasureSpec.EXACTLY),android.view.View.MeasureSpec.makeMeasureSpec(list.getHeight(),android.view.View.MeasureSpec.EXACTLY));
+            list.layout(list.getLeft(),list.getTop(),list.getRight(),list.getBottom());each.add((System.nanoTime()-t0)/1_000_000);});
         waitForIdleSync();java.util.List<Long> sorted=new java.util.ArrayList<>(each);java.util.Collections.sort(sorted);long ms=sorted.get(sorted.size()/2),worst=sorted.get(sorted.size()-1);
         note("PROBE contact search: letters took "+each+" ms with "+phone.size()+" contacts");
         check(typed.contentEquals(search.getText()),"Typing fast lost letters ("+search.getText()+")");
         check(onList.test("Person 49")&&!onList.test("Person 12"),"After typing fast, the list doesn't match what was typed");
         // Typically, a letter is handled well within a frame or two; a single slow one on a busy emulator (a pause for memory) isn't the app.
-        check(ms<60&&worst<400,"Letters took "+each+" ms to handle with "+phone.size()+" contacts (the keyboard can drop letters)");
+        check(ms<40&&worst<400,"Letters took "+each+" ms to handle with "+phone.size()+" contacts (the keyboard can drop letters)");
         // Typing while contacts are still coming in: nothing typed is lost, and the match shows once they're ready.
         runOnMainSync(()->search.setText(""));waitForIdleSync();
         runOnMainSync(()->{try{method("peopleChanged").invoke(a);}catch(Exception e){throw new RuntimeException(e);}search.append("z");});runOnMainSync(()->search.append("o"));
@@ -2272,6 +2281,11 @@ public final class OnDeviceSmoke extends Instrumentation {
         runOnMainSync(()->{try{for(Object person:(java.util.List<?>)field("people").get(a)){java.lang.reflect.Field n=person.getClass().getDeclaredField("name");n.setAccessible(true);names.add((String)n.get(person));}}catch(Exception e){throw new RuntimeException(e);}});
         int lastNamed=-1,firstNumber=names.size();for(int i=0;i<names.size();i++){if(ContactSearch.numberLike(names.get(i)))firstNumber=Math.min(firstNumber,i);else lastNamed=i;}
         check(names.contains("Jordan Example")&&firstNumber<names.size()&&lastNamed<firstNumber,"Number-only contacts aren't after everyone with a name ("+lastNamed+" vs "+firstNumber+" of "+names.size()+")");
+        // Typing straight after the screen opens (the whole list to show), each letter timed until the app is idle again, drawing included.
+        runOnMainSync(()->{try{queryF.set(a,"");}catch(Exception e){throw new RuntimeException(e);}});onMain(a,"newChat");
+        android.widget.EditText fresh=(android.widget.EditText)field("contactSearch").get(a);java.util.List<Long> opened=new java.util.ArrayList<>();
+        for(char ch:"person 4".toCharArray()){long t0=System.nanoTime();runOnMainSync(()->fresh.append(String.valueOf(ch)));waitForIdleSync();opened.add((System.nanoTime()-t0)/1_000_000);}
+        note("PROBE contact typing after opening: "+opened+" ms to idle");
         runOnMainSync(()->{try{search.setText("");phoneF.set(a,null);googleF.set(a,null);queryF.set(a,"");field("people").set(a,null);field("frequentPeople").set(a,null);}catch(Exception e){throw new RuntimeException(e);}});
         try(PairedStore store=new PairedStore(getTargetContext())){store.deleteChat("riley");store.deleteChat("nameless");}
         onMain(a,"inbox");}
