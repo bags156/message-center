@@ -101,5 +101,8 @@ public class TranslationPlanTest {
         org.junit.Assert.assertEquals("es",TranslationPlan.hinted("es",0f,"es"));
         org.junit.Assert.assertEquals("",TranslationPlan.hinted("es",.05f,"pt"));
         org.junit.Assert.assertEquals("",TranslationPlan.hinted("",.9f,"es"));
+        org.junit.Assert.assertEquals(java.util.Arrays.asList("Ich verstehe nicht.","One moment while I translate"),TranslationPlan.sentences("Ich verstehe nicht. One moment while I translate"));
+        org.junit.Assert.assertTrue(TranslationPlan.sentences("Hallo Will!").isEmpty());
+        org.junit.Assert.assertEquals(java.util.Arrays.asList("Danke!","See you soon"),TranslationPlan.sentences("Danke!\nSee you soon"));
     }
 }

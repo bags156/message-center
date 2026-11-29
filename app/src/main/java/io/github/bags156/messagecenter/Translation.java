@@ -79,6 +79,18 @@ final class Translation {
      */
     static String writtenIn(Context c,String words,String hint){String found=writtenIn(c,words);if(!found.isEmpty()||TranslationPlan.language(hint).isEmpty()||TranslationPlan.sureEnough(words)>1)return found;
         return TranslationPlan.hinted(hint,chance(c,words,TranslationPlan.language(hint)),bundled(words));}
+    /**
+     * What to translate an incoming message from, for reading in target, or "" to leave it. Mostly
+     * what it's written in; in a chat you text in the hint language, a message mixing that language
+     * into the one you read ("Ich verstehe nicht. One moment while I translate") is translated from
+     * it too, since a sentence of it would otherwise go unread.
+     */
+    static String readFrom(Context c,String words,String hint,String target){
+        String found=writtenIn(c,words,hint),h=TranslationPlan.language(hint),to=TranslationPlan.language(target);
+        if(!found.isEmpty()&&!found.equals(to))return found;
+        if(h.isEmpty()||h.equals(to))return "";
+        for(String part:TranslationPlan.sentences(words))if(h.equals(writtenIn(c,part,hint)))return h;
+        return "";}
     /** How likely the phone's language ID thinks it is that the words are in this language (0 if it doesn't list it). */
     private static float chance(Context c,String words,String code){
         try{TextLanguage found=c.getSystemService(TextClassificationManager.class).getTextClassifier().detectLanguage(new TextLanguage.Request.Builder(words).build());
