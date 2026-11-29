@@ -2221,6 +2221,15 @@ public final class OnDeviceSmoke extends Instrumentation {
         check(Arrivals.arrived(c,onTime.optString("id"),true)&&!Arrivals.late(c,onTime.optString("id")),"A late text went although you'd arrived");
         java.util.List<String> said=new java.util.ArrayList<>();for(JSONObject o:outbox.forChat("arrive"))said.add(o.optString("text"));
         check(said.contains("Leaving home now.")&&said.contains("Off now")&&said.contains("Not home yet, running late.")&&!said.contains("Running late"),"The leaving and check-in texts weren't queued right: "+said);
+        // Setting another for the same chat and place replaces the earlier one (instead of two "Made it home!" texts).
+        JSONObject first=Arrivals.add(c,"arrive",place,"Made it home!",false,ArrivalPlan.ARMED);
+        JSONObject second=Arrivals.add(c,"arrive",place,"Made it home!",false,ArrivalPlan.ARMED,false,System.currentTimeMillis()+6_000,"Still on the way.");
+        java.util.List<JSONObject> watching=Arrivals.forChat(c,"arrive");
+        check(watching.size()==1&&watching.get(0).optString("id").equals(second.optString("id"))&&!first.optString("id").equals(second.optString("id")),"Another arrival text for the same place didn't replace the first ("+watching.size()+")");
+        // At the check-in time the late text goes by itself, with nothing calling it in.
+        check(waitUntil(()->{for(JSONObject o:outbox.forChat("arrive"))if(o.optString("text").equals("Still on the way."))return true;return false;},30_000),"The check-in's late text didn't go at its time");
+        check(Arrivals.forChat(c,"arrive").size()==1&&Arrivals.forChat(c,"arrive").get(0).optBoolean("lateSent"),"After its late text, the arrival text stopped waiting");
+        Arrivals.cancel(c,second.optString("id"));
         for(JSONObject o:outbox.forChat("arrive"))outbox.remove(o.optString("id"));Arrivals.removePlace(c,"Home");check(Arrivals.places(c).isEmpty(),"The saved place wasn't forgotten");}
     /**
      * New conversation: finds people in the phone's contacts and in your chats, not just Google's

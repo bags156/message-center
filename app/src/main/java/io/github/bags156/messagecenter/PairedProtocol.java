@@ -128,6 +128,22 @@ final class PairedProtocol {
         String s=status(m);if(s.contains("TOMBSTONE"))return true;
         try { int n=Integer.parseInt(s); return n>=200 && n<300; } catch(NumberFormatException e) { return false; }
     }
+    private static final java.util.regex.Pattern RENAMED_SENTENCE=java.util.regex.Pattern.compile(
+            "^(.+?)\\s+(?:renamed|named|changed the name of)\\s+(?:this|the)\\s+(?:group|conversation|chat)(?:\\s+to)?\\s*:?\\s+(.+)$|^(.+?)\\s+changed the (?:group|conversation|chat) name to\\s*:?\\s+(.+)$",java.util.regex.Pattern.CASE_INSENSITIVE);
+    /**
+     * A rename's line. Google gives either the new name ("Trip") or a whole sentence from the other
+     * phone ("Keith renamed this group BORTA BOTS"); either way it reads "Keith renamed the group “BORTA BOTS”".
+     */
+    static String renamed(String text){
+        String t=text==null?"":text.trim();if(t.isEmpty())return "Group renamed";
+        java.util.regex.Matcher m=RENAMED_SENTENCE.matcher(t);
+        if(m.matches()){String who=m.group(1)!=null?m.group(1):m.group(3),name=(m.group(2)!=null?m.group(2):m.group(4)).trim();
+            name=name.replaceAll("^[\"\u201c\u2018']+|[\"\u201d\u2019']+\\.?$","").replaceAll("\\.$","").trim();
+            if(!name.isEmpty())return who.trim()+" renamed the group \u201c"+name+"\u201d";}
+        // Some other sentence about it (another wording or language): shown as it came.
+        if(t.toLowerCase(java.util.Locale.ROOT).matches(".*\\b(renamed|named)\\b.*\\b(group|conversation|chat)\\b.*"))return t;
+        return "Group renamed to \u201c"+t+"\u201d";
+    }
     static String event(JSONObject m,JSONObject chat) {
         String s=status(m);if(!notice(m))return "";
         String who=person(chat,m.optString("participantID"),m.optJSONObject("senderParticipant"));if(who.isEmpty())who="Someone";
@@ -137,7 +153,7 @@ final class PairedProtocol {
         if(s.contains("SELF_LEFT"))return "You left the group";
         if(s.endsWith("PARTICIPANT_LEFT"))return who+" left";
         if(s.endsWith("PARTICIPANT_JOINED"))return who+" joined";
-        if(s.contains("GROUP_RENAMED"))return text.isEmpty()?"Group renamed":"Group renamed to \u201c"+text+"\u201d";
+        if(s.contains("GROUP_RENAMED"))return renamed(text);
         if(s.contains("GROUP_NAME_CLEARED"))return "Group name removed";
         if(s.endsWith("GROUP_CREATED"))return s.contains("ENCRYPTED")?"\uD83D\uDD12 Group created \u2022 end-to-end encrypted":"Group created";
         if(s.endsWith("ENCRYPTED_ONE_ON_ONE_RCS_CREATED")||s.endsWith("SWITCH_TO_ENCRYPTED_RCS"))return "\uD83D\uDD12 Chat is now end-to-end encrypted";

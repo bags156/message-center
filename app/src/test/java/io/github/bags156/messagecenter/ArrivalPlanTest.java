@@ -73,9 +73,24 @@ public class ArrivalPlanTest {
         assertFalse(ArrivalPlan.late(deadline, deadline, 0, true, false));
         assertFalse(ArrivalPlan.late(deadline, deadline, 0, false, true));
         assertFalse(ArrivalPlan.late(0, deadline, 0, false, false));
+        // A late text the phone couldn't send on time still goes a little after, but not once it's stale news.
+        assertTrue(ArrivalPlan.late(deadline, deadline + 10 * 60_000L, 0, false, false));
+        assertFalse(ArrivalPlan.late(deadline, deadline + 31 * 60_000L, 0, false, false));
+        assertTrue(ArrivalPlan.missed(deadline, deadline + 31 * 60_000L));
+        assertFalse(ArrivalPlan.missed(deadline, deadline + 29 * 60_000L));
         assertEquals("Not home yet, running late.", ArrivalPlan.defaultLateText("home"));
         // It keeps watching for "made it" well after the check-in time.
         assertEquals(deadline + 12 * 3_600_000L, ArrivalPlan.expires(deadline - 20 * 3_600_000L, false, deadline));
         assertEquals(0, ArrivalPlan.expires(deadline, true, deadline));
+    }
+
+    @org.junit.Test public void onePerChatPlaceAndDirection() throws Exception {
+        org.json.JSONObject a = new org.json.JSONObject("{id:'a',chat:'h',place:'Morrilton',on:'arrive',created:1}");
+        org.json.JSONObject b = new org.json.JSONObject("{id:'b',chat:'h',place:'morrilton',on:'arrive',created:2}");
+        org.json.JSONObject leave = new org.json.JSONObject("{id:'c',chat:'h',place:'Morrilton',on:'leave',created:3}");
+        org.json.JSONObject other = new org.json.JSONObject("{id:'d',chat:'k',place:'Morrilton',on:'arrive',created:4}");
+        org.junit.Assert.assertEquals(java.util.Arrays.asList("a"), ArrivalPlan.repeats(java.util.Arrays.asList(a, b, leave, other)));
+        org.junit.Assert.assertEquals(java.util.Arrays.asList("a"), ArrivalPlan.repeats(java.util.Arrays.asList(b, a)));
+        org.junit.Assert.assertTrue(ArrivalPlan.repeats(java.util.Arrays.asList(a, leave, other)).isEmpty());
     }
 }

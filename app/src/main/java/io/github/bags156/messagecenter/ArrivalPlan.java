@@ -59,9 +59,28 @@ final class ArrivalPlan {
         return at.getTimeInMillis();
     }
 
-    /** At the check-in time: the late text goes unless you've arrived, are there, or it already went. */
+    /**
+     * How long after the check-in time a late text still goes, if the phone couldn't send it right
+     * on time (off, or the app held back): after that, "running late" would be stale news.
+     */
+    static final long LATE_GRACE_MS = 30 * 60_000L;
+    /** At the check-in time: the late text goes unless you've arrived, are there, it already went, or the time is long past. */
     static boolean late(long deadline, long now, long arrivedAt, boolean lateSent, boolean thereNow) {
-        return deadline > 0 && now >= deadline - 60_000 && arrivedAt <= 0 && !lateSent && !thereNow;
+        return deadline > 0 && now >= deadline - 60_000 && !missed(deadline, now) && arrivedAt <= 0 && !lateSent && !thereNow;
+    }
+    /** The check-in time went by too long ago to send the late text now. */
+    static boolean missed(long deadline, long now) { return deadline > 0 && now > deadline + LATE_GRACE_MS; }
+    /** Same chat, same place, same direction (arrive or leave): one replaces the other. */
+    static boolean same(org.json.JSONObject a, org.json.JSONObject b) {
+        return a.optString("chat").equals(b.optString("chat")) && a.optString("place").equalsIgnoreCase(b.optString("place"))
+                && a.optString("on", ARRIVE).equals(b.optString("on", ARRIVE));
+    }
+    /** Ids of older copies to drop: of each chat, place and direction, only the newest is kept. */
+    static java.util.List<String> repeats(java.util.List<org.json.JSONObject> items) {
+        java.util.List<String> drop = new java.util.ArrayList<>();
+        for (org.json.JSONObject a : items) for (org.json.JSONObject b : items)
+            if (a != b && same(a, b) && (b.optLong("created") > a.optLong("created") || b.optLong("created") == a.optLong("created") && items.indexOf(b) > items.indexOf(a))) { drop.add(a.optString("id")); break; }
+        return drop;
     }
 
     /** A check-in keeps watching for the arrival a while after its time (so "made it" still goes). */

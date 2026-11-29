@@ -155,6 +155,14 @@ public class ChatTextTest {
         JSONObject chat = new JSONObject("{isGroupChat:true,participants:[{ID:{participantID:'p1'},fullName:'Sam Example'},{ID:{participantID:'p2'},fullName:'Dana Example'}]}");
         assertEquals("Sam Example left", PairedProtocol.event(new JSONObject("{participantID:'p1',messageStatus:{status:'TOMBSTONE_PARTICIPANT_LEFT'}}"), chat));
         assertEquals("Group renamed to \u201cTrip\u201d", PairedProtocol.event(new JSONObject("{participantID:'p2',messageStatus:{status:'TOMBSTONE_GROUP_RENAMED_GLOBAL'},messageInfo:[{messageContent:{content:'Trip'}}]}"), chat));
+        // Some phones send the whole sentence as the "name".
+        assertEquals("Keith Timothy renamed the group \u201cBORTA BOTS\u201d", PairedProtocol.renamed("Keith Timothy renamed this group BORTA BOTS"));
+        assertEquals("Sam renamed the group \u201cTorta Tots\u201d", PairedProtocol.renamed("Sam renamed the group to \u201cTorta Tots\u201d."));
+        assertEquals("Ana renamed the group \u201cBeach\u201d", PairedProtocol.renamed("Ana named the conversation \"Beach\""));
+        assertEquals("Lee renamed the group \u201cBook club\u201d", PairedProtocol.renamed("Lee changed the group name to Book club"));
+        assertEquals("Group renamed to \u201cTomato Gang\u201d", PairedProtocol.renamed("Tomato Gang"));
+        assertEquals("Group renamed to \u201cThe named ones\u201d", PairedProtocol.renamed("The named ones"));
+        assertEquals("Group renamed", PairedProtocol.renamed(""));
         assertEquals("", PairedProtocol.event(new JSONObject("{messageStatus:{status:'TOMBSTONE_SHOW_LINK_PREVIEWS'}}"), chat));
         assertEquals("", PairedProtocol.event(new JSONObject("{messageStatus:{status:'INCOMING_COMPLETE'}}"), chat));
     }
