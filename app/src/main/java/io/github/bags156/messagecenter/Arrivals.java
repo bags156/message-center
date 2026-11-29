@@ -44,12 +44,14 @@ public final class Arrivals extends BroadcastReceiver {
 
     /** Places you've saved (name, latitude, longitude), newest first. */
     static List<JSONObject> places(Context c) { synchronized (LOCK) { return list(c, "places"); } }
-    static JSONObject savePlace(Context c, String name, double lat, double lng) {
+    static JSONObject savePlace(Context c, String name, double lat, double lng) { return savePlace(c, name, lat, lng, ArrivalPlan.RADIUS_M); }
+    /** radius: how close counts as there (a spot, nearby, or a whole town). */
+    static JSONObject savePlace(Context c, String name, double lat, double lng, double radius) {
         synchronized (LOCK) {
             List<JSONObject> places = list(c, "places");
             places.removeIf(p -> p.optString("name").equalsIgnoreCase(name.trim()));
             JSONObject p = new JSONObject();
-            try { p.put("name", name.trim()).put("lat", lat).put("lng", lng); } catch (Exception ignored) {}
+            try { p.put("name", name.trim()).put("lat", lat).put("lng", lng).put("radius", radius); } catch (Exception ignored) {}
             places.add(0, p); store(c, "places", places); return p;
         }
     }
@@ -72,7 +74,7 @@ public final class Arrivals extends BroadcastReceiver {
         JSONObject a = new JSONObject();
         try {
             a.put("id", UUID.randomUUID().toString()).put("chat", chat).put("place", place.optString("name")).put("lat", place.optDouble("lat")).put("lng", place.optDouble("lng"))
-                    .put("radius", ArrivalPlan.RADIUS_M).put("text", text).put("everyTime", everyTime).put("state", state).put("created", now)
+                    .put("radius", place.optDouble("radius", ArrivalPlan.RADIUS_M)).put("text", text).put("everyTime", everyTime).put("state", state).put("created", now)
                     .put("on", leave ? ArrivalPlan.LEAVE : ArrivalPlan.ARRIVE).put("deadline", checkIn ? deadline : 0).put("lateText", checkIn ? lateText.trim() : "")
                     .put("expires", ArrivalPlan.expires(now, everyTime, checkIn ? deadline : 0));
         } catch (Exception ignored) {}
@@ -113,7 +115,36 @@ public final class Arrivals extends BroadcastReceiver {
     static void checkDue(Context context) {
         Context c = context.getApplicationContext(); long now = System.currentTimeMillis();
         for (JSONObject a : all(c)) if (due(a, now)) late(c, a.optString("id"));
+        // Already there by the phone's latest good fix, though the system never said so: the arrival text goes.
+        for (JSONObject a : all(c)) if (!leaving(a) && ArrivalPlan.ARMED.equals(a.optString("state", ArrivalPlan.ARMED)) && hereNow(c, a)) { Diagnostics.note("Arrival found from the latest location"); arrived(c, a.optString("id"), true); }
         backstop(c);
+    }
+    /** The latest fix is recent, good enough for this place's size, and inside it. */
+    private static boolean hereNow(Context c, JSONObject a) {
+        android.location.Location l = latestFix(c); float radius = (float) a.optDouble("radius", ArrivalPlan.RADIUS_M);
+        if (l == null || System.currentTimeMillis() - l.getTime() > 15 * 60_000L || l.hasAccuracy() && l.getAccuracy() > Math.max(100f, radius)) return false;
+        return ArrivalPlan.there(ArrivalPlan.meters(l.getLatitude(), l.getLongitude(), a.optDouble("lat"), a.optDouble("lng")), radius);
+    }
+    private static android.location.Location latestFix(Context c) {
+        LocationManager lm = c.getSystemService(LocationManager.class); android.location.Location best = null;
+        try { for (String p : lm.getProviders(true)) { android.location.Location l = lm.getLastKnownLocation(p); if (l != null && (best == null || l.getTime() > best.getTime())) best = l; } }
+        catch (SecurityException ignored) {}
+        return best;
+    }
+    /** Sends a one-time arrival text now (you're there, or close enough) and stops waiting for it. */
+    static boolean sendNow(Context context, String id) {
+        Context c = context.getApplicationContext(); JSONObject sent = null;
+        synchronized (LOCK) {
+            List<JSONObject> items = list(c, "watching");
+            for (JSONObject o : items) if (id.equals(o.optString("id"))) sent = o;
+            if (sent == null || sent.optBoolean("everyTime")) return false;
+            items.remove(sent); store(c, "watching", items);
+        }
+        unwatch(c, id); unremind(c, id); backstop(c);
+        new Outbox(c).add(sent.optString("chat"), sent.optString("text"), "");
+        Diagnostics.note("Arrival text sent by hand");
+        if (new SessionVault(c).exists()) PairedService.flushOutboxNow(c);
+        return true;
     }
     private static boolean due(JSONObject a, long now) {
         long at = a.optLong("deadline");
