@@ -56,4 +56,15 @@ public class QualityPlanTest {
         assertFalse(QualityPlan.preserves("Hello 🙂", "Hola 🙂🙂"));
     }
 
+    @org.junit.Test public void friendsAreAmigosNotUncles() {
+        assertEquals("¡Qué bueno verte ayer, amigo! Te lo devolveré algún día.",QualityPlan.tidy("¡Qué bueno verte ayer, tío! Te lo devolveré algún día.","es","Good to see you yesterday, man! I'll give it back someday.",true));
+        assertEquals("Amigo, ¿vienes?",QualityPlan.tidy("Tío, ¿vienes?","es","Dude, are you coming?",true));
+        assertEquals("¡Hola, amiga!",QualityPlan.tidy("¡Hola, tía!","es","Hey girl!",true));
+        // Really an uncle or aunt, or "tío" inside a sentence: left alone.
+        assertEquals("¡Hola, tío!",QualityPlan.tidy("¡Hola, tío!","es","Hi uncle!",true));
+        assertEquals("Saludos a tu tío.",QualityPlan.tidy("Saludos a tu tío.","es","Say hi to your uncle.",true));
+        assertEquals("Vi a tu tío ayer, qué gracioso.",QualityPlan.tidy("Vi a tu tío ayer, qué gracioso.","es","Saw your uncle yesterday, so funny.",true));
+        // Only when texting in Spanish.
+        assertEquals("¡Qué bueno verte, tío!",QualityPlan.tidy("¡Qué bueno verte, tío!","es","Good to see you, man!",false));
+    }
 }

@@ -112,7 +112,7 @@ final class QualityTranslation {
                     try{answer=QualityNative.translate(utf8(QualityPlan.prefix(from,to,texting)),utf8(body),utf8(QualityPlan.SUFFIX),utf8(file(c).getAbsolutePath()),cancelled);}
                     catch(IllegalStateException e){String why=String.valueOf(e.getMessage());if(!texting||cancelled.getAsBoolean()||!(why.contains("repeating")||why.contains("was empty")))throw e;continue;}
                     if(cancelled.getAsBoolean())throw new CancellationException();if(answer==null)throw new Translation.Problem("The stronger translator could not finish. Your original is unchanged.");
-                    timing(loading,began);String said=QualityPlan.tidy(new String(answer,StandardCharsets.UTF_8).trim(),to);if(QualityPlan.preserves(body,said)){text=said;break;}}
+                    timing(loading,began);String said=QualityPlan.tidy(new String(answer,StandardCharsets.UTF_8).trim(),to,body,texting);if(QualityPlan.preserves(body,said)){text=said;break;}}
                 if(text==null)throw new Translation.Problem("Translation changed a link, code, time or emoji. Your original is unchanged.");
                 result.append(piece,0,first).append(text).append(piece,last,piece.length());}
             String translated=result.toString();if(!QualityPlan.preserves(words,translated))throw new Translation.Problem("Translation changed a link, code, time or emoji. Your original is unchanged.");return translated;

@@ -73,6 +73,18 @@ final class Translation {
     static String writtenIn(Context c,String words){float needed=TranslationPlan.sureEnough(words);if(needed>1)return "";if(needed<=.6f)return detect(c,words);
         ULocale[] best=new ULocale[1];float sure=classify(c,words,best);if(best[0]==null)return "";
         return TranslationPlan.shortGuess(best[0].toLanguageTag(),sure,sure>=needed?"":bundled(words),needed);}
+    /**
+     * The same, for a message in a chat you text in the hint language: a short one too unclear on
+     * its own counts as that language if it plausibly is (see TranslationPlan.hinted).
+     */
+    static String writtenIn(Context c,String words,String hint){String found=writtenIn(c,words);if(!found.isEmpty()||TranslationPlan.language(hint).isEmpty()||TranslationPlan.sureEnough(words)>1)return found;
+        return TranslationPlan.hinted(hint,chance(c,words,TranslationPlan.language(hint)),bundled(words));}
+    /** How likely the phone's language ID thinks it is that the words are in this language (0 if it doesn't list it). */
+    private static float chance(Context c,String words,String code){
+        try{TextLanguage found=c.getSystemService(TextClassificationManager.class).getTextClassifier().detectLanguage(new TextLanguage.Request.Builder(words).build());
+            for(int i=0;i<found.getLocaleHypothesisCount();i++){ULocale l=found.getLocale(i);if(code.equals(TranslationPlan.language(l.toLanguageTag())))return found.getConfidenceScore(l);}}
+        catch(Exception ignored){}
+        return 0;}
     /** The phone's own language ID: its best guess (into best[0]) and how sure it is. */
     private static float classify(Context c,String words,ULocale[] best){
         try{TextLanguage found=c.getSystemService(TextClassificationManager.class).getTextClassifier().detectLanguage(new TextLanguage.Request.Builder(words).build());
