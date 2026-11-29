@@ -76,8 +76,15 @@ public final class Arrivals extends BroadcastReceiver {
                     .put("on", leave ? ArrivalPlan.LEAVE : ArrivalPlan.ARRIVE).put("deadline", checkIn ? deadline : 0).put("lateText", checkIn ? lateText.trim() : "")
                     .put("expires", ArrivalPlan.expires(now, everyTime, checkIn ? deadline : 0));
         } catch (Exception ignored) {}
-        synchronized (LOCK) { List<JSONObject> items = list(c, "watching"); items.add(a); store(c, "watching", items); }
-        watch(c, a); remind(c, a);
+        // One per chat, place and direction: setting another replaces the earlier one (instead of sending twice).
+        List<String> replaced = new ArrayList<>();
+        synchronized (LOCK) {
+            List<JSONObject> items = list(c, "watching");
+            for (JSONObject o : items) if (ArrivalPlan.same(o, a)) replaced.add(o.optString("id"));
+            items.removeIf(o -> ArrivalPlan.same(o, a)); items.add(a); store(c, "watching", items);
+        }
+        for (String id : replaced) { unwatch(c, id); unremind(c, id); }
+        watch(c, a); remind(c, a); backstop(c);
         return a;
     }
     static boolean leaving(JSONObject a) { return ArrivalPlan.LEAVE.equals(a.optString("on")); }
@@ -85,18 +92,47 @@ public final class Arrivals extends BroadcastReceiver {
     static void cancel(Context context, String id) {
         Context c = context.getApplicationContext();
         synchronized (LOCK) { List<JSONObject> items = list(c, "watching"); items.removeIf(o -> id.equals(o.optString("id"))); store(c, "watching", items); }
-        unwatch(c, id); unremind(c, id);
+        unwatch(c, id); unremind(c, id); backstop(c);
     }
 
     /** Sets every alert again and drops ones that ran out; safe to call any time. */
     static void registerAll(Context context) {
         Context c = context.getApplicationContext(); long now = System.currentTimeMillis();
+        // Copies from before one replaced the other (they'd each send the same text).
+        for (String id : ArrivalPlan.repeats(all(c))) cancel(c, id);
         for (JSONObject a : all(c)) {
             if (ArrivalPlan.expired(a.optLong("expires"), now)) { cancel(c, a.optString("id")); continue; }
             watch(c, a);
             // A check-in whose time passed while the phone was off is checked now.
             if (a.optLong("deadline") > 0 && a.optLong("deadline") <= now) late(c, a.optString("id")); else remind(c, a);
         }
+        backstop(c);
+    }
+
+    /** Check-ins whose time has come and whose late text hasn't been dealt with: handled now. Safe to call any time. */
+    static void checkDue(Context context) {
+        Context c = context.getApplicationContext(); long now = System.currentTimeMillis();
+        for (JSONObject a : all(c)) if (due(a, now)) late(c, a.optString("id"));
+        backstop(c);
+    }
+    private static boolean due(JSONObject a, long now) {
+        long at = a.optLong("deadline");
+        return at > 0 && at - 60_000 <= now && a.optLong("arrivedAt") <= 0 && !a.optBoolean("lateSent") && !a.optBoolean("lateMissed");
+    }
+    /**
+     * A second timer in the app itself for the next check-in, in case the system holds the alarm
+     * back (some phones delay apps' alarms to save battery). Whichever comes first sends it; the
+     * other finds it already sent.
+     */
+    private static final android.os.Handler timer = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static Context timerContext;
+    private static final Runnable timerFired = () -> { if (timerContext != null) { Diagnostics.note("Check-in timer went off"); checkDue(timerContext); } };
+    private static void backstop(Context c) {
+        timer.removeCallbacks(timerFired); timerContext = c.getApplicationContext();
+        long next = Long.MAX_VALUE, now = System.currentTimeMillis();
+        for (JSONObject a : all(c)) if (a.optLong("deadline") > 0 && !a.optBoolean("lateSent") && !a.optBoolean("lateMissed") && a.optLong("arrivedAt") <= 0) next = Math.min(next, a.optLong("deadline"));
+        if (next == Long.MAX_VALUE) return;
+        timer.postDelayed(timerFired, Math.max(0, next - now) + 2_000);
     }
 
     /** The check-in alarm (exact, so it isn't late itself). */
@@ -108,8 +144,10 @@ public final class Arrivals extends BroadcastReceiver {
         long at = a.optLong("deadline");
         if (at <= System.currentTimeMillis() || a.optLong("arrivedAt") > 0 || a.optBoolean("lateSent")) return;
         android.app.AlarmManager am = c.getSystemService(android.app.AlarmManager.class); PendingIntent p = pendingLate(c, a.optString("id"));
-        try { if (am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, p); else am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, p); }
-        catch (SecurityException e) { am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, p); }
+        boolean exact = am.canScheduleExactAlarms();
+        try { if (exact) am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, p); else am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, p); }
+        catch (SecurityException e) { exact = false; am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, p); }
+        Diagnostics.note("Check-in alarm set (" + (exact ? "exact" : "inexact") + "), " + Math.round((at - System.currentTimeMillis()) / 60_000.0) + " min ahead");
     }
     private static void unremind(Context c, String id) { PendingIntent p = pendingLate(c, id); c.getSystemService(android.app.AlarmManager.class).cancel(p); p.cancel(); }
 
@@ -124,10 +162,17 @@ public final class Arrivals extends BroadcastReceiver {
             List<JSONObject> items = list(c, "watching"); JSONObject current = null;
             for (JSONObject o : items) if (id.equals(o.optString("id"))) current = o;
             if (current == null) return false;
-            send = ArrivalPlan.late(current.optLong("deadline"), System.currentTimeMillis(), current.optLong("arrivedAt"), current.optBoolean("lateSent"), thereNow);
-            if (send) MediaOutbox.put(current, "lateSent", true); else if (thereNow && current.optLong("arrivedAt") <= 0) MediaOutbox.put(current, "arrivedAt", System.currentTimeMillis());
+            long now = System.currentTimeMillis(), deadline = current.optLong("deadline");
+            send = ArrivalPlan.late(deadline, now, current.optLong("arrivedAt"), current.optBoolean("lateSent"), thereNow);
+            if (send) MediaOutbox.put(current, "lateSent", true); else if (thereNow && current.optLong("arrivedAt") <= 0) MediaOutbox.put(current, "arrivedAt", now);
+            // Too long after the time to say "running late": the chat says it didn't go instead.
+            else if (!current.optBoolean("lateSent") && current.optLong("arrivedAt") <= 0 && ArrivalPlan.missed(deadline, now)) {
+                MediaOutbox.put(current, "lateMissed", true); Diagnostics.note("Check-in late text skipped: its time was " + (now - deadline) / 60_000 + " min ago");
+            }
+            if (!send) Diagnostics.note("Check-in: no late text (" + (current.optBoolean("lateSent") ? "already sent" : current.optLong("arrivedAt") > 0 ? "arrived" : thereNow ? "there now" : current.optBoolean("lateMissed") ? "too late" : "not time yet") + ")");
             store(c, "watching", items); a = current;
         }
+        backstop(c);
         if (!send) return false;
         new Outbox(c).add(a.optString("chat"), a.optString("lateText"), "");
         Diagnostics.note("Check-in text queued");
@@ -166,7 +211,10 @@ public final class Arrivals extends BroadcastReceiver {
         String id = intent.getStringExtra("id");
         if (id == null) return;
         if (FIRE.equals(intent.getAction())) arrived(context.getApplicationContext(), id, intent.getBooleanExtra(LocationManager.KEY_PROXIMITY_ENTERING, false));
-        else if (LATE.equals(intent.getAction())) late(context.getApplicationContext(), id);
+        else if (LATE.equals(intent.getAction())) {
+            for (JSONObject a : all(context)) if (id.equals(a.optString("id"))) Diagnostics.note("Check-in alarm went off " + (System.currentTimeMillis() - a.optLong("deadline")) / 1000 + " s after its time");
+            late(context.getApplicationContext(), id);
+        }
     }
 
     /** An arrival (entering) or departure at the place. Returns whether a text went into the outbox. */
@@ -179,7 +227,7 @@ public final class Arrivals extends BroadcastReceiver {
             if (ArrivalPlan.expired(a.optLong("expires"), System.currentTimeMillis())) { items.remove(a); store(c, "watching", items); unwatch(c, id); return false; }
             String state = a.optString("state", ArrivalPlan.ARMED);boolean leave = leaving(a);
             // Being there counts for a check-in even when the arrival text itself waits.
-            if (entering && !leave && a.optLong("arrivedAt") <= 0) { MediaOutbox.put(a, "arrivedAt", System.currentTimeMillis()); unremind(c, id); }
+            if (entering && !leave && a.optLong("arrivedAt") <= 0) { MediaOutbox.put(a, "arrivedAt", System.currentTimeMillis()); unremind(c, id); Diagnostics.note("Arrival noticed"); }
             if (ArrivalPlan.sends(state, entering, leave)) {
                 sent = a;
                 if (a.optBoolean("everyTime")) MediaOutbox.put(a, "state", ArrivalPlan.AWAY_FIRST); else items.remove(a);

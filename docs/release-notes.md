@@ -1,5 +1,7 @@
-Message Center 1.5.90.
+Message Center 1.5.91.
 
-- Smoother contact search in New conversation. The list used to rebuild every row on each letter you typed, and when the screen opened it built up to 600 contact rows on the same thread that handles typing, so the first letters could stutter. It now draws only the rows on screen and reuses them as you scroll, so typing just changes what's shown. Everyone who matches is listed now (it used to stop at 80 for a search and 600 for the full list).
+- Check-in texts go on time. The "if I'm not there by…" text now has a second timer in the app, alongside Android's alarm, in case your phone holds the alarm back to save battery. It also catches up when you open the app. If the time passed more than 30 minutes ago (the phone was off, say), it doesn't send a stale "running late"; the chat says the check-in time passed instead.
+- One arrival text per place. Setting another arrival text for the same chat and place now replaces the earlier one, so you won't send "Made it to…" twice. Any copies you already have are tidied up, keeping the newest.
+- Group renames read properly. When someone's phone sends the whole sentence as the new name, you'll see "Keith Timothy renamed the group “BORTA BOTS”" instead of "Group renamed to “Keith Timothy renamed this group BORTA BOTS”".
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.

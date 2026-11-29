@@ -184,7 +184,7 @@ public class PairedActivity extends Activity {
     /** Tells ChatBubbles which chat you're in (its Details and Shared count), so that chat's bubble steps aside. */
     private void reportChatOnScreen(){if(bubble())return;boolean inChat=screen.equals("chat")||screen.equals("details")||screen.equals("media")||screen.equals("notes")||screen.equals("note");
         ChatBubbles.showing(this,started&&inChat?chatId:"");}
-    @Override protected void onResume(){super.onResume();resumed=true;OutgoingTranslation.resume(this,()->{if(!isDestroyed()&&screen.equals("chat"))renderMessages(false);});QualityTranslation.check(this);ui.post(qualitySettingsTick);Birthdays.loaded=()->{if(!resumed)return;if(screen.equals("inbox"))renderInbox();else if(screen.equals("chat"))renderBirthday();};MusicApps.updated=()->{if(resumed&&screen.equals("chat"))renderMessages(false);};timeFormat=null;dateFormat=null;PairedService.screenVisible(true);refreshDraft();refreshTranslationSummary(chatId);if(!registered){registerReceiver(receiver,new IntentFilter(PairedService.CHANGED),Context.RECEIVER_NOT_EXPORTED);registered=true;}
+    @Override protected void onResume(){super.onResume();resumed=true;Arrivals.checkDue(this);OutgoingTranslation.resume(this,()->{if(!isDestroyed()&&screen.equals("chat"))renderMessages(false);});QualityTranslation.check(this);ui.post(qualitySettingsTick);Birthdays.loaded=()->{if(!resumed)return;if(screen.equals("inbox"))renderInbox();else if(screen.equals("chat"))renderBirthday();};MusicApps.updated=()->{if(resumed&&screen.equals("chat"))renderMessages(false);};timeFormat=null;dateFormat=null;PairedService.screenVisible(true);refreshDraft();refreshTranslationSummary(chatId);if(!registered){registerReceiver(receiver,new IntentFilter(PairedService.CHANGED),Context.RECEIVER_NOT_EXPORTED);registered=true;}
         PhotoText.indexDownloaded(this,false);watchCalls(true);if(screen.equals("chat")&&!chatId.isEmpty())loadCalls(chatId);
         if(PairedService.ready()&&screen.equals("pair")){CookieManager.getInstance().removeAllCookies(null);inbox();askNotifications();}
         else if(!bubble()&&!PairedService.emoji().isEmpty()&&login==null)pairing();
@@ -3513,9 +3513,11 @@ public class PairedActivity extends Activity {
             if(checkIn&&deadline[0]<=System.currentTimeMillis()){toast("Pick the time you'll be there by.");pickTime.run();return;}
             if(checkIn&&lateText.isEmpty()){late.setError("Write what to send if you're late");return;}dialog.dismiss();
             java.util.function.Consumer<Double> start=away->{String state=ArrivalPlan.startState(away,ArrivalPlan.RADIUS_M,leaving);
+                JSONObject kind=new JSONObject();try{kind.put("chat",id).put("place",where).put("on",leaving?ArrivalPlan.LEAVE:ArrivalPlan.ARRIVE);}catch(Exception ignored){}
+                boolean replacing=false;for(JSONObject o:Arrivals.forChat(this,id))if(ArrivalPlan.same(o,kind))replacing=true;
                 Arrivals.add(this,id,place,text,repeat,state,leaving,checkIn?deadline[0]:0,checkIn?lateText:"");String who=arrivalWho(id);
-                toast(leaving?(ArrivalPlan.AWAY_FIRST.equals(state)?"It'll text "+who+" when you leave "+where+", after you get there.":"It'll text "+who+" when you leave "+where+".")
-                    :ArrivalPlan.AWAY_FIRST.equals(state)?"You're there now, so it'll text "+who+" the next time you arrive.":"It'll text "+who+" when you arrive at "+where+(checkIn?", or at the check-in time if you're not there.":"."));
+                toast((replacing?"Replaced the earlier one. ":"")+(leaving?(ArrivalPlan.AWAY_FIRST.equals(state)?"It'll text "+who+" when you leave "+where+", after you get there.":"It'll text "+who+" when you leave "+where+".")
+                    :ArrivalPlan.AWAY_FIRST.equals(state)?"You're there now, so it'll text "+who+" the next time you arrive.":"It'll text "+who+" when you arrive at "+where+(checkIn?", or at the check-in time if you're not there.":".")));
                 if(screen.equals("chat"))renderMessages(false);};
             if(metersAway>=0)start.accept(metersAway);
             else currentLocation(loc->start.accept(loc==null?-1:ArrivalPlan.meters(loc.getLatitude(),loc.getLongitude(),place.optDouble("lat"),place.optDouble("lng"))));}));
@@ -3525,7 +3527,7 @@ public class PairedActivity extends Activity {
         b.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*0.72f));b.setBackground(shape(theme.bubble(dark),22));b.setAlpha(0.55f);line.addView(b);items.addView(line);
         boolean away=ArrivalPlan.AWAY_FIRST.equals(a.optString("state")),leaving=Arrivals.leaving(a);String place=a.optString("place");
         String when=leaving?"leave "+place+(away?" (after you get there)":""):(away?"next ":"")+"arrive at "+place;
-        String checkIn=a.optLong("deadline")<=0?"":a.optBoolean("lateSent")?" • late text sent":a.optLong("arrivedAt")>0?"":" • if you're not there by "+android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(a.optLong("deadline")))+": “"+a.optString("lateText")+"”";
+        String checkIn=a.optLong("deadline")<=0?"":a.optBoolean("lateSent")?" • late text sent":a.optLong("arrivedAt")>0?"":a.optBoolean("lateMissed")?" • the check-in time passed without the late text going":" • if you're not there by "+android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(a.optLong("deadline")))+": “"+a.optString("lateText")+"”";
         TextView s=text("🏁 Sends when you "+when+(a.optBoolean("everyTime")?" • every time":"")+checkIn+" • tap for options",12,muted,false);s.setGravity(Gravity.END);s.setPadding(0,dp(4),dp(6),0);items.addView(s,new LinearLayout.LayoutParams(-1,-2));
         View.OnClickListener act=v->menuSheet("Text on arrival",java.util.Arrays.asList("Cancel it"),java.util.Arrays.<Runnable>asList(()->{Arrivals.cancel(this,id);renderMessages(false);}));
         b.setOnClickListener(act);s.setOnClickListener(act);}}
