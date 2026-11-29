@@ -96,4 +96,13 @@ public class TranslationPlanTest {
         MemoryPrefs mixed=new MemoryPrefs();mixed.edit().putString("translate_read:z","es").putString("translate_read:a","fr").apply();
         assertEquals("es",new ChatSettings(mixed).readLanguage());
     }
+    @org.junit.Test public void shortMessagesLeanOnTheChatsLanguage() {
+        org.junit.Assert.assertEquals("es",TranslationPlan.hinted("es",.3f,""));
+        org.junit.Assert.assertEquals("es",TranslationPlan.hinted("es",0f,"es"));
+        org.junit.Assert.assertEquals("",TranslationPlan.hinted("es",.05f,"pt"));
+        org.junit.Assert.assertEquals("",TranslationPlan.hinted("",.9f,"es"));
+        org.junit.Assert.assertEquals(java.util.Arrays.asList("Ich verstehe nicht.","One moment while I translate"),TranslationPlan.sentences("Ich verstehe nicht. One moment while I translate"));
+        org.junit.Assert.assertTrue(TranslationPlan.sentences("Hallo Will!").isEmpty());
+        org.junit.Assert.assertEquals(java.util.Arrays.asList("Danke!","See you soon"),TranslationPlan.sentences("Danke!\nSee you soon"));
+    }
 }

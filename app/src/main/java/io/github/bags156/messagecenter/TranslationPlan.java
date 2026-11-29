@@ -56,6 +56,25 @@ final class TranslationPlan {
         if(phoneSure>=needed)return code;
         return phoneSure>=.6f&&code.equals(language(bundled))?code:"";
     }
+    /**
+     * A short message language ID can't place on its own ("Puta"), in a chat you text in that
+     * language: taken as that language when language ID gives it at least some chance, or the
+     * bundled detector agrees. (A message that wasn't comes back unchanged and isn't shown.)
+     */
+    static String hinted(String hint,float hintSure,String bundled) {
+        String code=language(hint);
+        if(code.isEmpty())return "";
+        return hintSure>=.15f||code.equals(language(bundled))?code:"";
+    }
+    /** A message's sentences (split at . ! ? … and line breaks), when there's more than one; enough letters each to judge. */
+    static java.util.List<String> sentences(String text) {
+        java.util.List<String> out=new java.util.ArrayList<>();
+        if(text==null)return out;
+        String[] parts=text.split("(?<=[.!?\u2026])\\s+|\\n+");
+        if(parts.length<2)return out;
+        for(String p:parts)if(letters(p)>=4)out.add(p.trim());
+        return out;
+    }
     /** Already written in the language it's sent in, so it goes as written, untranslated. */
     static boolean alreadyIn(String detected,String target) {
         String to=language(target);

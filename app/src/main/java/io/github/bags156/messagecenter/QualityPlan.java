@@ -21,7 +21,8 @@ final class QualityPlan {
     static String prefix(String from,String to,boolean casual){String source=Locale.forLanguageTag(from).getDisplayLanguage(Locale.ENGLISH),target=Locale.forLanguageTag(to).getDisplayLanguage(Locale.ENGLISH);
         String hint="";
         if(casual){hint="This is a casual text message between friends or family. Translate it the way a native speaker would text it, keeping its tone, and translate slang and idioms by what they mean.";
-            if("es".equals(to))hint+=" Use Latin American Spanish, with tú, and ustedes for more than one person. When it isn't clear whether someone is a man or a woman, use the masculine form.";
+            if("es".equals(to))hint+=" Use Latin American Spanish, with tú, and ustedes for more than one person. When it isn't clear whether someone is a man or a woman, use the masculine form."
+                    +" Call a friend man, dude or bro the Latin American way (amigo, hermano), never tío or tía, which only mean uncle and aunt there.";
             hint+=" Keep every emoji exactly as it is.\n";}
         return "<start_of_turn>user\nYou are a professional "+source+" ("+from+") to "+target+" ("+to+") translator. Your goal is to accurately convey the meaning and nuances of the original "+source+" text while adhering to "+target+" grammar, vocabulary, and cultural sensitivities.\n"
             +hint+"Produce only the "+target+" translation, without any additional explanations or commentary. Please translate the following "+source+" text into "+target+":\n\n\n";}
@@ -29,6 +30,17 @@ final class QualityPlan {
      * Small, safe fixes for casual Spanish: one gender form rather than both (agotado/a, agotad@ →
      * agotado), and an opening ¡ or ¿ that was never closed gets its ! or ?.
      */
+    /**
+     * Texting in Latin American Spanish: "tío"/"tía" said to a friend (Spain's "man", "dude") becomes
+     * "amigo"/"amiga", unless the message really is to or about an uncle or aunt.
+     */
+    static String tidy(String translated,String to,String original,boolean texting){
+        String t=tidy(translated,to);
+        if(!texting||!"es".equals(to)||t==null||original!=null&&original.toLowerCase(Locale.ROOT).matches("(?s).*\\b(uncle|unc|aunt|auntie|aunty|t[ií]o|t[ií]a)\\b.*"))return t;
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("(^|[,¡¿]\\s?)(T|t)(ío|ía)(?=\\s*(?:[,!?.…]|$))",java.util.regex.Pattern.MULTILINE).matcher(t);
+        StringBuffer out=new StringBuffer();
+        while(m.find())m.appendReplacement(out,java.util.regex.Matcher.quoteReplacement(m.group(1)+(m.group(2).equals("T")?"Amig":"amig")+(m.group(3).equals("ío")?"o":"a")));
+        m.appendTail(out);return out.toString();}
     static String tidy(String translated,String to){
         if(!"es".equals(to)||translated==null)return translated;
         String t=translated.replaceAll("(?<=\\p{L})o/a(?!\\p{L})","o").replaceAll("(?<=\\p{L})os/as(?!\\p{L})","os").replaceAll("(?<=\\p{L})o\\(a\\)","o")
