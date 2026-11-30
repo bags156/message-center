@@ -1,5 +1,6 @@
-Message Center 1.5.96.
+Message Center 1.5.97.
 
-- Sent messages stay in the chat. Google has started sending some messages with their IDs tucked inside instead of in the usual place. The app couldn't save those, so a text you sent showed "Sending…", then vanished when Google's copy arrived, even though it was delivered. The app now reads the IDs where Google puts them, so those messages are saved and shown. Any that went missing come back when you open the chat. A copy the app can't save no longer clears the "Sending…" bubble.
+- Better Spanish when you send. The stronger translator was told to translate slang by what it means, and it overdid it: "Great score man!" went out as "¡Qué buena suerte, amigo!" ("What luck, man!"). It now keeps words at their ordinary meaning unless they're clearly slang. On the test messages this also fixed "I'll take a rain check" (which had come out as making an excuse) and "I'm dying 💀".
+- Less Spain Spanish. Spain-only words the translator still slips in ("guay", "qué pasada", "lo petaste") are swapped for what's said across Latin America, and its frequent misspelling "consiguí" is corrected to "conseguí".
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.

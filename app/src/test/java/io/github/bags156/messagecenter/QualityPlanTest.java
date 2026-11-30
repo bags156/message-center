@@ -67,4 +67,14 @@ public class QualityPlanTest {
         // Only when texting in Spanish.
         assertEquals("¡Qué bueno verte, tío!",QualityPlan.tidy("¡Qué bueno verte, tío!","es","Good to see you, man!",false));
     }
+    @org.junit.Test public void latinAmericanWordsAndSpelling() {
+        assertEquals("¡Qué genial! 🔥",QualityPlan.tidy("¡Qué guay! 🔥","es","That's sick! 🔥",true));
+        assertEquals("¡Qué increíble! 🔥",QualityPlan.tidy("¡Qué pasada! 🔥","es","That's sick! 🔥",true));
+        assertEquals("¡La rompiste esta noche!",QualityPlan.tidy("¡Lo petaste esta noche!","es","You killed it tonight",true));
+        assertEquals("Es genial, de verdad.",QualityPlan.tidy("Es guay, de verdad.","es","It's cool, really.",true));
+        // A misspelling the model makes often.
+        assertEquals("¡Lo logré! Conseguí las últimas dos entradas.",QualityPlan.tidy("¡Lo logré! Consiguí las últimas dos entradas.","es"));
+        // Words that only contain them are left alone.
+        assertEquals("Guayaquil es lindo.",QualityPlan.tidy("Guayaquil es lindo.","es","Guayaquil is nice.",true));
+    }
 }

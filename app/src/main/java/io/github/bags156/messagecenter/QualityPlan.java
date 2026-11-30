@@ -20,9 +20,12 @@ final class QualityPlan {
      */
     static String prefix(String from,String to,boolean casual){String source=Locale.forLanguageTag(from).getDisplayLanguage(Locale.ENGLISH),target=Locale.forLanguageTag(to).getDisplayLanguage(Locale.ENGLISH);
         String hint="";
-        if(casual){hint="This is a casual text message between friends or family. Translate it the way a native speaker would text it, keeping its tone, and translate slang and idioms by what they mean.";
+        // Words keep their ordinary meaning unless clearly slang: "translate slang by what it means" alone
+        // turned "Great score man!" into "¡Qué buena suerte!" (and "rain check" into an excuse).
+        if(casual){hint="This is a casual text message between friends or family. Translate it the way a native speaker would text it, keeping its tone and how strong it is. Take words at their ordinary meaning unless they're clearly slang (a score in a game or on a test is points, not luck).";
             if("es".equals(to))hint+=" Use Latin American Spanish, with tú, and ustedes for more than one person. When it isn't clear whether someone is a man or a woman, use the masculine form."
-                    +" Call a friend man, dude or bro the Latin American way (amigo, hermano), never tío or tía, which only mean uncle and aunt there.";
+                    +" Call a friend man, dude or bro the Latin American way (amigo, hermano), never tío or tía, which only mean uncle and aunt there."
+                    +" Never use words only said in Spain, like guay, mola, flipar, petarlo, qué pasada or vosotros.";
             hint+=" Keep every emoji exactly as it is.\n";}
         return "<start_of_turn>user\nYou are a professional "+source+" ("+from+") to "+target+" ("+to+") translator. Your goal is to accurately convey the meaning and nuances of the original "+source+" text while adhering to "+target+" grammar, vocabulary, and cultural sensitivities.\n"
             +hint+"Produce only the "+target+" translation, without any additional explanations or commentary. Please translate the following "+source+" text into "+target+":\n\n\n";}
@@ -36,14 +39,19 @@ final class QualityPlan {
      */
     static String tidy(String translated,String to,String original,boolean texting){
         String t=tidy(translated,to);
-        if(!texting||!"es".equals(to)||t==null||original!=null&&original.toLowerCase(Locale.ROOT).matches("(?s).*\\b(uncle|unc|aunt|auntie|aunty|t[ií]o|t[ií]a)\\b.*"))return t;
+        if(!texting||!"es".equals(to)||t==null)return t;
+        // Spain-only words the model still reaches for, swapped for what's said across Latin America.
+        t=t.replaceAll("\\b([Qq])u[ée] guay\\b","$1ué genial").replaceAll("\\b([Gg])uays\\b","$1eniales").replaceAll("\\b([Gg])uay\\b","$1enial")
+            .replaceAll("\\b([Qq])u[ée] pasada\\b","$1ué increíble").replaceAll("\\b([Ll])[oa] petaste\\b","$1a rompiste");
+        if(original!=null&&original.toLowerCase(Locale.ROOT).matches("(?s).*\\b(uncle|unc|aunt|auntie|aunty|t[ií]o|t[ií]a)\\b.*"))return t;
         java.util.regex.Matcher m=java.util.regex.Pattern.compile("(^|[,¡¿]\\s?)(T|t)(ío|ía)(?=\\s*(?:[,!?.…]|$))",java.util.regex.Pattern.MULTILINE).matcher(t);
         StringBuffer out=new StringBuffer();
         while(m.find())m.appendReplacement(out,java.util.regex.Matcher.quoteReplacement(m.group(1)+(m.group(2).equals("T")?"Amig":"amig")+(m.group(3).equals("ío")?"o":"a")));
         m.appendTail(out);return out.toString();}
     static String tidy(String translated,String to){
         if(!"es".equals(to)||translated==null)return translated;
-        String t=translated.replaceAll("(?<=\\p{L})o/a(?!\\p{L})","o").replaceAll("(?<=\\p{L})os/as(?!\\p{L})","os").replaceAll("(?<=\\p{L})o\\(a\\)","o")
+        // "Consiguí" is always a misspelling of "conseguí" (the model writes it often).
+        String t=translated.replaceAll("\\b([Cc])onsigu\u00ed\\b","$1onsegu\u00ed").replaceAll("(?<=\\p{L})o/a(?!\\p{L})","o").replaceAll("(?<=\\p{L})os/as(?!\\p{L})","os").replaceAll("(?<=\\p{L})o\\(a\\)","o")
             .replaceAll("(?<=\\p{L}{2})@(?![\\p{L}\\p{N}._%+-])","o");
         return closed(closed(t,'¡','!'),'¿','?');}
     /** Close each opening mark: a full stop becomes the closing mark, or it goes after the last word. Anything less clear is left alone. */
