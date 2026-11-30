@@ -38,8 +38,8 @@ static std::string prefix(const std::string& variant, const Case& c) {
             if (variant == "casual3") extra += " Never use words only said in Spain, like guay, mola, flipar, petarlo, qué pasada or vosotros.";
         }
         extra += " Keep every emoji exactly as it is.\n";
-    } else if (variant == "reading2") {
-        extra = "This is a text message between friends or family. Translate it into the everyday American English a friend would text, keeping its tone and how strong it is: swearing and teasing stay, no softer and no stronger (between friends, puta is bitch, wey is dude, pendejo is idiot or dumbass).\n";
+    } else if (variant == "reading3") {
+        extra = "Keep swearing and teasing between friends as they are, no softer and no stronger (between friends, puta is bitch, wey is dude, pendejo is idiot or dumbass).\n";
     }
     return head + extra + "Produce only the " + t + " translation, without any additional explanations or commentary. Please translate the following " + s + " text into " + t + ":\n\n\n";
 }
@@ -97,13 +97,10 @@ int main(int argc, char** argv) {
     }
     if (speedOnly) return 0;
     // Naturalness: every message under each prompt variant (context only where there's a previous message).
-    // What you read: "plain" (now) and "reading2". What you send: "plain", "casual" (now) and "casual3".
-    for (const char* variant : {"plain", "reading2", "casual", "casual3"}) {
+    // What you read: "plain" (now) and "reading3", only the swearing note added.
+    for (const char* variant : {"plain", "reading3"}) {
         for (const Case& c : cases) {
-            bool sending = c.from == "en";
-            std::string v = variant;
-            if (v == "reading2" && sending) continue;
-            if ((v == "casual" || v == "casual3") && !sending) continue;
+            if (c.from == "en") continue;
             std::string said, error;
             auto t0 = std::chrono::steady_clock::now();
             try { said = model.translate(prefix(variant, c), c.text, SUFFIX, never); } catch (const std::exception& e) { error = e.what(); }
