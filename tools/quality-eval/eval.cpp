@@ -28,18 +28,12 @@ static std::string prefix(const std::string& variant, const Case& c) {
     std::string s = language(from), t = language(to);
     std::string head = "<start_of_turn>user\nYou are a professional " + s + " (" + from + ") to " + t + " (" + to + ") translator. Your goal is to accurately convey the meaning and nuances of the original " + s + " text while adhering to " + t + " grammar, vocabulary, and cultural sensitivities.\n";
     std::string extra;
-    if (variant == "casual" || variant == "casual3") {
-        extra = variant == "casual"
-            ? "This is a casual text message between friends or family. Translate it the way a native speaker would text it, keeping its tone, and translate slang and idioms by what they mean."
-            : "This is a casual text message between friends or family. Translate it the way a native speaker would text it, keeping its tone and how strong it is. Take words at their ordinary meaning unless they're clearly slang (a score in a game or on a test is points, not luck).";
-        if (to == "es") {
-            extra += " Use Latin American Spanish, with tú, and ustedes for more than one person. When it isn't clear whether someone is a man or a woman, use the masculine form."
-                     " Call a friend man, dude or bro the Latin American way (amigo, hermano), never tío or tía, which only mean uncle and aunt there.";
-            if (variant == "casual3") extra += " Never use words only said in Spain, like guay, mola, flipar, petarlo, qué pasada or vosotros.";
-        }
+    if (variant == "casual") {
+        extra = "This is a casual text message between friends or family. Translate it the way a native speaker would text it, keeping its tone and how strong it is. Take words at their ordinary meaning unless they're clearly slang (a score in a game or on a test is points, not luck).";
+        if (to == "es") extra += " Use Latin American Spanish, with tú, and ustedes for more than one person. When it isn't clear whether someone is a man or a woman, use the masculine form."
+                                 " Call a friend man, dude or bro the Latin American way (amigo, hermano), never tío or tía, which only mean uncle and aunt there."
+                                 " Never use words only said in Spain, like guay, mola, flipar, petarlo, qué pasada or vosotros.";
         extra += " Keep every emoji exactly as it is.\n";
-    } else if (variant == "reading3") {
-        extra = "Keep swearing and teasing between friends as they are, no softer and no stronger (between friends, puta is bitch, wey is dude, pendejo is idiot or dumbass).\n";
     }
     return head + extra + "Produce only the " + t + " translation, without any additional explanations or commentary. Please translate the following " + s + " text into " + t + ":\n\n\n";
 }
@@ -97,10 +91,8 @@ int main(int argc, char** argv) {
     }
     if (speedOnly) return 0;
     // Naturalness: every message under each prompt variant (context only where there's a previous message).
-    // What you read: "plain" (now) and "reading3", only the swearing note added.
-    for (const char* variant : {"plain", "reading3"}) {
+    for (const char* variant : {"plain", "casual"}) {
         for (const Case& c : cases) {
-            if (c.from == "en") continue;
             std::string said, error;
             auto t0 = std::chrono::steady_clock::now();
             try { said = model.translate(prefix(variant, c), c.text, SUFFIX, never); } catch (const std::exception& e) { error = e.what(); }
