@@ -261,6 +261,8 @@ public final class PairedService extends Service {
                 case "CONVERSATION" -> {if(applyChat(new JSONObject(payload)))changed(kind);}
                 case "MESSAGE" -> {
                     JSONObject envelope=new JSONObject(payload),message=envelope.getJSONObject("message");
+                    // A copy that can't be saved (no IDs) mustn't clear the "Sending" bubble, or the text would vanish.
+                    if(message.optString("messageID").isEmpty()||message.optString("conversationID").isEmpty()){Diagnostics.note("A message arrived without its IDs; not saved");return;}
                     boolean existed=store.message(message,0,true);touch(message);fullArrived(message);prefetchPhotos(message);if(!existed)musicArrived(message);
                     if(attachmentOutbox.reconcile(message)){keepSentCopy(this,attachmentOutbox,message);attachmentOutbox.retireCompleted();changed("MEDIA_OUTBOX");main.post(this::flushMediaOutbox);}
                     long arrivedAt=System.currentTimeMillis();

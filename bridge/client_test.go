@@ -325,3 +325,28 @@ func TestNeverLeft(t *testing.T) {
 		}
 	}
 }
+
+func TestMarshalFillsNestedIDs(t *testing.T) {
+	msg := &gmproto.Message{TmpID: "tmp_1", AnotherMessageID: &gmproto.AnotherMessageID{MessageID: "m-9"}, SomeKindOfGroupID: &gmproto.SomeKindOfGroupID{ConversationID: "c-4"}}
+	out, err := marshal(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `"messageID":"m-9"`) || !strings.Contains(out, `"conversationID":"c-4"`) {
+		t.Fatalf("nested IDs weren't filled in: %s", out)
+	}
+	conv := &gmproto.Conversation{SomeKindOfGroupID: &gmproto.SomeKindOfGroupID{ConversationID: "c-5"}, LatestMessageAnotherID: &gmproto.AnotherMessageID{MessageID: "m-1"}}
+	out, err = marshal(&gmproto.ListConversationsResponse{Conversations: []*gmproto.Conversation{conv}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `"conversationID":"c-5"`) || !strings.Contains(out, `"latestMessageID":"m-1"`) {
+		t.Fatalf("nested conversation IDs weren't filled in: %s", out)
+	}
+	// Top-level IDs, when there, win.
+	kept := &gmproto.Message{MessageID: "top", ConversationID: "chat", AnotherMessageID: &gmproto.AnotherMessageID{MessageID: "other"}}
+	if out, _ = marshal(kept); !strings.Contains(out, `"messageID":"top"`) {
+		t.Fatalf("a top-level ID was replaced: %s", out)
+	}
+}
+
