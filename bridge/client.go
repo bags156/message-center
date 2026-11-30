@@ -55,7 +55,54 @@ func NewClient(saved string, sink Sink) (*Client, error) {
 	c.gm.SetEventHandler(c.handle)
 	return c, nil
 }
+// Google has started sending some messages and conversations with their IDs only in nested
+// fields (the top-level ones empty). Without an ID the app can't save them: a sent text's
+// copy would arrive, clear the "Sending" bubble, and then never show. Fill the top-level IDs
+// from the nested ones, as upstream libgm does (mautrix/gmessages#166).
+func fillMissingConversationIDs(conv *gmproto.Conversation) {
+	if conv == nil {
+		return
+	}
+	if conv.ConversationID == "" {
+		conv.ConversationID = conv.GetSomeKindOfGroupID().GetConversationID()
+	}
+	if conv.LatestMessageID == "" {
+		conv.LatestMessageID = conv.GetLatestMessageAnotherID().GetMessageID()
+	}
+}
+func fillMissingMessageIDs(msg *gmproto.Message) {
+	if msg == nil {
+		return
+	}
+	if msg.MessageID == "" {
+		msg.MessageID = msg.GetAnotherMessageID().GetMessageID()
+	}
+	if msg.ConversationID == "" {
+		msg.ConversationID = msg.GetSomeKindOfGroupID().GetConversationID()
+	}
+}
+func fillMissingIDs(p proto.Message) {
+	switch v := p.(type) {
+	case *gmproto.Message:
+		fillMissingMessageIDs(v)
+	case *gmproto.Conversation:
+		fillMissingConversationIDs(v)
+	case *gmproto.ListMessagesResponse:
+		for _, m := range v.GetMessages() {
+			fillMissingMessageIDs(m)
+		}
+	case *gmproto.ListConversationsResponse:
+		for _, conv := range v.GetConversations() {
+			fillMissingConversationIDs(conv)
+		}
+	case *gmproto.GetConversationResponse:
+		fillMissingConversationIDs(v.GetConversation())
+	case *gmproto.GetOrCreateConversationResponse:
+		fillMissingConversationIDs(v.GetConversation())
+	}
+}
 func marshal(p proto.Message) (string, error) {
+	fillMissingIDs(p)
 	b, e := protojson.MarshalOptions{EmitDefaultValues: true}.Marshal(p)
 	if e != nil {
 		return "", e
