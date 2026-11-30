@@ -172,24 +172,31 @@ public final class Arrivals extends BroadcastReceiver {
     private static android.location.LocationListener follower;
     private static long followingEvery; private static boolean followingPrecisely;
     private static final java.util.Map<String, Boolean> sides = new java.util.HashMap<>();
-    private static android.location.Location lastFix; private static boolean movingNow = true;
+    private static android.location.Location lastFix; private static boolean movingNow = true; private static long stillSince;
+    // While the phone sits still, its low-power motion sensor wakes the app when it moves again.
+    private static android.hardware.TriggerEventListener motionWake;
     /** Starts, retunes or stops following, for the texts waiting now. Safe to call any time. */
     static void follow(Context context) {
         Context c = context.getApplicationContext(); LocationManager lm = c.getSystemService(LocationManager.class);
         List<JSONObject> items = all(c);
-        if (items.isEmpty() || !allowed(c)) { unfollow(lm); return; }
+        if (items.isEmpty() || !allowed(c)) { unfollow(c, lm); return; }
         android.location.Location at = lastFix != null ? lastFix : latestFix(c);
-        double edge = Double.MAX_VALUE; boolean urgent = false;
+        double edge = Double.MAX_VALUE, edgeRadius = ArrivalPlan.RADIUS_M; boolean urgent = false;
         for (JSONObject a : items) {
             // Only texts waiting to go matter here: an arrival on its way, or a leave text while you're there.
             if (!ArrivalPlan.ARMED.equals(a.optString("state", ArrivalPlan.ARMED))) continue;
-            urgent = true; if (at == null) { edge = 0; break; }
-            double m = ArrivalPlan.meters(at.getLatitude(), at.getLongitude(), a.optDouble("lat"), a.optDouble("lng"));
-            edge = Math.min(edge, Math.abs(m - a.optDouble("radius", ArrivalPlan.RADIUS_M)));
+            urgent = true; double r = a.optDouble("radius", ArrivalPlan.RADIUS_M);
+            if (at == null) { if (edge > 0) edgeRadius = r; else edgeRadius = Math.min(edgeRadius, r); edge = 0; continue; }
+            double e = Math.abs(ArrivalPlan.meters(at.getLatitude(), at.getLongitude(), a.optDouble("lat"), a.optDouble("lng")) - r);
+            if (e < edge) { edge = e; edgeRadius = r; }
         }
-        long every = urgent ? ArrivalPlan.followEvery(edge, movingNow) : 10 * 60_000L; boolean precise = urgent && ArrivalPlan.followPrecisely(edge, movingNow);
+        // In the car (Android Auto) counts as moving, whatever the fixes say.
+        boolean moving = movingNow || CarLink.connected(c), sensor = motionSensor(c) != null;
+        if (moving) stopMotionWake(c); else startMotionWake(c);
+        long every = urgent ? ArrivalPlan.followEvery(edge, moving, sensor) : 10 * 60_000L; boolean precise = urgent && ArrivalPlan.followPrecisely(edge, moving, edgeRadius);
         if (follower != null && every == followingEvery && precise == followingPrecisely) return;
-        unfollow(lm);
+        // Retuning keeps what it knows (which side of each place, whether you are moving).
+        if (follower != null) { lm.removeUpdates(follower); follower = null; }
         android.location.LocationListener l = fix -> onFix(c, fix);
         try {
             String provider = lm.hasProvider(LocationManager.FUSED_PROVIDER) ? LocationManager.FUSED_PROVIDER : precise ? LocationManager.GPS_PROVIDER : LocationManager.NETWORK_PROVIDER;
@@ -203,17 +210,43 @@ public final class Arrivals extends BroadcastReceiver {
             Diagnostics.note("Following location every " + every / 1000 + " s (" + (precise ? "precise" : "low power") + ")");
         } catch (SecurityException | IllegalArgumentException e) { lm.removeUpdates(l); Diagnostics.note("Couldn't follow location: " + e.getClass().getSimpleName()); }
     }
-    private static void unfollow(LocationManager lm) {
+    private static void unfollow(Context c0, LocationManager lm) {
         if (follower == null) return;
-        lm.removeUpdates(follower); follower = null; sides.clear(); lastFix = null; movingNow = true; Diagnostics.note("Stopped following location");
+        if (motionWake != null) { android.hardware.SensorManager sm = c0.getSystemService(android.hardware.SensorManager.class); android.hardware.Sensor s = sm.getDefaultSensor(android.hardware.Sensor.TYPE_SIGNIFICANT_MOTION); if (s != null) sm.cancelTriggerSensor(motionWake, s); motionWake = null; }
+        lm.removeUpdates(follower); follower = null; sides.clear(); lastFix = null; movingNow = true; stillSince = 0; Diagnostics.note("Stopped following location");
+    }
+    private static android.hardware.Sensor motionSensor(Context c) {
+        android.hardware.SensorManager sm = c.getSystemService(android.hardware.SensorManager.class);
+        return sm == null ? null : sm.getDefaultSensor(android.hardware.Sensor.TYPE_SIGNIFICANT_MOTION);
+    }
+    /** Walking, biking or riding in a car wakes it (the sensor is made to tell those from a bumped table). */
+    private static void startMotionWake(Context c) {
+        android.hardware.Sensor s = motionSensor(c); if (s == null || motionWake != null) return;
+        android.hardware.TriggerEventListener l = new android.hardware.TriggerEventListener() {
+            @Override public void onTrigger(android.hardware.TriggerEvent e) {
+                if (motionWake != this) return;
+                motionWake = null; movingNow = true; stillSince = 0; Diagnostics.note("Moving again: following location closely");
+                follow(c);
+            }};
+        if (c.getSystemService(android.hardware.SensorManager.class).requestTriggerSensor(l, s)) { motionWake = l; Diagnostics.note("Still: waiting for the phone to move"); }
+    }
+    private static void stopMotionWake(Context c) {
+        if (motionWake == null) return;
+        android.hardware.Sensor s = motionSensor(c); if (s != null) c.getSystemService(android.hardware.SensorManager.class).cancelTriggerSensor(motionWake, s);
+        motionWake = null;
     }
     /** Checks only: the app's follower is on. */
     static boolean followingForTests() { return follower != null; }
     /** A new fix: any place it puts you into or out of counts as arriving or leaving. */
     static void onFix(Context context, android.location.Location fix) {
         Context c = context.getApplicationContext(); if (fix == null) return;
-        if (lastFix != null && fix.getTime() > lastFix.getTime())
-            movingNow = fix.hasSpeed() && fix.getSpeed() > 2f || ArrivalPlan.moving(fix.distanceTo(lastFix), fix.getTime() - lastFix.getTime());
+        if (lastFix != null && fix.getTime() > lastFix.getTime()) {
+            double blur = (fix.hasAccuracy() ? fix.getAccuracy() : 50) + (lastFix.hasAccuracy() ? lastFix.getAccuracy() : 50);
+            boolean m = fix.hasSpeed() && fix.getSpeed() > 2f && (!fix.hasSpeedAccuracy() || fix.getSpeedAccuracyMetersPerSecond() < fix.getSpeed())
+                    || ArrivalPlan.moving(fix.distanceTo(lastFix), fix.getTime() - lastFix.getTime(), blur);
+            if (m) { movingNow = true; stillSince = 0; }
+            else { if (stillSince == 0) stillSince = lastFix.getTime(); if (fix.getTime() - stillSince >= ArrivalPlan.STILL_AFTER_MS) movingNow = false; }
+        }
         if (lastFix == null || fix.getTime() >= lastFix.getTime()) lastFix = fix;
         float accuracy = fix.hasAccuracy() ? fix.getAccuracy() : 50f;
         java.util.Set<String> waiting = new java.util.HashSet<>();

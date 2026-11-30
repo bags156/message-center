@@ -118,9 +118,15 @@ public class ArrivalPlanTest {
         org.junit.Assert.assertEquals(30_000L, ArrivalPlan.followEvery(1_500, true));
         org.junit.Assert.assertEquals(10 * 60_000L, ArrivalPlan.followEvery(100_000, true));
         org.junit.Assert.assertEquals(5 * 60_000L, ArrivalPlan.followEvery(1_500, false));
-        org.junit.Assert.assertTrue(ArrivalPlan.followPrecisely(2_000, true));
-        org.junit.Assert.assertFalse(ArrivalPlan.followPrecisely(2_000, false));
-        org.junit.Assert.assertTrue(ArrivalPlan.moving(1_000, 60_000));
-        org.junit.Assert.assertFalse(ArrivalPlan.moving(50, 60_000));
+        // With the motion sensor to wake it, a still phone checks only every 20 minutes.
+        org.junit.Assert.assertEquals(20 * 60_000L, ArrivalPlan.followEvery(1_500, false, true));
+        // GPS only near a small place while moving; a town is told apart by Wi-Fi and cell towers.
+        org.junit.Assert.assertTrue(ArrivalPlan.followPrecisely(2_000, true, ArrivalPlan.RADIUS_M));
+        org.junit.Assert.assertFalse(ArrivalPlan.followPrecisely(2_000, false, ArrivalPlan.RADIUS_M));
+        org.junit.Assert.assertFalse(ArrivalPlan.followPrecisely(2_000, true, ArrivalPlan.TOWN_M));
+        org.junit.Assert.assertTrue(ArrivalPlan.moving(1_000, 60_000, 80));
+        org.junit.Assert.assertFalse(ArrivalPlan.moving(50, 60_000, 80));
+        // A cell-tower fix jumping around isn't driving: the move has to beat the fixes' blur.
+        org.junit.Assert.assertFalse(ArrivalPlan.moving(900, 60_000, 1_500));
     }
 }
