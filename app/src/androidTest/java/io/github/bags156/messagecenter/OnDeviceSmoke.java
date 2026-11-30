@@ -2238,6 +2238,20 @@ public final class OnDeviceSmoke extends Instrumentation {
         check(waitUntil(()->{for(JSONObject o:outbox.forChat("arrive"))if(o.optString("text").equals("Still on the way."))return true;return false;},30_000),"The check-in's late text didn't go at its time");
         check(Arrivals.forChat(c,"arrive").size()==1&&Arrivals.forChat(c,"arrive").get(0).optBoolean("lateSent"),"After its late text, the arrival text stopped waiting");
         Arrivals.cancel(c,second.optString("id"));
+        // The app follows location itself: a fix inside a waiting town sends its text; far away or too vague, nothing.
+        for(JSONObject o:Arrivals.all(c))Arrivals.cancel(c,o.optString("id"));
+        JSONObject fay=Arrivals.savePlace(c,"Fayettetown",36.0626,-94.1574,ArrivalPlan.TOWN_M);
+        Arrivals.add(c,"arrive",fay,"Made it to Fayettetown!",false,ArrivalPlan.ARMED);
+        long t=System.currentTimeMillis();
+        java.util.function.BiFunction<double[],Long,android.location.Location> fixAt=(ll,when)->{android.location.Location l=new android.location.Location("test");l.setLatitude(ll[0]);l.setLongitude(ll[1]);l.setAccuracy((float)ll[2]);l.setTime(when);return l;};
+        java.util.function.Supplier<Boolean> sentFay=()->{for(JSONObject o:outbox.forChat("arrive"))if(o.optString("text").equals("Made it to Fayettetown!"))return true;return false;};
+        runOnMainSync(()->Arrivals.onFix(c,fixAt.apply(new double[]{35.15,-92.74,20},t)));
+        check(!sentFay.get()&&Arrivals.all(c).size()==1,"An arrival text went while far from the place");
+        runOnMainSync(()->Arrivals.onFix(c,fixAt.apply(new double[]{36.07,-94.16,9000},t+60_000)));
+        check(!sentFay.get(),"A fix too vague to place you sent the arrival text");
+        runOnMainSync(()->Arrivals.onFix(c,fixAt.apply(new double[]{36.0826,-94.1574,25},t+120_000)));
+        check(sentFay.get()&&Arrivals.all(c).isEmpty(),"Getting into town (2 km from its middle) didn't send the arrival text");
+        Arrivals.removePlace(c,"Fayettetown");
         for(JSONObject o:outbox.forChat("arrive"))outbox.remove(o.optString("id"));Arrivals.removePlace(c,"Home");check(Arrivals.places(c).isEmpty(),"The saved place wasn't forgotten");}
     /**
      * New conversation: finds people in the phone's contacts and in your chats, not just Google's

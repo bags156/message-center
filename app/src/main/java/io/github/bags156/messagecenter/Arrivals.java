@@ -86,7 +86,7 @@ public final class Arrivals extends BroadcastReceiver {
             items.removeIf(o -> ArrivalPlan.same(o, a)); items.add(a); store(c, "watching", items);
         }
         for (String id : replaced) { unwatch(c, id); unremind(c, id); }
-        watch(c, a); remind(c, a); backstop(c);
+        watch(c, a); remind(c, a); backstopAndFollow(c);
         return a;
     }
     static boolean leaving(JSONObject a) { return ArrivalPlan.LEAVE.equals(a.optString("on")); }
@@ -94,7 +94,7 @@ public final class Arrivals extends BroadcastReceiver {
     static void cancel(Context context, String id) {
         Context c = context.getApplicationContext();
         synchronized (LOCK) { List<JSONObject> items = list(c, "watching"); items.removeIf(o -> id.equals(o.optString("id"))); store(c, "watching", items); }
-        unwatch(c, id); unremind(c, id); backstop(c);
+        unwatch(c, id); unremind(c, id); backstopAndFollow(c);
     }
 
     /** Sets every alert again and drops ones that ran out; safe to call any time. */
@@ -108,7 +108,7 @@ public final class Arrivals extends BroadcastReceiver {
             // A check-in whose time passed while the phone was off is checked now.
             if (a.optLong("deadline") > 0 && a.optLong("deadline") <= now) late(c, a.optString("id")); else remind(c, a);
         }
-        backstop(c);
+        backstopAndFollow(c);
     }
 
     /** Check-ins whose time has come and whose late text hasn't been dealt with: handled now. Safe to call any time. */
@@ -117,7 +117,7 @@ public final class Arrivals extends BroadcastReceiver {
         for (JSONObject a : all(c)) if (due(a, now)) late(c, a.optString("id"));
         // Already there by the phone's latest good fix, though the system never said so: the arrival text goes.
         for (JSONObject a : all(c)) if (!leaving(a) && ArrivalPlan.ARMED.equals(a.optString("state", ArrivalPlan.ARMED)) && hereNow(c, a)) { Diagnostics.note("Arrival found from the latest location"); arrived(c, a.optString("id"), true); }
-        backstop(c);
+        backstopAndFollow(c);
     }
     /** The latest fix is recent, good enough for this place's size, and inside it. */
     private static boolean hereNow(Context c, JSONObject a) {
@@ -140,7 +140,7 @@ public final class Arrivals extends BroadcastReceiver {
             if (sent == null || sent.optBoolean("everyTime")) return false;
             items.remove(sent); store(c, "watching", items);
         }
-        unwatch(c, id); unremind(c, id); backstop(c);
+        unwatch(c, id); unremind(c, id); backstopAndFollow(c);
         new Outbox(c).add(sent.optString("chat"), sent.optString("text"), "");
         Diagnostics.note("Arrival text sent by hand");
         if (new SessionVault(c).exists()) PairedService.flushOutboxNow(c);
@@ -164,6 +164,70 @@ public final class Arrivals extends BroadcastReceiver {
         for (JSONObject a : all(c)) if (a.optLong("deadline") > 0 && !a.optBoolean("lateSent") && !a.optBoolean("lateMissed") && a.optLong("arrivedAt") <= 0) next = Math.min(next, a.optLong("deadline"));
         if (next == Long.MAX_VALUE) return;
         timer.postDelayed(timerFired, Math.max(0, next - now) + 2_000);
+    }
+    private static void backstopAndFollow(Context c) { backstop(c); follow(c); }
+
+    // The app's own watch while a text waits. Android's place alerts alone check where you are only
+    // about every 30 minutes in the background, so an arrival could go unnoticed for a long time.
+    private static android.location.LocationListener follower;
+    private static long followingEvery; private static boolean followingPrecisely;
+    private static final java.util.Map<String, Boolean> sides = new java.util.HashMap<>();
+    private static android.location.Location lastFix; private static boolean movingNow = true;
+    /** Starts, retunes or stops following, for the texts waiting now. Safe to call any time. */
+    static void follow(Context context) {
+        Context c = context.getApplicationContext(); LocationManager lm = c.getSystemService(LocationManager.class);
+        List<JSONObject> items = all(c);
+        if (items.isEmpty() || !allowed(c)) { unfollow(lm); return; }
+        android.location.Location at = lastFix != null ? lastFix : latestFix(c);
+        double edge = Double.MAX_VALUE; boolean urgent = false;
+        for (JSONObject a : items) {
+            // Only texts waiting to go matter here: an arrival on its way, or a leave text while you're there.
+            if (!ArrivalPlan.ARMED.equals(a.optString("state", ArrivalPlan.ARMED))) continue;
+            urgent = true; if (at == null) { edge = 0; break; }
+            double m = ArrivalPlan.meters(at.getLatitude(), at.getLongitude(), a.optDouble("lat"), a.optDouble("lng"));
+            edge = Math.min(edge, Math.abs(m - a.optDouble("radius", ArrivalPlan.RADIUS_M)));
+        }
+        long every = urgent ? ArrivalPlan.followEvery(edge, movingNow) : 10 * 60_000L; boolean precise = urgent && ArrivalPlan.followPrecisely(edge, movingNow);
+        if (follower != null && every == followingEvery && precise == followingPrecisely) return;
+        unfollow(lm);
+        android.location.LocationListener l = fix -> onFix(c, fix);
+        try {
+            String provider = lm.hasProvider(LocationManager.FUSED_PROVIDER) ? LocationManager.FUSED_PROVIDER : precise ? LocationManager.GPS_PROVIDER : LocationManager.NETWORK_PROVIDER;
+            lm.requestLocationUpdates(provider, new android.location.LocationRequest.Builder(every)
+                    .setQuality(precise ? android.location.LocationRequest.QUALITY_HIGH_ACCURACY : android.location.LocationRequest.QUALITY_BALANCED_POWER_ACCURACY)
+                    .setMinUpdateIntervalMillis(Math.min(every, 15_000L)).build(), c.getMainExecutor(), l);
+            // Fixes other apps get anyway (navigation, say) are used too, at no cost.
+            lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, new android.location.LocationRequest.Builder(android.location.LocationRequest.PASSIVE_INTERVAL)
+                    .setMinUpdateIntervalMillis(15_000L).build(), c.getMainExecutor(), l);
+            follower = l; followingEvery = every; followingPrecisely = precise;
+            Diagnostics.note("Following location every " + every / 1000 + " s (" + (precise ? "precise" : "low power") + ")");
+        } catch (SecurityException | IllegalArgumentException e) { lm.removeUpdates(l); Diagnostics.note("Couldn't follow location: " + e.getClass().getSimpleName()); }
+    }
+    private static void unfollow(LocationManager lm) {
+        if (follower == null) return;
+        lm.removeUpdates(follower); follower = null; sides.clear(); lastFix = null; movingNow = true; Diagnostics.note("Stopped following location");
+    }
+    /** Checks only: the app's follower is on. */
+    static boolean followingForTests() { return follower != null; }
+    /** A new fix: any place it puts you into or out of counts as arriving or leaving. */
+    static void onFix(Context context, android.location.Location fix) {
+        Context c = context.getApplicationContext(); if (fix == null) return;
+        if (lastFix != null && fix.getTime() > lastFix.getTime())
+            movingNow = fix.hasSpeed() && fix.getSpeed() > 2f || ArrivalPlan.moving(fix.distanceTo(lastFix), fix.getTime() - lastFix.getTime());
+        if (lastFix == null || fix.getTime() >= lastFix.getTime()) lastFix = fix;
+        float accuracy = fix.hasAccuracy() ? fix.getAccuracy() : 50f;
+        java.util.Set<String> waiting = new java.util.HashSet<>();
+        for (JSONObject a : all(c)) {
+            String id = a.optString("id"); waiting.add(id);
+            double m = ArrivalPlan.meters(fix.getLatitude(), fix.getLongitude(), a.optDouble("lat"), a.optDouble("lng"));
+            Boolean was = sides.get(id), now = ArrivalPlan.side(m, (float) a.optDouble("radius", ArrivalPlan.RADIUS_M), accuracy, was);
+            if (now == null || now.equals(was)) continue;
+            sides.put(id, now);
+            Diagnostics.note("Location puts you " + (now ? "inside" : "outside") + " a place (" + Math.round(m) + " m, \u00b1" + Math.round(accuracy) + " m)");
+            arrived(c, id, now);
+        }
+        sides.keySet().retainAll(waiting);
+        follow(c);
     }
 
     /** The check-in alarm (exact, so it isn't late itself). */
@@ -203,7 +267,7 @@ public final class Arrivals extends BroadcastReceiver {
             if (!send) Diagnostics.note("Check-in: no late text (" + (current.optBoolean("lateSent") ? "already sent" : current.optLong("arrivedAt") > 0 ? "arrived" : thereNow ? "there now" : current.optBoolean("lateMissed") ? "too late" : "not time yet") + ")");
             store(c, "watching", items); a = current;
         }
-        backstop(c);
+        backstopAndFollow(c);
         if (!send) return false;
         new Outbox(c).add(a.optString("chat"), a.optString("lateText"), "");
         Diagnostics.note("Check-in text queued");
@@ -265,6 +329,7 @@ public final class Arrivals extends BroadcastReceiver {
             } else MediaOutbox.put(a, "state", ArrivalPlan.after(state, entering, leave));
             store(c, "watching", items);
         }
+        follow(c);
         if (sent == null) return false;
         if (!sent.optBoolean("everyTime")) { unwatch(c, id); unremind(c, id); }
         new Outbox(c).add(sent.optString("chat"), sent.optString("text"), "");

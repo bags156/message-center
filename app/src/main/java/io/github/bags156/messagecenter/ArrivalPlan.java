@@ -31,6 +31,32 @@ final class ArrivalPlan {
         if (town && (feature == null || feature.trim().isEmpty() || feature.trim().equalsIgnoreCase(locality.trim()))) return TOWN_M;
         return NEARBY_M;
     }
+    /**
+     * Which side of a place a fix puts you: inside (true) when it's within the circle, outside
+     * (false) when clearly past it, otherwise as before (null if not known yet). A fix too vague for
+     * the place's size says nothing (null), so a rough guess near the edge can't flip it back and forth.
+     */
+    static Boolean side(double meters, float radius, float accuracy, Boolean before) {
+        if (accuracy > Math.max(200f, radius)) return null;
+        if (meters <= radius) return Boolean.TRUE;
+        if (meters >= radius * 1.3 + accuracy) return Boolean.FALSE;
+        return before;
+    }
+    /**
+     * How often the app checks where you are while a text waits, by how far you are from the
+     * nearest edge it's waiting for: often when close and on the move, rarely when far or still.
+     */
+    static long followEvery(double edgeMeters, boolean moving) {
+        if (!moving) return 5 * 60_000L;
+        if (edgeMeters <= 2_000) return 30_000L;
+        if (edgeMeters <= 10_000) return 60_000L;
+        if (edgeMeters <= 40_000) return 3 * 60_000L;
+        return 10 * 60_000L;
+    }
+    /** GPS-precise only near the edge and moving; otherwise Wi-Fi and cell towers, which cost little. */
+    static boolean followPrecisely(double edgeMeters, boolean moving) { return moving && edgeMeters <= 3_000; }
+    /** On the move: faster than a walk between two fixes. */
+    static boolean moving(double meters, long millis) { return millis > 0 && meters / (millis / 1000.0) > 2.0; }
     /** The nearest of the three sizes offered. */
     static float snap(double radius) { return radius >= 2500 ? TOWN_M : radius >= 500 ? NEARBY_M : RADIUS_M; }
     static final long ONCE_FOR_MS = 24 * 3_600_000L;
