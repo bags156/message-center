@@ -1,7 +1,5 @@
-Message Center 1.5.93.
+Message Center 1.5.94.
 
-- Arrival texts for a town or city work. A place found by searching a town's name (like "Morrilton") was saved as the town's middle point, and "arrived" meant being within 150 m of that point, so getting to town didn't count. Places now have a size: "At the spot", "Within 1 km" or "Anywhere in town". Search picks the size for you (a street address is a spot, a town is the whole town), and you can change it when you set up the text. A saved place remembers its size.
-- Send it now. Tap a waiting arrival text to send it now (when you're there but it hasn't gone) or cancel it.
-- Opening the app also checks your latest location, so a missed arrival sends then.
+- Arrival texts notice you arriving. Until now the app relied only on Android's place alerts, which in the background check where you are only about every 30 minutes, so an arrival could go unnoticed for a long time. While an arrival or leave text is waiting, the app now follows your location itself. It checks often when you're getting close and moving, and rarely when you're far away or staying put. It uses Wi-Fi and cell towers except near the place, and also uses location your phone already gets for navigation, at no extra cost. Once nothing is waiting, it stops.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.

@@ -106,4 +106,21 @@ public class ArrivalPlanTest {
         org.junit.Assert.assertEquals(ArrivalPlan.NEARBY_M, ArrivalPlan.snap(1000), 0);
         org.junit.Assert.assertEquals(ArrivalPlan.TOWN_M, ArrivalPlan.snap(5000), 0);
     }
+    @org.junit.Test public void followingLocation() {
+        // Inside within the circle; clearly out past it; in between keeps what it was; too vague says nothing.
+        org.junit.Assert.assertEquals(Boolean.TRUE, ArrivalPlan.side(4000, ArrivalPlan.TOWN_M, 30, null));
+        org.junit.Assert.assertEquals(Boolean.FALSE, ArrivalPlan.side(7000, ArrivalPlan.TOWN_M, 30, null));
+        org.junit.Assert.assertNull(ArrivalPlan.side(5500, ArrivalPlan.TOWN_M, 30, null));
+        org.junit.Assert.assertEquals(Boolean.TRUE, ArrivalPlan.side(5500, ArrivalPlan.TOWN_M, 30, Boolean.TRUE));
+        org.junit.Assert.assertNull(ArrivalPlan.side(100, ArrivalPlan.RADIUS_M, 900, null));
+        org.junit.Assert.assertEquals(Boolean.TRUE, ArrivalPlan.side(120, ArrivalPlan.RADIUS_M, 40, Boolean.FALSE));
+        // Often when close and moving; rarely when far or still.
+        org.junit.Assert.assertEquals(30_000L, ArrivalPlan.followEvery(1_500, true));
+        org.junit.Assert.assertEquals(10 * 60_000L, ArrivalPlan.followEvery(100_000, true));
+        org.junit.Assert.assertEquals(5 * 60_000L, ArrivalPlan.followEvery(1_500, false));
+        org.junit.Assert.assertTrue(ArrivalPlan.followPrecisely(2_000, true));
+        org.junit.Assert.assertFalse(ArrivalPlan.followPrecisely(2_000, false));
+        org.junit.Assert.assertTrue(ArrivalPlan.moving(1_000, 60_000));
+        org.junit.Assert.assertFalse(ArrivalPlan.moving(50, 60_000));
+    }
 }
