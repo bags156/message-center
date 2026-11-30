@@ -1,5 +1,8 @@
-Message Center 1.5.94.
+Message Center 1.5.95.
 
-- Arrival texts notice you arriving. Until now the app relied only on Android's place alerts, which in the background check where you are only about every 30 minutes, so an arrival could go unnoticed for a long time. While an arrival or leave text is waiting, the app now follows your location itself. It checks often when you're getting close and moving, and rarely when you're far away or staying put. It uses Wi-Fi and cell towers except near the place, and also uses location your phone already gets for navigation, at no extra cost. Once nothing is waiting, it stops.
+- Lighter location following for arrival texts:
+  - No GPS for town-sized places. Wi-Fi and cell towers are enough to tell you've reached a town or "Within 1 km", so GPS is used only for "At the spot", close by and on the move.
+  - Rests while the phone is still. After 3 minutes without moving it checks only every 20 minutes, and the phone's low-power motion sensor wakes it as soon as you walk, bike or drive. A phone sitting untouched in a moving car counts as moving: the sensor is made to notice riding in a car, and being connected to Android Auto always counts as moving.
+  - A rough Wi-Fi or cell-tower position jumping around no longer counts as moving.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.

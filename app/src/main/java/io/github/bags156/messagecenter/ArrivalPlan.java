@@ -46,17 +46,24 @@ final class ArrivalPlan {
      * How often the app checks where you are while a text waits, by how far you are from the
      * nearest edge it's waiting for: often when close and on the move, rarely when far or still.
      */
-    static long followEvery(double edgeMeters, boolean moving) {
-        if (!moving) return 5 * 60_000L;
+    static long followEvery(double edgeMeters, boolean moving) { return followEvery(edgeMeters, moving, false); }
+    /** motionSensor: the phone wakes the app when it starts moving, so while still a rare check is only a backstop. */
+    static long followEvery(double edgeMeters, boolean moving, boolean motionSensor) {
+        if (!moving) return motionSensor ? 20 * 60_000L : 5 * 60_000L;
         if (edgeMeters <= 2_000) return 30_000L;
         if (edgeMeters <= 10_000) return 60_000L;
         if (edgeMeters <= 40_000) return 3 * 60_000L;
         return 10 * 60_000L;
     }
-    /** GPS-precise only near the edge and moving; otherwise Wi-Fi and cell towers, which cost little. */
-    static boolean followPrecisely(double edgeMeters, boolean moving) { return moving && edgeMeters <= 3_000; }
-    /** On the move: faster than a walk between two fixes. */
-    static boolean moving(double meters, long millis) { return millis > 0 && meters / (millis / 1000.0) > 2.0; }
+    /**
+     * GPS-precise only near the edge of a small place while moving. A town-sized one (1 km or more)
+     * is told apart well enough by Wi-Fi and cell towers, which cost little.
+     */
+    static boolean followPrecisely(double edgeMeters, boolean moving, double radius) { return moving && radius < NEARBY_M && edgeMeters <= 3_000; }
+    /** On the move: faster than a walk between two fixes, and farther than the two fixes' own blur. */
+    static boolean moving(double meters, long millis, double blur) { return millis > 0 && meters > blur && meters / (millis / 1000.0) > 2.0; }
+    /** Still: no movement in the fixes for this long (a red light isn't parking). */
+    static final long STILL_AFTER_MS = 3 * 60_000L;
     /** The nearest of the three sizes offered. */
     static float snap(double radius) { return radius >= 2500 ? TOWN_M : radius >= 500 ? NEARBY_M : RADIUS_M; }
     static final long ONCE_FOR_MS = 24 * 3_600_000L;
