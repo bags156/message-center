@@ -1,6 +1,5 @@
-Message Center 1.5.97.
+Message Center 1.5.98.
 
-- Better Spanish when you send. The stronger translator was told to translate slang by what it means, and it overdid it: "Great score man!" went out as "¡Qué buena suerte, amigo!" ("What luck, man!"). It now keeps words at their ordinary meaning unless they're clearly slang. On the test messages this also fixed "I'll take a rain check" (which had come out as making an excuse) and "I'm dying 💀".
-- Less Spain Spanish. Spain-only words the translator still slips in ("guay", "qué pasada", "lo petaste") are swapped for what's said across Latin America, and its frequent misspelling "consiguí" is corrected to "conseguí".
+- Starting a new conversation works again. Google now sends a new conversation's ID inside it rather than in the usual place (the same change that made sent messages vanish). The app checked the usual place, found it empty, and said "Google could not create this conversation." It now reads the ID where Google puts it.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.
