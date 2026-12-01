@@ -350,3 +350,12 @@ func TestMarshalFillsNestedIDs(t *testing.T) {
 	}
 }
 
+func TestCreatedConversationGetsNestedID(t *testing.T) {
+	resp := &gmproto.GetOrCreateConversationResponse{Status: gmproto.GetOrCreateConversationResponse_SUCCESS,
+		Conversation: &gmproto.Conversation{SomeKindOfGroupID: &gmproto.SomeKindOfGroupID{ConversationID: "new-7"}}}
+	fillMissingIDs(resp)
+	if resp.GetConversation().GetConversationID() != "new-7" {
+		t.Fatalf("a new conversation's nested ID wasn't used: %q", resp.GetConversation().GetConversationID())
+	}
+}
+

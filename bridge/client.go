@@ -639,6 +639,8 @@ func (c *Client) createConversation(numbers []string, name string) (string, erro
 			return "", errors.New("RCS conversation creation outcome unknown. Check Google Messages before trying again.")
 		}
 	}
+	// The new conversation's ID may only be in a nested field now (see fillMissingIDs).
+	fillMissingIDs(resp)
 	if resp.GetStatus() != gmproto.GetOrCreateConversationResponse_SUCCESS || resp.GetConversation().GetConversationID() == "" {
 		return "", errors.New("Google could not create this conversation.")
 	}
