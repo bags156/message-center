@@ -2,7 +2,7 @@
 
 An experimental Android client for Google Messages, with the paired connection running **on the phone**. No additional server, Matrix account, or Beeper account is required. Google Messages remains the default SMS/RCS app and must stay installed and online.
 
-**Current release: 1.5.74. The paired-client architecture began in 0.2.0.** It replaces the notification-based approach in 0.1.x. Compiling and offline device tests do not verify Google sign-in, live RCS delivery, complete history, or ColorOS background reliability. Those require testing on a paired phone.
+**Current release: 1.5.100. The paired-client architecture began in 0.2.0.** It replaces the notification-based approach in 0.1.x. Compiling and offline device tests do not verify Google sign-in, live RCS delivery, complete history, or ColorOS background reliability. Those require testing on a paired phone.
 
 ## Install and connect
 
@@ -39,6 +39,12 @@ Each person (and each group) has private notes for gift ideas, birthdays, and th
 Hold a message, photo or file in a chat to start a new note with it or add it to one you have. In a group, it goes to the notes about whoever sent it. A note made from a message says whose message it was and when.
 
 Notes save as you go, stay on this phone, and are never sent. A person's notes go with their number, so they're the same in your chat with them and from any group they're in (Group details › tap a member › Notes about…). Message Center backups include the notes' words and tags, not their attached files. Once you've written notes about someone, their chat shows a notes button up top.
+
+## Hourly unread pill
+
+When any inbox conversations are unread, a quiet black pill appears below the camera cutout at the top of each local hour. It stays for five minutes from when it appears. Tap it to open **Unread conversations**, or swipe it away / tap × to dismiss it until the next hour. Opening the list doesn't mark chats read. Read chats are filtered out, including from search; unread promotions stay in this list too.
+
+Settings → Notifications → **Hourly unread pill** turns it on or off. **Show above other apps** opens Android's display-over-other-apps permission for the notch style; **Preview hourly pill** uses your actual unread chats. When locked, or without overlay permission, a quiet **Hourly unread summary** notification opens the same list and expires at the same deadline. No sender names or message text appear in the pill. Android can delay alarms or hide overlays; the feature uses the existing exact-alarm permission and skips alarms delivered more than five minutes late. It re-arms after restart, update, and time/timezone changes. It uses synced unread state, so it cannot recover messages Google has not supplied.
 
 ## Arrival texts
 

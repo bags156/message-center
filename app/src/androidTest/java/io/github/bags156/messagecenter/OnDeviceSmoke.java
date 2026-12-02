@@ -1777,6 +1777,53 @@ public final class OnDeviceSmoke extends Instrumentation {
      * A chat's bubble steps aside while that chat is open in the full app and comes back, quiet
      * and collapsed, once you've left it; leaving a chat that had no bubble doesn't make one.
      */
+    /** Real overlay, real unread filtering, fixed expiry, dismissal and expiration; no account or network. */
+    private void checkHourlyUnread(PairedActivity a)throws Exception{
+        android.content.Context ctx=getTargetContext();
+        getUiAutomation().grantRuntimePermission(ctx.getPackageName(),android.Manifest.permission.POST_NOTIFICATIONS);
+        shell("appops set "+ctx.getPackageName()+" SYSTEM_ALERT_WINDOW allow");
+        check(waitUntil(()->android.provider.Settings.canDrawOverlays(ctx),3000),"Couldn't allow the hourly pill's overlay");
+        android.content.SharedPreferences prefs=ctx.getSharedPreferences("paired",0),state=ctx.getSharedPreferences("hourly-unread",0);
+        boolean had=prefs.contains("hourly_unread"),before=prefs.getBoolean("hourly_unread",true);
+        SessionVault vault=new SessionVault(ctx);boolean paired=vault.exists();
+        if(!paired)vault.save("synthetic session for hourly unread check only");
+        prefs.edit().putBoolean("hourly_unread",true).commit();
+        long now=System.currentTimeMillis();ChatSettings settings=new ChatSettings(ctx);
+        try(PairedStore store=new PairedStore(ctx)){
+            store.chat(new JSONObject().put("conversationID","hourly-unread").put("name","Hourly Waiting").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000));
+            store.chat(new JSONObject().put("conversationID","hourly-read").put("name","Hourly Already Read").put("status","ACTIVE").put("unread",false).put("lastMessageTimestamp",now*1000));
+            settings.setMarkedUnread("hourly-unread",true);
+            try{
+                onMainCall(()->method("inbox").invoke(a));waitForIdleSync();
+                HourlyUnread.preview(ctx);
+                check(waitUntil(()->state.getLong("expires",0)>System.currentTimeMillis()&&field(HourlyUnread.class,"pill").get(null)!=null,5000),"The real hourly unread pill didn't appear");
+                long expires=state.getLong("expires",0);
+                check(expires-System.currentTimeMillis()>290_000&&expires-System.currentTimeMillis()<=300_000,"Hourly pill doesn't have a five-minute lifetime");
+                HourlyUnread.refresh(ctx);Thread.sleep(500);
+                check(state.getLong("expires",0)==expires,"Refreshing unread counts extended the hourly pill");
+                android.view.View[] pill={null};runOnMainSync(()->{try{pill[0]=(android.view.View)field(HourlyUnread.class,"pill").get(null);}catch(Exception e){throw new RuntimeException(e);}});
+                check(pill[0]!=null&&pill[0].isAttachedToWindow(),"The hourly pill isn't attached above the app");shoot("shot-hourly-unread");
+                onMainCall(()->{a.onNewIntent(HourlyUnread.openIntent(ctx));return null;});waitForIdleSync();
+                check(field("unreadOnly").getBoolean(a),"Tapping an hourly reminder didn't select unread conversations");
+                check(exactText(a,"Hourly Waiting")!=null&&exactText(a,"Hourly Already Read")==null,"Unread inbox didn't filter read conversations");
+                check(state.getLong("expires",0)==0,"Opening the hourly summary didn't dismiss it");
+                check(waitUntil(()->field(HourlyUnread.class,"pill").get(null)==null,2000),"Dismissed hourly pill stayed visible");
+                HourlyUnread.refresh(ctx);Thread.sleep(300);
+                check(field(HourlyUnread.class,"pill").get(null)==null,"A count refresh resurrected a dismissed hourly pill");
+                HourlyUnread.preview(ctx);
+                check(waitUntil(()->field(HourlyUnread.class,"pill").get(null)!=null,3000),"Couldn't preview a second hourly pill");
+                // Advance the saved wall-clock deadline, exercising the same expiry check used after wake/unlock.
+                state.edit().putLong("expires",System.currentTimeMillis()-1).commit();HourlyUnread.refresh(ctx);
+                check(waitUntil(()->field(HourlyUnread.class,"pill").get(null)==null&&state.getLong("expires",0)==0,3000),"An expired hourly pill survived a refresh");
+                onMainCall(()->{a.onBackPressed();return null;});waitForIdleSync();check(!field("unreadOnly").getBoolean(a),"Back didn't leave the unread-only inbox");
+            }finally{
+                HourlyUnread.dismiss(ctx);settings.setMarkedUnread("hourly-unread",false);store.deleteChat("hourly-unread");store.deleteChat("hourly-read");
+                if(had)prefs.edit().putBoolean("hourly_unread",before).commit();else prefs.edit().remove("hourly_unread").commit();
+                if(!paired)vault.clear();onMainCall(()->method("inbox").invoke(a));waitForIdleSync();HourlyUnread.schedule(ctx);
+            }
+        }
+    }
+
     private void checkBubbleStepsAside(PairedActivity a)throws Exception{
         android.content.Context ctx=getTargetContext();android.app.NotificationManager nm=ctx.getSystemService(android.app.NotificationManager.class);
         getUiAutomation().grantRuntimePermission(ctx.getPackageName(),android.Manifest.permission.POST_NOTIFICATIONS);
@@ -2827,7 +2874,8 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkSnoozeUntilQuiet();
         checkSentTextStays((PairedActivity)activity);
         checkBubbleStepsAside((PairedActivity)activity);
-        result.putString("stream","MESSAGE_CENTER_SMOKE_PASS: SPEED "+openAndBack+" END_SPEED (voice off screen: "+voiceOffScreen+"), sent text stays put, contact as text, contacts listed once, pins and who's this, emoji picker tabs and search, notes, chat menu sheet, inbox menu sheet, dialog look, settings pages, send while loading, lock screen previews, hold a link, gifs keep playing, sent photos kept, snooze until quiet, bubble steps aside in its open chat, notification privacy, "+speed+", JNI, Keystore, history conflict, ID deduplication, activity launch, bubble chat render with attachments, failed retry, outbox, link, voice transcript, search, code chip, starred, scheduled, preview-only media, location, group events, photo fetch state, placeholder previews, screenshots allowed, backup, addresses, chat background, smart taps, scroll anchoring (chat + inbox), message effects and invisible ink, shared photos/links/files, contact search, voice message cards, sending photos (sized to fit), sending videos (compressed, upright, mono for MMS), iPhone stickers and Genmoji (4:4:4 + monochrome, sandboxed)\n");finish(Activity.RESULT_OK,result);
+        checkHourlyUnread((PairedActivity)activity);
+        result.putString("stream","MESSAGE_CENTER_SMOKE_PASS: hourly unread pill, five-minute expiry, unread-only inbox; SPEED "+openAndBack+" END_SPEED (voice off screen: "+voiceOffScreen+"), sent text stays put, contact as text, contacts listed once, pins and who's this, emoji picker tabs and search, notes, chat menu sheet, inbox menu sheet, dialog look, settings pages, send while loading, lock screen previews, hold a link, gifs keep playing, sent photos kept, snooze until quiet, bubble steps aside in its open chat, notification privacy, "+speed+", JNI, Keystore, history conflict, ID deduplication, activity launch, bubble chat render with attachments, failed retry, outbox, link, voice transcript, search, code chip, starred, scheduled, preview-only media, location, group events, photo fetch state, placeholder previews, screenshots allowed, backup, addresses, chat background, smart taps, scroll anchoring (chat + inbox), message effects and invisible ink, shared photos/links/files, contact search, voice message cards, sending photos (sized to fit), sending videos (compressed, upright, mono for MMS), iPhone stickers and Genmoji (4:4:4 + monochrome, sandboxed)\n");finish(Activity.RESULT_OK,result);
     }catch(Throwable e){StringBuilder where=new StringBuilder();for(StackTraceElement f:e.getStackTrace())if(f.getClassName().contains("OnDeviceSmoke")&&where.length()<200)where.append(" at ").append(f.getMethodName()).append(':').append(f.getLineNumber());
         result.putString("stream","MESSAGE_CENTER_SMOKE_FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+where+"\n");finish(Activity.RESULT_CANCELED,result);}}
 }
