@@ -2592,6 +2592,8 @@ public class PairedActivity extends Activity {
      * Google's small preview appears first, then the full photo replaces it so it's sharp at
      * chat size (unless "previews only" is chosen in Settings). Videos keep their preview frame.
      */
+    /** Automatic tries so far for photos that didn't load, by attachment (a redraw doesn't start the count over). */
+    private final java.util.Map<String,Integer> tileTries=new java.util.HashMap<>();
     private void loadPreview(JSONObject media,ImageView img,boolean video,int width,int height){
         // A GIF already playing from before the chat redrew is put straight back: nothing else to load.
         if(!video&&MediaCache.maybeAnimated(media)&&playAnimated(media,img,width,height))return;
@@ -2618,7 +2620,14 @@ public class PairedActivity extends Activity {
         if(!wantFull&&thumb)return;
         if(!full.isFile()&&!PairedService.ready())return;
         if(!full.isFile()&&!MediaCache.hasFull(media))return; // waiting for the phone (above); nothing to download yet
-        MediaCache.fetch(this,media,false,(file,err)->{if(file==null){tileState(img,media,thumb?"Only a preview • Tap for details":"Couldn't load • Tap for details",err);return;}
+        String tries=mediaKey(media);
+        MediaCache.fetch(this,media,false,(file,err)->{if(file==null){
+                // A dropped signal or a hiccup: it tries again by itself a few times before asking for a tap.
+                int n=tileTries.getOrDefault(tries,0);long wait=PhotoPrefetch.retryable(err)?PhotoPrefetch.tileRetryAfter(n):-1;
+                if(wait>=0&&img.isAttachedToWindow()){tileTries.put(tries,n+1);tileState(img,media,thumb?"Loading full photo…":"Couldn't load • Trying again…",null);
+                    img.postDelayed(()->{if(img.isAttachedToWindow()&&!"full".equals(img.getTag()))loadPreview(media,img,video,width,height);},wait);return;}
+                tileTries.remove(tries);tileState(img,media,thumb?"Only a preview • Tap for details":"Couldn't load • Tap for details",err);return;}
+            tileTries.remove(tries);
             decoder.execute(()->{Bitmap d=MediaCache.decodeToCover(file,width,height,video);img.post(()->{if("animated".equals(img.getTag()))return;if(d!=null){img.setTag("full");img.setImageBitmap(d);sharp(img);tileState(img,media,null,null);if(!video&&MediaCache.sticker(d))becomeSticker(img,d);}
                 else if(!thumb)tileState(img,media,"Can't show this photo here • Tap for details","The file downloaded but Android couldn't read it as a picture.");});});});
     }

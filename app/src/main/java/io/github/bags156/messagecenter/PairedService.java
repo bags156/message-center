@@ -54,7 +54,9 @@ public final class PairedService extends Service {
     /** Texts go out on their own line, so a slow load or a reconnect never holds up a message you sent. */
     private final ExecutorService texts=Executors.newSingleThreadExecutor();
     /** Attachment downloads and uploads run here so a large file never delays sending or loading. */
-    private final ExecutorService sending=Executors.newSingleThreadExecutor(),media=Executors.newFixedThreadPool(2),phoneRequests=Executors.newSingleThreadExecutor(),readRequests=Executors.newSingleThreadExecutor();
+    /** Downloads: four at a time, in MediaQueue's order (previews, then what's on screen, newest first). */
+    private final java.util.concurrent.ThreadPoolExecutor media=new java.util.concurrent.ThreadPoolExecutor(4,4,30,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.PriorityBlockingQueue<>());
+    private final ExecutorService sending=Executors.newSingleThreadExecutor(),phoneRequests=Executors.newSingleThreadExecutor(),readRequests=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
     private final AtomicInteger generation=new AtomicInteger();
     private volatile Client client;
@@ -107,23 +109,35 @@ public final class PairedService extends Service {
     static boolean ready() {PairedService s=current;return s!=null && s.ready;}
     static void execute(Operation work,Result result) {run(work,result,0);}
     static void executeText(Operation work,Result result) {run(work,result,3);}
-    static void executeMedia(Operation work,Result result) {run(work,result,1);}
+    static void executeMedia(Operation work,Result result) {executeMedia(work,result,MediaQueue.SHOWN);}
+    /** A download at this priority (MediaQueue); the task returned can be moved up while it waits (promote). */
+    static MediaQueue.Task executeMedia(Operation work,Result result,int priority) {return run(work,result,1,priority);}
+    /** A waiting download is now wanted sooner (a tile on screen asked for what was being fetched ahead). */
+    static void promote(MediaQueue.Task task,int priority){PairedService s=current;
+        if(task==null||s==null||priority>=task.priority||!s.media.getQueue().remove(task))return;
+        task.priority=priority;try{s.media.execute(task);}catch(java.util.concurrent.RejectedExecutionException ignored){}}
     /**
      * Sending a photo or file. It has a line of its own: downloads (every photo in a chat, its
      * thumbnails, voice messages) share the media line two at a time, and a send queued behind
      * them could wait minutes.
      */
     static void executeSend(Operation work,Result result) {run(work,result,2);}
-    private static void run(Operation work,Result result,int lane) {
+    private static void run(Operation work,Result result,int lane) {run(work,result,lane,MediaQueue.SHOWN);}
+    private static MediaQueue.Task run(Operation work,Result result,int lane,int priority) {
         PairedService s=current;
-        if(s==null || !s.ready || s.client==null) {result.done("","Connect to Google Messages first.");return;}
-        (lane==3?s.texts:lane==2?s.sending:lane==1?s.media:s.network).execute(()-> {
+        if(s==null || !s.ready || s.client==null) {result.done("","Connect to Google Messages first.");return null;}
+        Runnable job=()-> {
             String value="",error="";if(lane==0)s.laneSince=System.currentTimeMillis();
             try {if(!s.ready||s.client==null)throw new IllegalStateException("The connection is not ready.");value=work.run(s.client);}
             catch(Exception e){error=e.getMessage()==null ? "This operation failed.":e.getMessage();}
             finally{if(lane==0)s.laneSince=0;}
             String v=value,err=error;s.main.post(()->result.done(v,err));
-        });
+        };
+        if(lane==1){MediaQueue.Task task=new MediaQueue.Task(job,priority);
+            try{s.media.execute(task);}catch(java.util.concurrent.RejectedExecutionException e){result.done("","Connect to Google Messages first.");return null;}
+            return task;}
+        (lane==3?s.texts:lane==2?s.sending:s.network).execute(job);
+        return null;
     }
     static void disconnect(Context context,boolean forget) {
         context.getSharedPreferences("paired",MODE_PRIVATE).edit().putBoolean("enabled",false).apply();
@@ -499,7 +513,7 @@ public final class PairedService extends Service {
             String key=media.optString("_message",messageId)+":"+media.optString("_part");
             if(MediaCache.hasFull(media)){Diagnostics.note("Fetching an arriving photo");
                 // A download that fails (the signal dropped, the phone dozed) is tried again, rather than left for a tap.
-                MediaCache.fetch(this,media,false,(file,error)->{if(file!=null)photoTries.remove(key);else photoAgain(messageId,key,0,"didn't download");});}
+                MediaCache.fetch(this,media,false,true,(file,error)->{if(file!=null)photoTries.remove(key);else photoAgain(messageId,key,0,"didn't download");});}
             else if(ready&&!missingOnPhone(this,media)){requestFullMedia(media,false,(v,e)->{});
                 // The phone was asked for it: if its copy hasn't come by the time it may be asked again, ask again.
                 photoAgain(messageId,key,ASK_AGAIN_MS+5_000,"hasn't come from the phone");}}}
@@ -853,7 +867,7 @@ public final class PairedService extends Service {
         return Avatars.adaptive(photo,PairedProtocol.initial(title),PairedProtocol.color(hex,Avatars.fallbackColor(title)),size);
     }
     static void refreshConversationIcons(){PairedService s=current;if(s==null||s.media.isShutdown()||!s.refreshingIcons.compareAndSet(false,true))return;
-        try{s.media.execute(()->{try{s.refreshGroupBubbles();}finally{s.refreshingIcons.set(false);}});}catch(java.util.concurrent.RejectedExecutionException ignored){s.refreshingIcons.set(false);}}
+        try{s.media.execute(new MediaQueue.Task(()->{try{s.refreshGroupBubbles();}finally{s.refreshingIcons.set(false);}},MediaQueue.BACKGROUND));}catch(java.util.concurrent.RejectedExecutionException ignored){s.refreshingIcons.set(false);}}
     private void refreshGroupBubbles(){if(NotificationPrivacy.locked(this))return;NotificationManager manager=getSystemService(NotificationManager.class);
         for(StatusBarNotification sbn:manager.getActiveNotifications()){String tag=sbn.getTag();if(tag==null||!tag.startsWith("chat:"))continue;String id=tag.substring(5);if(ChatBubbles.away(id))continue;JSONObject chat=store.chat(id);
             Notification old=sbn.getNotification();Notification.BubbleMetadata meta=old.getBubbleMetadata();if(meta==null||!Avatars.isGroup(chat)||!NotificationPrivacy.showName(this,id))continue;

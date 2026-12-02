@@ -30,6 +30,16 @@ final class PhotoPrefetch {
         return Math.max(RETRY_MS[tries], atLeastMs);
     }
 
+    /** A photo in a chat that couldn't load tries again by itself: after 3, 10 and 30 seconds, then waits for a tap. */
+    static final long[] TILE_RETRY_MS = {3_000, 10_000, 30_000};
+    static long tileRetryAfter(int tries) { return tries < 0 || tries >= TILE_RETRY_MS.length ? -1 : TILE_RETRY_MS[tries]; }
+    /** Worth trying again: a dropped signal or a hiccup at Google, not a photo that can never come this way. */
+    static boolean retryable(String error) {
+        if (error == null) return false;
+        String e = error.toLowerCase(java.util.Locale.ROOT);
+        return !(e.contains("missing its download details") || e.contains("too large") || e.contains("no room"));
+    }
+
     static boolean wanted(JSONObject message, JSONObject media, long now, boolean fullPhotos, boolean dataSaver) {
         if (!fullPhotos || dataSaver || message == null || media == null) return false;
         if (PairedProtocol.outgoing(message)) return false;
