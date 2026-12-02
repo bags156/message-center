@@ -50,4 +50,26 @@ public class PhotoPrefetchTest {
         assertEquals(185_000, PhotoPrefetch.retryAfter(0, 185_000));
         assertEquals(600_000, PhotoPrefetch.retryAfter(2, 185_000));
     }
+    @org.junit.Test public void tilesRetryTemporaryFailures() {
+        org.junit.Assert.assertEquals(3_000, PhotoPrefetch.tileRetryAfter(0));
+        org.junit.Assert.assertEquals(30_000, PhotoPrefetch.tileRetryAfter(2));
+        org.junit.Assert.assertEquals(-1, PhotoPrefetch.tileRetryAfter(3));
+        org.junit.Assert.assertTrue(PhotoPrefetch.retryable("The attachment could not be downloaded. Check your connection and try again."));
+        org.junit.Assert.assertTrue(PhotoPrefetch.retryable("Connect to Google Messages first."));
+        org.junit.Assert.assertFalse(PhotoPrefetch.retryable("This attachment is too large to download here."));
+        org.junit.Assert.assertFalse(PhotoPrefetch.retryable("This attachment is missing its download details."));
+        org.junit.Assert.assertFalse(PhotoPrefetch.retryable("There is no room to save this attachment."));
+    }
+    @org.junit.Test public void downloadsWaitInTheRightOrder() throws Exception {
+        java.util.concurrent.PriorityBlockingQueue<MediaQueue.Task> q = new java.util.concurrent.PriorityBlockingQueue<>();
+        java.util.List<String> ran = new java.util.ArrayList<>();
+        MediaQueue.Task ahead = new MediaQueue.Task(() -> ran.add("ahead"), MediaQueue.BACKGROUND);
+        q.add(ahead);
+        q.add(new MediaQueue.Task(() -> ran.add("old photo"), MediaQueue.SHOWN));
+        q.add(new MediaQueue.Task(() -> ran.add("new photo"), MediaQueue.SHOWN));
+        q.add(new MediaQueue.Task(() -> ran.add("preview"), MediaQueue.SMALL));
+        while (!q.isEmpty()) q.take().run();
+        // Previews first, then what's on screen newest first, then what's fetched ahead.
+        org.junit.Assert.assertEquals(java.util.Arrays.asList("preview", "new photo", "old photo", "ahead"), ran);
+    }
 }

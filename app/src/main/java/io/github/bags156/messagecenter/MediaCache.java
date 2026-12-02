@@ -104,13 +104,18 @@ final class MediaCache {
     }
 
     /** Downloads (or reuses) an attachment; the callback runs on the main thread. */
-    static void fetch(Context context, JSONObject media, boolean thumb, Done done) {
+    static void fetch(Context context, JSONObject media, boolean thumb, Done done) { fetch(context, media, thumb, false, done); }
+    /** Downloads waiting their turn, by file, so a tile on screen can move a background one up. */
+    private static final Map<String, MediaQueue.Task> queued = new HashMap<>();
+    /** background: fetched ahead (nothing on screen is waiting for it), so it waits behind what is. */
+    static void fetch(Context context, JSONObject media, boolean thumb, boolean background, Done done) {
         File target = file(context, media, thumb);
         if (target.isFile() && target.length() > 0) { if(!thumb)PhotoText.downloaded(context,media,target);done.done(target, ""); return; }
         String key = target.getName();
+        int priority = thumb ? MediaQueue.SMALL : background ? MediaQueue.BACKGROUND : MediaQueue.SHOWN;
         synchronized (waiting) {
             List<Done> list = waiting.get(key);
-            if (list != null) { list.add(done); return; }
+            if (list != null) { list.add(done); PairedService.promote(queued.get(key), priority); return; }
             list = new ArrayList<>(); list.add(done); waiting.put(key, list);
         }
         String id = thumb ? PairedProtocol.string(media, "thumbnailMediaID") : PairedProtocol.string(media, "mediaID");
@@ -132,13 +137,14 @@ final class MediaCache {
             if (list != null) for (Done d : list) d.done(null, thumb ? "No preview was sent with this photo." : "This photo hasn't been sent to linked devices yet. Your phone is being asked for it.");
             return;
         }
-        PairedService.executeMedia(c -> { c.downloadMedia(id, secret, target.getPath()); return target.getPath(); }, (value, error) -> {
+        MediaQueue.Task task = PairedService.executeMedia(c -> { synchronized (waiting) { queued.remove(key); } c.downloadMedia(id, secret, target.getPath()); return target.getPath(); }, (value, error) -> {
             List<Done> list;
-            synchronized (waiting) { list = waiting.remove(key); }
+            synchronized (waiting) { list = waiting.remove(key); queued.remove(key); }
             if (list == null) return;
             if(error.isEmpty()&&!thumb)PhotoText.downloaded(context,media,target);
             for (Done d : list) d.done(error.isEmpty() ? target : null, error);
-        });
+        }, priority);
+        if (task != null) synchronized (waiting) { if (waiting.containsKey(key)) queued.put(key, task); }
     }
 
     /** An already-decoded image for this box, so redrawing a chat does not flash empty boxes. */
