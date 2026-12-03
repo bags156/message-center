@@ -81,9 +81,9 @@ final class PillTapProbe {
             HourlyUnread.preview(c);check(until(()->field("pill")!=null&&((View)field("pill")).isLaidOut(),5000),"Direct-tap pill did not attach");
             View pill=(View)field("pill");check(((WindowManager.LayoutParams)pill.getLayoutParams()).type==WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,"Direct-tap pill used the ordinary overlay layer");
             check(field("tapHandle")==null,"Direct notch taps still showed a fallback handle");
-            int[] p=bounds(pill);int status=c.getSystemService(WindowManager.class).getCurrentWindowMetrics().getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top;
-            int tapY=p[1]+dp(18);check(tapY<status,"Direct-tap test did not put the tap inside the status bar ("+tapY+" vs "+status+")");
-            expires=state.getLong("expires",0);capture("shot-hourly-direct-notch");tap(p[0]+p[2]*0.4f,tapY);
+            int[] text=bounds((View)field("label"));int status=c.getSystemService(WindowManager.class).getCurrentWindowMetrics().getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top;
+            int tapY=text[1]+text[3]/2;check(tapY<status,"Direct-tap test did not put the tap inside the status bar ("+tapY+" vs "+status+")");
+            expires=state.getLong("expires",0);capture("shot-hourly-direct-notch");tap(text[0]+text[2]/2f,tapY);
             check(until(()->field("panel")!=null&&((View)field("panel")).isLaidOut()&&field("pill")==null,3000),"A real tap inside the status bar did not open the unread panel");
             check(state.getLong("expires",0)==expires,"Direct notch tapping restarted the reminder deadline");
             capture("shot-hourly-direct-panel");
