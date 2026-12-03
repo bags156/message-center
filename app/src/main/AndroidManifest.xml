@@ -126,6 +126,12 @@
         <receiver android:name=".Scheduled" android:exported="false" />
         <receiver android:name=".Reminders" android:exported="false" />
         <receiver android:name=".Nudges" android:exported="false" />
+        <receiver android:name=".HourlyUnread" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".Arrivals" android:exported="false" />
         <receiver android:name=".MessagesWidget" android:exported="true" android:label="Messages">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>

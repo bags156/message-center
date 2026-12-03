@@ -159,7 +159,7 @@ public final class PairedService extends Service {
         if(Build.VERSION.SDK_INT>=34)startForeground(FOREGROUND_ID,foreground,ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
         else startForeground(FOREGROUND_ID,foreground);
         // A bubble put away while its chat was open comes back if the app was closed before you left the chat.
-        ChatBubbles.restoreSoon(this);
+        ChatBubbles.restoreSoon(this);HourlyUnread.schedule(this);
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
         if(intent!=null && "PAIR".equals(intent.getAction())) {
@@ -1124,7 +1124,7 @@ public final class PairedService extends Service {
         return Avatars.initial(PairedProtocol.initial(name),PairedProtocol.color(p==null?"":p.optString("avatarHexColor"),Avatars.fallbackColor(name)),128);
     }
     private void update(String value) {if(value!=null&&!value.equals(status))Diagnostics.note("Connection: "+value);status=value;main.post(this::checkProblem);changed("STATUS");}
-    private final Runnable widgetRefresh=()->{try{MessagesWidget.update(this);}catch(Exception ignored){}new Thread(()->Nudges.reschedule(this),"nudges").start();};
+    private final Runnable widgetRefresh=()->{try{MessagesWidget.update(this);}catch(Exception ignored){}new Thread(()->{Nudges.reschedule(this);HourlyUnread.refresh(this);},"nudges").start();};
     private void changed(String kind) {sendBroadcast(new Intent(CHANGED).setPackage(getPackageName()).putExtra("kind",kind));
         // The home screen widget follows chat changes, at most every two seconds.
         if(kind.equals("CONVERSATION")||kind.equals("MESSAGE")){main.removeCallbacks(widgetRefresh);main.postDelayed(widgetRefresh,2000);}}

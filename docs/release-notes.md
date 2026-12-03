@@ -1,6 +1,7 @@
-Message Center 1.5.99.
+Message Center 1.5.100.
 
-- Photos load faster in a chat. Downloads now run four at a time instead of two. Previews go first, then the photos on screen, newest first, so the ones you're looking at at the bottom of a chat no longer wait behind every older photo above them. Photos fetched ahead in the background wait behind anything you're looking at.
-- A photo that doesn't load tries again by itself, after 3, 10 and 30 seconds, before it asks for a tap. Photos that can't come this way (too large, or missing their download details) still say so right away.
+- An optional hourly unread pill, off by default (turn it on in Settings → Notifications): a quiet, notch-style reminder below the camera cutout at the top of each hour, only when conversations are unread. It stays for five minutes. Tap it to open an unread-only inbox, or swipe it away or tap × to dismiss it until the next hour.
+- Settings → Notifications has Hourly unread pill, its display-over-other-apps permission, and a preview using your unread chats. With the phone locked or overlays unavailable, a notification offers the same unread list and five-minute expiry. Scheduling resumes after a restart or update and follows your phone's local time.
+- The inbox menu also opens Unread conversations. Reading a conversation removes it from that list; opening the list alone doesn't mark anything read.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.

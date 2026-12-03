@@ -162,7 +162,7 @@ public class PairedActivity extends Activity {
     private final Runnable refreshScreen=()->{if(screen.equals("inbox"))renderInbox();else if(screen.equals("chat")){renderMessages(false);markReadIfAllowed();updateTyping();}};
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);Diagnostics.init(this);HevcSandbox.init(this);GivenNames.init(this);drafts=new Drafts(this);drafts.prefs().registerOnSharedPreferenceChangeListener(draftChanged);store=new PairedStore(this);chatSettings=new ChatSettings(this);outbox=new Outbox(this);starred=new Starred(this);pins=new ChatPins(this);Nicknames.load(this);
-        if(state!=null){String shot=state.getString("capture");if(shot!=null)pendingCapture=new File(shot);chatId=state.getString("chat","");replyId=state.getString("reply","");if(drafts.getOrDefault(chatId,"").isEmpty())drafts.put(chatId,state.getString("draft",""));}
+        if(state!=null){unreadOnly=state.getBoolean("unread_only",false);String shot=state.getString("capture");if(shot!=null)pendingCapture=new File(shot);chatId=state.getString("chat","");replyId=state.getString("reply","");if(drafts.getOrDefault(chatId,"").isEmpty())drafts.put(chatId,state.getString("draft",""));}
         String target=getIntent().getStringExtra("chat");if(target!=null&&!target.isEmpty())chatId=target;
         // Android closed this screen in the background (or the theme changed): reopen the chat where you were reading.
         if(state!=null&&state.getString("spot")!=null&&!chatId.isEmpty()&&chatId.equals(state.getString("chat",""))){backChat=chatId;backSpot=new Spot(state.getString("spot"),state.getInt("spot_offset"));backFromSaved=true;}
@@ -171,10 +171,12 @@ public class PairedActivity extends Activity {
         if(state==null&&!bubble())receiveShare(getIntent());
         if(state==null&&!bubble()&&"settings".equals(getIntent().getStringExtra("open")))openSettings();
         if(state==null&&MessagesWidget.NEW_CHAT.equals(getIntent().getAction()))newMessage();
+        if(HourlyUnread.OPEN.equals(getIntent().getAction()))openUnread();
+        HourlyUnread.schedule(this);
         if(new SessionVault(this).exists() && getSharedPreferences("paired",MODE_PRIVATE).getBoolean("enabled",true))PairedService.start(this);
     }
     /** A tapped notification (or bubble) delivers its chat here when this screen is already open. */
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(!bubble()&&receiveShare(intent))return;if(MessagesWidget.NEW_CHAT.equals(intent.getAction())){if(login!=null)destroyLogin();inbox();newMessage();return;}String id=intent.getStringExtra("chat");if(id!=null&&!id.isEmpty()){if(login!=null)destroyLogin();thread(id);showFromIntent(intent);}}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(HourlyUnread.OPEN.equals(intent.getAction())){openUnread();return;}if(!bubble()&&receiveShare(intent))return;if(MessagesWidget.NEW_CHAT.equals(intent.getAction())){if(login!=null)destroyLogin();inbox();newMessage();return;}String id=intent.getStringExtra("chat");if(id!=null&&!id.isEmpty()){if(login!=null)destroyLogin();thread(id);showFromIntent(intent);}}
     /** On screen (started), as opposed to resumed: a permission prompt over the chat doesn't count as leaving it. */
     private boolean started;
     @Override protected void onStart(){super.onStart();started=true;reportChatOnScreen();
@@ -184,7 +186,7 @@ public class PairedActivity extends Activity {
     /** Tells ChatBubbles which chat you're in (its Details and Shared count), so that chat's bubble steps aside. */
     private void reportChatOnScreen(){if(bubble())return;boolean inChat=screen.equals("chat")||screen.equals("details")||screen.equals("media")||screen.equals("notes")||screen.equals("note");
         ChatBubbles.showing(this,started&&inChat?chatId:"");}
-    @Override protected void onResume(){super.onResume();resumed=true;Arrivals.checkDue(this);OutgoingTranslation.resume(this,()->{if(!isDestroyed()&&screen.equals("chat"))renderMessages(false);});QualityTranslation.check(this);ui.post(qualitySettingsTick);Birthdays.loaded=()->{if(!resumed)return;if(screen.equals("inbox"))renderInbox();else if(screen.equals("chat"))renderBirthday();};MusicApps.updated=()->{if(resumed&&screen.equals("chat"))renderMessages(false);};timeFormat=null;dateFormat=null;PairedService.screenVisible(true);refreshDraft();refreshTranslationSummary(chatId);if(!registered){registerReceiver(receiver,new IntentFilter(PairedService.CHANGED),Context.RECEIVER_NOT_EXPORTED);registered=true;}
+    @Override protected void onResume(){super.onResume();resumed=true;HourlyUnread.refresh(this);Arrivals.checkDue(this);OutgoingTranslation.resume(this,()->{if(!isDestroyed()&&screen.equals("chat"))renderMessages(false);});QualityTranslation.check(this);ui.post(qualitySettingsTick);Birthdays.loaded=()->{if(!resumed)return;if(screen.equals("inbox"))renderInbox();else if(screen.equals("chat"))renderBirthday();};MusicApps.updated=()->{if(resumed&&screen.equals("chat"))renderMessages(false);};timeFormat=null;dateFormat=null;PairedService.screenVisible(true);refreshDraft();refreshTranslationSummary(chatId);if(!registered){registerReceiver(receiver,new IntentFilter(PairedService.CHANGED),Context.RECEIVER_NOT_EXPORTED);registered=true;}
         PhotoText.indexDownloaded(this,false);watchCalls(true);if(screen.equals("chat")&&!chatId.isEmpty())loadCalls(chatId);
         if(PairedService.ready()&&screen.equals("pair")){CookieManager.getInstance().removeAllCookies(null);inbox();askNotifications();}
         else if(!bubble()&&!PairedService.emoji().isEmpty()&&login==null)pairing();
@@ -198,10 +200,10 @@ public class PairedActivity extends Activity {
     /** Picks up a draft typed in the other window (bubble or full app) so you carry on where you left off. */
     private void refreshDraft(){if(composer==null||drafts==null||chatId.isEmpty()||!screen.equals("chat"))return;String stored=drafts.getOrDefault(chatId,"");
         if(stored.equals(composer.getText().toString()))return;composer.setText(stored);composer.setSelection(stored.length());}
-    @Override protected void onSaveInstanceState(Bundle out){remember();out.putString("screen",screen);if(screen.equals("settings")&&settingsScroll!=null){out.putInt("settings_y",settingsScroll.getScrollY());out.putString("settings_page",settingsPage);}if(pendingCapture!=null)out.putString("capture",pendingCapture.getPath());out.putString("chat",chatId);if(screen.equals("chat")){Spot at=chatSpotNow();if(at!=null){out.putString("spot",at.id);out.putInt("spot_offset",at.offset);}}out.putString("reply",replyId);out.putString("draft",drafts.getOrDefault(chatId,""));super.onSaveInstanceState(out);}
+    @Override protected void onSaveInstanceState(Bundle out){remember();out.putString("screen",screen);out.putBoolean("unread_only",unreadOnly);if(screen.equals("settings")&&settingsScroll!=null){out.putInt("settings_y",settingsScroll.getScrollY());out.putString("settings_page",settingsPage);}if(pendingCapture!=null)out.putString("capture",pendingCapture.getPath());out.putString("chat",chatId);if(screen.equals("chat")){Spot at=chatSpotNow();if(at!=null){out.putString("spot",at.id);out.putInt("spot_offset",at.offset);}}out.putString("reply",replyId);out.putString("draft",drafts.getOrDefault(chatId,""));super.onSaveInstanceState(out);}
     @Override public void onBackPressed(){if(selecting){stopSelecting();return;}
         // A new group: back from naming it goes back to picking people; back from picking leaves the group.
-        if(screen.equals("namegroup")){groupMode=true;contactQuery="";newChat();return;}if(screen.equals("newchat")&&groupMode){groupMode=false;picked.clear();pickedHex.clear();groupName="";contactQuery="";newChat();return;}if(screen.equals("note")){leaveNote();return;}if(screen.equals("settings")){settingsBack();return;}if(screen.equals("notes")){leaveNotes();return;}if(screen.equals("media")){details();return;}if(screen.equals("details")){thread(chatId);return;}if(bubble()){super.onBackPressed();return;}if(login!=null){destroyLogin();inbox();}else if(screen.equals("inbox")&&(folder!=1||unknownOnly||promoOnly||needsReplyOnly)){folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;inbox();}else if(!screen.equals("inbox")){remember();inbox();}else super.onBackPressed();}
+        if(screen.equals("namegroup")){groupMode=true;contactQuery="";newChat();return;}if(screen.equals("newchat")&&groupMode){groupMode=false;picked.clear();pickedHex.clear();groupName="";contactQuery="";newChat();return;}if(screen.equals("note")){leaveNote();return;}if(screen.equals("settings")){settingsBack();return;}if(screen.equals("notes")){leaveNotes();return;}if(screen.equals("media")){details();return;}if(screen.equals("details")){thread(chatId);return;}if(bubble()){super.onBackPressed();return;}if(login!=null){destroyLogin();inbox();}else if(screen.equals("inbox")&&(folder!=1||unknownOnly||promoOnly||needsReplyOnly||unreadOnly)){folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=false;inbox();}else if(!screen.equals("inbox")){remember();inbox();}else super.onBackPressed();}
 
     // ---- Shared building blocks ----
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -357,10 +359,11 @@ public class PairedActivity extends Activity {
     }
 
     // ---- Inbox ----
+    private void openUnread(){if(login!=null)destroyLogin();HourlyUnread.dismiss(this);getIntent().setAction(null);folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=true;query="";inbox();}
     private void inbox(){if(bubble()){if(!chatId.isEmpty())thread(chatId);else finish();return;}long perfAll=Perf.start(),perf=perfAll;remember();chatId="";replyId="";base("inbox");searchedFor="";Perf.end("inbox: base",perf);perf=Perf.start();
-        if(folder!=1){unknownOnly=false;promoOnly=false;needsReplyOnly=false;}
-        LinearLayout bar=row();TextView title=text(folder==2?"Archived":folder==3?"Blocked & spam":unknownOnly?"Unknown senders":promoOnly?"Promotions":needsReplyOnly?"Needs a reply":"Messages",26,ink,false);Fonts.area(title,"titles");title.setPadding(dp(folder!=1||unknownOnly||promoOnly||needsReplyOnly?8:4),0,0,0);
-        if(folder!=1||unknownOnly||promoOnly||needsReplyOnly)bar.addView(icon(R.drawable.ic_back,ink,"Back",()->{folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;inbox();}));
+        if(folder!=1){unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=false;}
+        LinearLayout bar=row();TextView title=text(folder==2?"Archived":folder==3?"Blocked & spam":unreadOnly?"Unread conversations":unknownOnly?"Unknown senders":promoOnly?"Promotions":needsReplyOnly?"Needs a reply":"Messages",26,ink,false);Fonts.area(title,"titles");title.setPadding(dp(folder!=1||unknownOnly||promoOnly||needsReplyOnly||unreadOnly?8:4),0,0,0);
+        if(folder!=1||unknownOnly||promoOnly||needsReplyOnly||unreadOnly)bar.addView(icon(R.drawable.ic_back,ink,"Back",()->{folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=false;inbox();}));
         // The title, with how many messages are waiting to be read across your conversations beside it.
         LinearLayout heading=row();heading.setGravity(Gravity.CENTER_VERTICAL);heading.addView(title);
         unreadBadge=text("",14,onFab,true);unreadBadge.setGravity(Gravity.CENTER);unreadBadge.setMinWidth(dp(28));unreadBadge.setPadding(dp(9),dp(3),dp(9),dp(3));unreadBadge.setBackground(shape(fab,14));unreadBadge.setVisibility(View.GONE);
@@ -374,7 +377,7 @@ public class PairedActivity extends Activity {
             root.addView(button("Connect Google Messages",true,this::signIn));gap(root,12);
             note(root,"This replaces the earlier notification companion. Your old notification captures are separate from synced conversations. Full archive coverage and background delivery need testing on your phone.");return;
         }
-        if(folder==1){TextView follow=text(needsReplyOnly?"All conversations  ›":"Needs a reply  ›",14,muted,false);follow.setPadding(dp(16),dp(10),dp(16),dp(10));follow.setOnClickListener(v->{needsReplyOnly=!needsReplyOnly;unknownOnly=false;promoOnly=false;inbox();});root.addView(follow);}
+        if(folder==1){TextView follow=text(needsReplyOnly||unreadOnly?"All conversations  ›":"Needs a reply  ›",14,muted,false);follow.setPadding(dp(16),dp(10),dp(16),dp(10));follow.setOnClickListener(v->{needsReplyOnly=unreadOnly?false:!needsReplyOnly;unreadOnly=false;unknownOnly=false;promoOnly=false;inbox();});root.addView(follow);}
         if(hasIncoming())root.addView(shareBanner());
         else if(folder==1&&showBatteryCard())root.addView(batteryCard=batteryBanner());
         searchRow=row();EditText search=input("Search conversations");search.setSingleLine(true);search.setText(query);searchRow.addView(clearable(search),new LinearLayout.LayoutParams(-1,-2));
@@ -432,8 +435,8 @@ public class PairedActivity extends Activity {
         if(keepSpot==null||placing!=null||pinnedBottom||!screen.equals("chat")||scroll==null||items==null||!scroll.isLaidOut())return true;
         View v=messageViews.get(keepSpot.id);if(v==null||v.getParent()!=items)return true;
         int want=Math.max(0,v.getTop()-keepSpot.offset);if(Math.abs(want-scroll.getScrollY())>1)scroll.scrollTo(0,want);return true;}
-    private boolean needsReplyOnly;
-    private String inboxKey(){return folder+"|"+unknownOnly+"|"+promoOnly+"|"+needsReplyOnly+"|"+query;}
+    private boolean needsReplyOnly,unreadOnly;
+    private String inboxKey(){return folder+"|"+unknownOnly+"|"+promoOnly+"|"+needsReplyOnly+"|"+unreadOnly+"|"+query;}
     private boolean needsReply(JSONObject c){String id=c.optString("conversationID");return NeedsReply.pending(store.replyBoundary(id,c),c,chatSettings.replyDismissed(id),chatSettings.replySnoozed(id),System.currentTimeMillis());}
     private void replyFollowUp(JSONObject c){String id=c.optString("conversationID");long latest=NeedsReply.incoming(store.replyBoundary(id,c),c);
         String[] choices={"Mark handled","Show in this list in 1 hour","Show tomorrow","Show in 3 days","Clear follow-up snooze / handled mark"};
@@ -458,14 +461,15 @@ public class PairedActivity extends Activity {
         TextView line=text(inboxChats.size()+(inboxChats.size()==1?" conversation":" conversations")+" \u00b7 "+(unread==0?"all read":unread+" unread"),13,muted,false);line.setPadding(0,dp(2),0,0);top.addView(line);content.addView(top);
         // The other lists, with how much is in each.
         boolean archivedHere=folder==2,spamHere=folder==3,unknownHere=folder==1&&unknownOnly,starredHere=screen.equals("starred");
-        Runnable allChats=()->{folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;inbox();};
+        Runnable allChats=()->{folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=false;inbox();};
         LinearLayout tiles=row();
-        menuTile(tiles,R.drawable.ic_archive,"Archived",archived,archivedHere,closing.apply(archivedHere?allChats:()->{folder=2;unknownOnly=false;promoOnly=false;needsReplyOnly=false;inbox();}));
+        menuTile(tiles,R.drawable.ic_archive,"Archived",archived,archivedHere,closing.apply(archivedHere?allChats:()->{folder=2;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=false;inbox();}));
         menuTile(tiles,R.drawable.ic_star,"Starred",stars,starredHere,closing.apply(starredHere?allChats:this::starredScreen));
-        menuTile(tiles,R.drawable.ic_person,"Unknown",unknown,unknownHere,closing.apply(unknownHere?allChats:()->{folder=1;unknownOnly=true;promoOnly=false;needsReplyOnly=false;inbox();}));
-        menuTile(tiles,R.drawable.ic_block,"Spam",spam,spamHere,closing.apply(spamHere?allChats:()->{folder=3;unknownOnly=false;promoOnly=false;needsReplyOnly=false;inbox();}));
+        menuTile(tiles,R.drawable.ic_person,"Unknown",unknown,unknownHere,closing.apply(unknownHere?allChats:()->{folder=1;unknownOnly=true;promoOnly=false;needsReplyOnly=false;unreadOnly=false;inbox();}));
+        menuTile(tiles,R.drawable.ic_block,"Spam",spam,spamHere,closing.apply(spamHere?allChats:()->{folder=3;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=false;inbox();}));
         content.addView(tiles,new LinearLayout.LayoutParams(-1,-2));gap(content,14);
         LinearLayout actions=menuGroup(content);
+        menuRow(actions,R.drawable.ic_bell,0xff8b5cf6,"Unread conversations",unread+" unread",false,closing.apply(this::openUnread));
         if(unread>0)menuRow(actions,R.drawable.ic_done_all,0xff3b82f6,"Mark all as read",unread+" unread",false,closing.apply(this::markAllRead));
         else{LinearLayout done=menuLine(R.drawable.ic_done_all,0xff3b82f6,"Mark all as read",false);TextView v=text("All read",14,muted,false);done.addView(v);done.setAlpha(0.55f);done.setContentDescription("Mark all as read: all read");addSettingRow(actions,done);}
         menuRow(actions,R.drawable.ic_refresh,0xff14b8a6,"Refresh from Google",null,false,closing.apply(()->{if(!screen.equals("inbox"))allChats.run();refreshInbox(true);}));
@@ -488,23 +492,24 @@ public class PairedActivity extends Activity {
         SmartText.Search filtered=SmartText.parseSearch(query);boolean filtering=SmartText.hasFilters(filtered);
         List<JSONObject> chats=filtering?new ArrayList<>():InboxOrder.sort(store.chats(query,folder),chatSettings::pinned);
         if(needsReplyOnly)chats.removeIf(c->!needsReply(c));
+        if(unreadOnly)chats.removeIf(c->!chatSettings.unread(c));
         chats.removeIf(c->pendingDeletes.contains(c.optString("conversationID")));
         if(unknownOnly){List<JSONObject> unknown=new ArrayList<>();for(JSONObject c:chats)if(unknownSender(c))unknown.add(c);chats=unknown;}
         // Promotions (texts from short codes like 28302) get their own list, unless you turned that off.
         List<JSONObject> promos=new ArrayList<>();
         if(promoOnly){List<JSONObject> only=new ArrayList<>();for(JSONObject c:chats)if(promotion(c))only.add(c);chats=only;}
-        else if(folder==1&&!unknownOnly&&!needsReplyOnly&&query.trim().isEmpty()&&promotionsSeparate()){for(JSONObject c:chats)if(promotion(c))promos.add(c);chats.removeAll(promos);}
-        if(chats.isEmpty()&&promos.isEmpty()&&!filtering){TextView empty=text(PairedService.ready()?(query.isEmpty()?(needsReplyOnly?"All caught up in your synced conversations.":promoOnly?"No promotions.":"No conversations here yet."):"No chats with that name."):"Your conversations will appear once the connection is ready.",15,muted,false);
+        else if(folder==1&&!unknownOnly&&!needsReplyOnly&&!unreadOnly&&query.trim().isEmpty()&&promotionsSeparate()){for(JSONObject c:chats)if(promotion(c))promos.add(c);chats.removeAll(promos);}
+        if(chats.isEmpty()&&promos.isEmpty()&&!filtering){TextView empty=text(PairedService.ready()?(query.isEmpty()?(unreadOnly?"No unread conversations.":needsReplyOnly?"All caught up in your synced conversations.":promoOnly?"No promotions.":"No conversations here yet."):"No chats with that name."):"Your conversations will appear once the connection is ready.",15,muted,false);
             empty.setGravity(Gravity.CENTER);empty.setPadding(dp(24),dp(48),dp(24),dp(24));items.addView(empty);}
         Perf.end("inbox: read",perf);perf=Perf.start();
         if(autoReplyActive())items.addView(autoReplyBanner());
         // Pinned chats sit in a grid at the top (three across), like iPhone Messages; the rest are rows.
-        boolean grid=folder==1&&!unknownOnly&&!needsReplyOnly&&query.trim().isEmpty();List<JSONObject> pins=new ArrayList<>();
+        boolean grid=folder==1&&!unknownOnly&&!needsReplyOnly&&!unreadOnly&&query.trim().isEmpty();List<JSONObject> pins=new ArrayList<>();
         if(grid)for(JSONObject c:chats)if(chatSettings.pinned(c))pins.add(c);
         if(!pins.isEmpty()){View g=pinnedGrid(pins);g.setTag(R.id.chat_row,"\npinned");items.addView(g);}
         if(!promos.isEmpty())items.addView(promotionsRow(promos));
         for(JSONObject c:chats)if(pins.isEmpty()||!chatSettings.pinned(c)){View row=chatRow(c);row.setTag(R.id.chat_row,c.optString("conversationID"));row.setTag(R.id.chat_time,PairedProtocol.time(c));items.addView(row);}
-        Perf.end("inbox: rows",perf);perf=Perf.start();renderNoteHits();renderMessageHits();updateUnreadBadge();
+        Perf.end("inbox: rows",perf);perf=Perf.start();if(!unreadOnly)renderNoteHits();renderMessageHits();updateUnreadBadge();
         String note=store.page("folder:"+folder,true);if(!chats.isEmpty()&&store.page("folder:"+folder,false).isEmpty()&&!note.isEmpty()){TextView end=text(note,12,muted,false);end.setGravity(Gravity.CENTER);end.setPadding(dp(16),dp(16),dp(16),dp(8));items.addView(end);}
         requestPhotos(chats);
         if(keep!=null||fallbackY>0)placeInbox(keep==null?new ArrayList<>():keep,fallbackY);Perf.end("inbox: rest",perf);
@@ -3400,6 +3405,7 @@ public class PairedActivity extends Activity {
             if(!from.isEmpty()){String cid=m.optString("conversationID");JSONObject c=chats.computeIfAbsent(cid,store::chat);
                 String who=PairedProtocol.outgoing(m,c)?"you":senderName(m,c).toLowerCase(Locale.ROOT);String chatName=c==null?"":PairedProtocol.title(c).toLowerCase(Locale.ROOT);
                 if(!who.contains(from)&&!chatName.contains(from))continue;}
+            if(unreadOnly){JSONObject conversation=chats.computeIfAbsent(m.optString("conversationID"),store::chat);if(conversation==null||!chatSettings.unread(conversation))continue;}
             if(needsReplyOnly){JSONObject conversation=chats.computeIfAbsent(m.optString("conversationID"),store::chat);if(conversation==null||!needsReply(conversation))continue;}
             out.add(m);}
         return out;}
@@ -3576,7 +3582,7 @@ public class PairedActivity extends Activity {
             total+=Math.max(1,store.incomingSince(id,chatSettings.seen(id),99));}
         return total;}
     /** The count beside Messages: on the main inbox list only, when there's something unread and it isn't turned off. */
-    private void updateUnreadBadge(){if(unreadBadge==null)return;boolean main=screen.equals("inbox")&&folder==1&&!unknownOnly&&!promoOnly&&!needsReplyOnly;
+    private void updateUnreadBadge(){if(unreadBadge==null)return;boolean main=screen.equals("inbox")&&folder==1&&!unknownOnly&&!promoOnly&&!needsReplyOnly&&!unreadOnly;
         int n=main&&unreadCountOn()?inboxUnread():0;unreadBadge.setVisibility(n>0?View.VISIBLE:View.GONE);
         if(n>0){unreadBadge.setText(n>99?"99+":String.valueOf(n));unreadBadge.setContentDescription(n+(n==1?" unread message":" unread messages"));}}
     private boolean promotionsSeparate(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("promotions_separate",true);}
@@ -3733,7 +3739,7 @@ public class PairedActivity extends Activity {
         for(Outgoing o:incoming)o.file.delete();incoming.clear();incoming.addAll(files);incomingText=body.isEmpty()?null:body;forwardingNow=true;
         if(missing>0)toast(missing==1?"One attachment isn't downloaded yet and was left out.":missing+" attachments aren't downloaded yet and were left out.");
         if(selecting)stopSelecting();if(bubble()){startActivity(new Intent(this,PairedActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));return;}
-        folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;inbox();}
+        folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=false;inbox();}
     private Outgoing copyFile(File source,String name,String mime) throws Exception{if(name==null||name.isEmpty())name="attachment";if(mime==null||mime.isEmpty())mime="application/octet-stream";
         File dir=new File(getCacheDir(),"outgoing");if(!dir.isDirectory())dir.mkdirs();File target=new File(dir,java.util.UUID.randomUUID()+"-"+name.replaceAll("[^A-Za-z0-9._-]","_"));
         java.nio.file.Files.copy(source.toPath(),target.toPath());return new Outgoing(target,name,mime);}
@@ -4937,6 +4943,10 @@ public class PairedActivity extends Activity {
             String mentionNames=prefs.getString("mention_name","");
             settingRow(words,R.drawable.ic_at,0xff3b82f6,"Mention alerts","Notify when someone @mentions you",mentionNames.isEmpty()?"Off":"@"+mentionNames,this::editMentionNames);
             LinearLayout remind=settingsGroup(content,"Reminders");
+            settingSwitch(remind,R.drawable.ic_bell,0xff8b5cf6,"Hourly unread pill","At the top of each hour, stays for 5 minutes. Tap for unread conversations; swipe or × to dismiss.",HourlyUnread.enabled(this),on->HourlyUnread.setEnabled(this,on));
+            boolean notchAllowed=HourlyUnread.overlayAllowed(this);
+            settingRow(remind,R.drawable.ic_chat,0xff14b8a6,"Show above other apps",notchAllowed?"The hourly pill appears below the camera cutout.":"Allow display over other apps for the notch-style pill. Otherwise a 5-minute notification is used.",notchAllowed?"Allowed":"Allow",()->{try{startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(Exception e){openAppSettings();}});
+            settingRow(remind,R.drawable.ic_clock,0xff64748b,"Preview hourly pill","Uses your unread conversations; nothing appears when you're caught up.",null,()->{if(!HourlyUnread.enabled(this)){toast("Turn on Hourly unread pill first.");return;}HourlyUnread.preview(this);});
             int nudge=Nudges.minutes(this);
             TextView reminderLine=settingRow(remind,R.drawable.ic_clock,0xffef4444,"Unread reminders",nudge>0?"Checking…":"For pinned chats you haven't read",nudge<=0?"Off":nudge==60?"Every hour":"Every "+(nudge/60)+" hours",()->{
                 List<String> labels=java.util.Arrays.asList("Every hour","Every 2 hours","Every 4 hours","Off");int[] values={60,120,240,0};List<Runnable> actions=new ArrayList<>();
