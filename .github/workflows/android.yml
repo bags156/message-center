@@ -217,6 +217,7 @@ jobs:
         run: |
           "$ANDROID_HOME/platform-tools/adb" logcat -d -s AndroidRuntime > android-runtime.txt || true
           "$ANDROID_HOME/platform-tools/adb" logcat -b crash -d > android-crash.txt || true
+          "$ANDROID_HOME/platform-tools/adb" exec-out run-as io.github.bags156.messagecenter cat cache/pill-tap-diagnostics.txt > pill-tap-diagnostics.txt || true
           tail -160 android-crash.txt | sed 's/^/NATIVE /' || true
           # The app's crashes, in the log itself (the report file can't always be downloaded).
           grep -A 40 "FATAL EXCEPTION" android-runtime.txt | head -80 | sed 's/^/CRASH /' || true
@@ -227,6 +228,7 @@ jobs:
           path: |
             device-test.txt
             pill-tap-test.txt
+            pill-tap-diagnostics.txt
             message-center.png
             group-bubble-preview.png
             settings-*.png

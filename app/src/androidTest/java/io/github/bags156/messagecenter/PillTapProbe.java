@@ -32,8 +32,11 @@ final class PillTapProbe {
     static void run(Instrumentation test){new PillTapProbe(test).run();}
     private void check(boolean yes,String message){if(!yes)throw new AssertionError(message);}
     private String shell(String command)throws Exception{try(ParcelFileDescriptor.AutoCloseInputStream in=new ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command))){return new String(in.readAllBytes()).trim();}}
-    private String quote(String value){return "'"+value.replace("'","'\\''")+"'";}
-    private void restoreSetting(String key,String value)throws Exception{shell(value.equals("null")?"settings delete secure "+key:"settings put secure "+key+" "+quote(value));}
+    // UiAutomation executes argv directly, not through a shell; shell quote marks become data.
+    private void restoreSetting(String key,String value)throws Exception{
+        if(value.equals("null")||value.isEmpty()){shell("settings delete secure "+key);return;}
+        check(value.matches("[A-Za-z0-9_.$/:\\-]+"),"Unexpected secure-setting value");shell("settings put secure "+key+" "+value);
+    }
     private Object field(String name)throws Exception{Field f=HourlyUnread.class.getDeclaredField(name);f.setAccessible(true);return f.get(null);}
     private boolean until(Callable<Boolean> condition,long timeout)throws Exception{
         long end=SystemClock.uptimeMillis()+timeout;
@@ -55,7 +58,7 @@ final class PillTapProbe {
             oldServices=shell("settings get secure enabled_accessibility_services");oldEnabled=shell("settings get secure accessibility_enabled");settingsSaved=true;
             String component=c.getPackageName()+"/"+PillAccessibilityService.class.getName();
             ArrayList<String> other=new ArrayList<>();if(!oldServices.equals("null"))for(String service:oldServices.split(":"))if(!service.isEmpty()&&!service.endsWith("PillAccessibilityService"))other.add(service);
-            String base=String.join(":",other);shell("settings put secure enabled_accessibility_services "+quote(base));
+            String base=String.join(":",other);restoreSetting("enabled_accessibility_services",base);
             check(until(()->PillAccessibilityService.active()==null,10000),"Pill access service did not disconnect");
             ui.grantRuntimePermission(c.getPackageName(),android.Manifest.permission.POST_NOTIFICATIONS);shell("appops set "+c.getPackageName()+" SYSTEM_ALERT_WINDOW allow");
             if(!paired)vault.save("synthetic session for offline pill tap check only");
@@ -74,7 +77,7 @@ final class PillTapProbe {
             check(until(()->field("panel")==null&&field("tapHandle")==null,2000),"Dismissing left an overlay behind");
 
             // Enable only this service on the isolated emulator, retaining all other configured services.
-            shell("settings put secure enabled_accessibility_services "+quote(base.isEmpty()?component:base+":"+component));shell("settings put secure accessibility_enabled 1");
+            restoreSetting("enabled_accessibility_services",base.isEmpty()?component:base+":"+component);restoreSetting("accessibility_enabled","1");
             check(until(()->PillAccessibilityService.active()!=null,10000),"Optional pill accessibility service did not connect");
             check(PillAccessibilityService.active().getServiceInfo().getCapabilities()==0,"Pill service requested screen, screenshot, gesture or other accessibility capabilities");
             check(PillAccessibilityService.active().getServiceInfo().eventTypes==0,"Pill service requested accessibility events");
@@ -90,13 +93,15 @@ final class PillTapProbe {
             int screenHeight=c.getSystemService(WindowManager.class).getCurrentWindowMetrics().getBounds().height();tap(dp(3),screenHeight/2f);
             check(until(()->field("panel")==null&&field("pill")!=null,3000),"Touching outside did not collapse the direct-tap panel");
             // Revoking access while visible must replace the old window and recover the reachable handle.
-            shell("settings put secure enabled_accessibility_services "+quote(base));
+            restoreSetting("enabled_accessibility_services",base);
             check(until(()->PillAccessibilityService.active()==null&&field("tapHandle")!=null,10000),"Revoking direct notch access did not restore the safe handle");
             check(state.getLong("expires",0)==expires,"Changing overlay layers restarted the reminder deadline");
             state.edit().putLong("expires",System.currentTimeMillis()-1).commit();HourlyUnread.refresh(c);
             check(until(()->field("pill")==null&&field("panel")==null&&field("tapHandle")==null,3000),"An overlay survived the reminder deadline");
             result.putString("stream","PILL_TAP_SMOKE_PASS: soft capsule, safe handle, real status-bar tap through optional overlay, outside collapse, no accessibility capabilities/events, revocation recovery and unchanged deadline\n");
-        }catch(Throwable e){try{capture("shot-hourly-tap-failure");}catch(Throwable ignored){}StringBuilder where=new StringBuilder();for(StackTraceElement frame:e.getStackTrace())if(frame.getClassName().contains("PillTapProbe")&&where.length()<220)where.append(" at ").append(frame.getMethodName()).append(':').append(frame.getLineNumber());
+        }catch(Throwable e){try{capture("shot-hourly-tap-failure");}catch(Throwable ignored){}
+            try(FileOutputStream diagnostics=new FileOutputStream(new File(c.getCacheDir(),"pill-tap-diagnostics.txt"))){String detail="Enabled services: "+shell("settings get secure enabled_accessibility_services")+"\n"+shell("dumpsys accessibility")+"\n"+shell("logcat -d -v brief -s AccessibilityManagerService:V AccessibilityServiceConnection:V AccessibilityService:V ActivityManager:W AndroidRuntime:E");diagnostics.write(detail.getBytes(java.nio.charset.StandardCharsets.UTF_8));}catch(Throwable ignored){}
+            StringBuilder where=new StringBuilder();for(StackTraceElement frame:e.getStackTrace())if(frame.getClassName().contains("PillTapProbe")&&where.length()<220)where.append(" at ").append(frame.getMethodName()).append(':').append(frame.getLineNumber());
             result.putString("stream","PILL_TAP_SMOKE_FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+where+"\n");
         }finally{
             test.runOnMainSync(()->HourlyUnread.dismiss(c));new ChatSettings(c).setMarkedUnread("pill-tap-probe",false);try(PairedStore store=new PairedStore(c)){store.deleteChat("pill-tap-probe");}catch(Exception ignored){}
