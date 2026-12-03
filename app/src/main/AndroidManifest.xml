@@ -109,6 +109,11 @@
         <!-- Android Auto: chat notifications read aloud in the car, with spoken replies. -->
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <service android:name=".PairedService" android:exported="false" android:foregroundServiceType="remoteMessaging" />
+        <service android:name=".PillAccessibilityService" android:label="@string/pill_access_name" android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/pill_accessibility" />
+        </service>
         <!-- ⊕ → Song playing: Android only says what's playing to an app with notification access. It ignores notifications. -->
         <service android:name=".NowPlayingAccess" android:label="Message Center: song playing" android:exported="true"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
