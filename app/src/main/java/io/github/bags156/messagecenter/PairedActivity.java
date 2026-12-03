@@ -4821,6 +4821,7 @@ public class PairedActivity extends Activity {
         case "Language packs on mobile data":return "translation language pack download mobile data cellular wifi wi-fi metered";
         case "Translation quality":return "translation translator offline model stronger better natural accurate download language";case "Translate incoming messages":return "translation receive received automatic detect language english spanish";case "Read messages in":return "translation reading language incoming";case "Undo send":return "unsend delay take back cancel";case "Typing indicators":return "typing privacy";case "Read receipts":return "seen read privacy";case "Bubbles":return "floating chat heads";
         case "Busy auto-reply":return "away driving automatic reply";case "Notifications":return "sound vibration alerts";case "Background activity":return "battery optimization";
+        case "Pill size & position":return "notch camera cutout island width height size horizontal vertical offset rounding corners preview";
         case "Back up app data":return "backup export save";case "Restore from a backup":return "import backup";case "Photo quality":return "pictures compress size";
         case "Video quality":return "compress size";case "Music app":return "spotify apple youtube tidal deezer amazon soundcloud song songs convert links open in";case "Podcast app":return "pocket casts antennapod podcast addict show episode";case "Maps app for addresses":return "google maps waze directions";case "Calendar app for dates":return "event schedule";case "What notifications show":return "privacy preview";case "On the lock screen":return "lock screen locked preview privacy hide unlock";default:return "";}}
     /** Opens settings at the main page, from anywhere. */
@@ -4943,9 +4944,10 @@ public class PairedActivity extends Activity {
             String mentionNames=prefs.getString("mention_name","");
             settingRow(words,R.drawable.ic_at,0xff3b82f6,"Mention alerts","Notify when someone @mentions you",mentionNames.isEmpty()?"Off":"@"+mentionNames,this::editMentionNames);
             LinearLayout remind=settingsGroup(content,"Reminders");
-            settingSwitch(remind,R.drawable.ic_bell,0xff8b5cf6,"Hourly unread pill","At the top of each hour, stays for 5 minutes. Tap for unread conversations; swipe or × to dismiss.",HourlyUnread.enabled(this),on->HourlyUnread.setEnabled(this,on));
+            settingSwitch(remind,R.drawable.ic_bell,0xff8b5cf6,"Hourly unread pill","At the top of each hour, stays for 5 minutes. Tap for a floating unread panel; swipe or × to dismiss.",HourlyUnread.enabled(this),on->HourlyUnread.setEnabled(this,on));
             boolean notchAllowed=HourlyUnread.overlayAllowed(this);
-            settingRow(remind,R.drawable.ic_chat,0xff14b8a6,"Show above other apps",notchAllowed?"The hourly pill appears below the camera cutout.":"Allow display over other apps for the notch-style pill. Otherwise a 5-minute notification is used.",notchAllowed?"Allowed":"Allow",()->{try{startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(Exception e){openAppSettings();}});
+            settingRow(remind,R.drawable.ic_chat,0xff14b8a6,"Show above other apps",notchAllowed?"The pill and unread panel can appear over your current app.":"Allow the floating pill and unread panel. Otherwise a 5-minute notification is used.",notchAllowed?"Allowed":"Allow",()->{try{startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(Exception e){openAppSettings();}});
+            settingRow(remind,R.drawable.ic_settings,0xff8b5cf6,"Pill size & position","Width, height, camera alignment, position and corners",null,this::hourlyPillSettings);
             settingRow(remind,R.drawable.ic_clock,0xff64748b,"Preview hourly pill","Uses your unread conversations; nothing appears when you're caught up.",null,()->{if(!HourlyUnread.enabled(this)){toast("Turn on Hourly unread pill first.");return;}HourlyUnread.preview(this);});
             int nudge=Nudges.minutes(this);
             TextView reminderLine=settingRow(remind,R.drawable.ic_clock,0xffef4444,"Unread reminders",nudge>0?"Checking…":"For pinned chats you haven't read",nudge<=0?"Off":nudge==60?"Every hour":"Every "+(nudge/60)+" hours",()->{
@@ -5055,6 +5057,31 @@ public class PairedActivity extends Activity {
             ()->{getSharedPreferences("paired",MODE_PRIVATE).edit().putString(ChatHeads.STYLE,ChatHeads.HEADS).apply();PairedService.floatingStyleChanged(this);settings();
                 if(!ChatHeads.allowed(this)){toast("Allow Message Center to display over other apps for chat heads.");askOverlay();}}));}
     private void askOverlay(){try{startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(Exception e){toast("Open Settings → Apps → Message Center → Display over other apps.");}}
+    private Dialog hourlyPillSettings(){
+        LinearLayout box=vertical();box.setPadding(dp(6),dp(4),dp(6),dp(8));Dialog[] dialog=new Dialog[1];
+        box.addView(text("Pill size & position",20,ink,true));
+        TextView about=text("Tap Preview, then adjust the sliders to see changes live. The five-minute timer keeps running.",13,muted,false);about.setPadding(0,dp(8),0,dp(10));box.addView(about);
+        android.widget.Switch camera=new android.widget.Switch(this);camera.setText("Around camera cutout");camera.setTextColor(ink);camera.setTextSize(15);camera.setMinimumHeight(dp(48));camera.setChecked(HourlyUnread.aroundCamera(this));box.addView(camera);
+        camera.setOnCheckedChangeListener((v,on)->{getSharedPreferences("paired",MODE_PRIVATE).edit().putBoolean("hourly_camera",on).apply();HourlyUnread.styleChanged(this);});
+        TextView hint=text("Aligns the black pill around the camera opening where Android allows it. The camera itself stays uncovered. System status icons can remain above it; turn this off to position below them.",12,muted,false);hint.setPadding(0,dp(2),0,dp(8));box.addView(hint);
+        hourlyPillSlider(box,"Width","hourly_width",140,360);
+        hourlyPillSlider(box,"Height","hourly_height",28,88);
+        hourlyPillSlider(box,"Horizontal position","hourly_x",-160,160);
+        hourlyPillSlider(box,"Vertical position","hourly_y",-80,240);
+        hourlyPillSlider(box,"Corner rounding","hourly_radius",0,44);
+        TextView fit=text("Size stays within your screen. Larger text and camera openings can set a minimum height; close keeps an easy-to-tap area.",12,muted,false);fit.setPadding(0,dp(4),0,dp(8));box.addView(fit);
+        box.addView(button("Preview with unread chats",true,()->{if(!HourlyUnread.enabled(this)){toast("Turn on Hourly unread pill first.");return;}if(!HourlyUnread.overlayAllowed(this)){askOverlay();return;}HourlyUnread.preview(this);}));
+        box.addView(button("Reset size & position",false,()->{HourlyUnread.resetStyle(this);dialog[0].dismiss();hourlyPillSettings();}));
+        ScrollView sc=new ScrollView(this);sc.setVerticalScrollBarEnabled(false);sc.addView(box);dialog[0]=sheet(sc);return dialog[0];
+    }
+    private void hourlyPillSlider(LinearLayout box,String title,String key,int min,int max){
+        LinearLayout line=row();TextView name=text(title,14,ink,false),value=text(String.valueOf(HourlyUnread.style(this,key)),14,muted,false);line.addView(name,new LinearLayout.LayoutParams(0,-2,1));line.addView(value);box.addView(line);
+        android.widget.SeekBar slider=new android.widget.SeekBar(this);slider.setMax(max-min);slider.setProgress(HourlyUnread.style(this,key)-min);slider.setContentDescription(title);slider.setTag(key);slider.setSplitTrack(false);box.addView(slider,new LinearLayout.LayoutParams(-1,dp(48)));
+        slider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(android.widget.SeekBar b,int progress,boolean user){int n=progress+min;value.setText(String.valueOf(n));if(user){getSharedPreferences("paired",MODE_PRIVATE).edit().putInt(key,n).apply();HourlyUnread.styleChanged(PairedActivity.this);}}
+            public void onStartTrackingTouch(android.widget.SeekBar b){}public void onStopTrackingTouch(android.widget.SeekBar b){}
+        });
+    }
     /** Settings → Notifications, with chat heads on: how see-through they are, the permission, and which chats float. */
     private void chatHeadSettings(LinearLayout content){LinearLayout group=settingsGroup(content,"Chat heads");
         boolean may=ChatHeads.allowed(this);
