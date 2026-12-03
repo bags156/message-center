@@ -2515,12 +2515,18 @@ public final class OnDeviceSmoke extends Instrumentation {
         String away=out.forChat("quality-chat").get(0).optString("text");check(!away.startsWith("Can you pick up"),"A message sent just before leaving the chat went untranslated");
         check(SentOriginals.find(ctx,"quality-chat",away)!=null,"What you wrote wasn't kept for a message translated after you left");out.remove(out.forChat("quality-chat").get(0).optString("id"));
         onMainCall(()->method("thread",String.class).invoke(activity,"quality-chat"));
-        onMainCall(()->{((android.widget.EditText)field("composer").get(activity)).setText("Actually never mind, I will figure it out myself later tonight.");((android.view.View)field("sendButton").get(activity)).performClick();return null;});
-        check(waitUntil(()->onScreen("Translating to Spanish… • Tap to undo")!=null,3000),"A message being translated doesn't say so");shoot("shot-quality-translating");
-        pressText("Translating to Spanish… • Tap to undo");
-        check(waitUntil(()->out.forChat("quality-chat").isEmpty(),3000),"Tapping a message that's translating didn't take it back");
-        onMainCall(()->{check(((android.widget.EditText)field("composer").get(activity)).getText().toString().startsWith("Actually never mind"),"Taking back a translating message didn't put it back in the message box");
-            ((android.widget.EditText)field("composer").get(activity)).setText("");return null;});
+        // Keep the worker busy while inspecting and undoing: a warm model can finish before accessibility sees the transient label.
+        java.util.concurrent.CountDownLatch undoReady=new java.util.concurrent.CountDownLatch(1),undoGate=new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.Future<?> undoWorker=Translation.worker.submit(()->{undoReady.countDown();check(undoGate.await(30,java.util.concurrent.TimeUnit.SECONDS),"Timed out waiting for the translating-message undo check");return null;});
+        try{check(undoReady.await(30,java.util.concurrent.TimeUnit.SECONDS),"Translation worker didn't reach the undo check");
+            onMainCall(()->{((android.widget.EditText)field("composer").get(activity)).setText("Actually never mind, I will figure it out myself later tonight.");((android.view.View)field("sendButton").get(activity)).performClick();return null;});
+            check(waitForText("Translating to Spanish… • Tap to undo",3000,true),"A message being translated doesn't say so");shoot("shot-quality-translating");
+            pressText("Translating to Spanish… • Tap to undo");
+            check(waitUntil(()->out.forChat("quality-chat").isEmpty(),3000),"Tapping a message that's translating didn't take it back");
+            onMainCall(()->{check(((android.widget.EditText)field("composer").get(activity)).getText().toString().startsWith("Actually never mind"),"Taking back a translating message didn't put it back in the message box");
+                ((android.widget.EditText)field("composer").get(activity)).setText("");return null;});
+        }finally{undoGate.countDown();}
+        undoWorker.get(30,java.util.concurrent.TimeUnit.SECONDS);
         Translation.worker.submit(()->null).get(180,java.util.concurrent.TimeUnit.SECONDS);
         check(out.forChat("quality-chat").isEmpty(),"A message taken back while translating went anyway");
         onMainCall(()->method("openSettingsPage",String.class).invoke(activity,"translation"));shoot("shot-quality-settings");
