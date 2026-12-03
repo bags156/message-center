@@ -53,7 +53,7 @@ public final class HourlyUnread extends BroadcastReceiver {
     private static final Runnable timeout = () -> { if (app != null) dismiss(app); };
 
     private static SharedPreferences state(Context c) { return c.getSharedPreferences("hourly-unread", Context.MODE_PRIVATE); }
-    static boolean enabled(Context c) { return c.getSharedPreferences("paired", Context.MODE_PRIVATE).getBoolean("hourly_unread", true); }
+    static boolean enabled(Context c) { return c.getSharedPreferences("paired", Context.MODE_PRIVATE).getBoolean("hourly_unread", false); }
     static boolean overlayAllowed(Context c) { return Settings.canDrawOverlays(c); }
     static void setEnabled(Context c, boolean on) {
         c.getSharedPreferences("paired", Context.MODE_PRIVATE).edit().putBoolean("hourly_unread", on).apply();

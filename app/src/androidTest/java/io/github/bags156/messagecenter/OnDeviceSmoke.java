@@ -1784,16 +1784,21 @@ public final class OnDeviceSmoke extends Instrumentation {
         shell("appops set "+ctx.getPackageName()+" SYSTEM_ALERT_WINDOW allow");
         check(waitUntil(()->android.provider.Settings.canDrawOverlays(ctx),3000),"Couldn't allow the hourly pill's overlay");
         android.content.SharedPreferences prefs=ctx.getSharedPreferences("paired",0),state=ctx.getSharedPreferences("hourly-unread",0);
-        boolean had=prefs.contains("hourly_unread"),before=prefs.getBoolean("hourly_unread",true);
+        boolean had=prefs.contains("hourly_unread"),before=prefs.getBoolean("hourly_unread",false);
         SessionVault vault=new SessionVault(ctx);boolean paired=vault.exists();
         if(!paired)vault.save("synthetic session for hourly unread check only");
-        prefs.edit().putBoolean("hourly_unread",true).commit();
         long now=System.currentTimeMillis();ChatSettings settings=new ChatSettings(ctx);
         try(PairedStore store=new PairedStore(ctx)){
             store.chat(new JSONObject().put("conversationID","hourly-unread").put("name","Hourly Waiting").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000));
             store.chat(new JSONObject().put("conversationID","hourly-read").put("name","Hourly Already Read").put("status","ACTIVE").put("unread",false).put("lastMessageTimestamp",now*1000));
             settings.setMarkedUnread("hourly-unread",true);
             try{
+                prefs.edit().remove("hourly_unread").commit();HourlyUnread.dismiss(ctx);waitForIdleSync();
+                check(!HourlyUnread.enabled(ctx),"Hourly unread pill must be off when no preference was chosen");
+                HourlyUnread.preview(ctx);Thread.sleep(500);waitForIdleSync();
+                check(state.getLong("expires",0)==0&&field(HourlyUnread.class,"pill").get(null)==null,"Disabled hourly pill appeared without opting in");
+                onMainCall(()->{HourlyUnread.setEnabled(ctx,true);return null;});
+                check(HourlyUnread.enabled(ctx),"Hourly unread setting didn't turn on");
                 onMainCall(()->method("inbox").invoke(a));waitForIdleSync();
                 HourlyUnread.preview(ctx);
                 check(waitUntil(()->state.getLong("expires",0)>System.currentTimeMillis()&&field(HourlyUnread.class,"pill").get(null)!=null,5000),"The real hourly unread pill didn't appear");
