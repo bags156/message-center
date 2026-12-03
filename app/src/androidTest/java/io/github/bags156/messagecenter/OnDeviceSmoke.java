@@ -1811,6 +1811,7 @@ public final class OnDeviceSmoke extends Instrumentation {
                 onMainCall(()->{a.onNewIntent(HourlyUnread.openIntent(ctx));return null;});waitForIdleSync();
                 check(field("unreadOnly").getBoolean(a),"Tapping an hourly reminder didn't select unread conversations");
                 check(exactText(a,"Hourly Waiting")!=null&&exactText(a,"Hourly Already Read")==null,"Unread inbox didn't filter read conversations");
+                shoot("shot-hourly-unread-inbox");
                 check(state.getLong("expires",0)==0,"Opening the hourly summary didn't dismiss it");
                 check(waitUntil(()->field(HourlyUnread.class,"pill").get(null)==null,2000),"Dismissed hourly pill stayed visible");
                 HourlyUnread.refresh(ctx);Thread.sleep(300);

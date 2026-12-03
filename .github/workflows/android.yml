@@ -235,6 +235,7 @@ jobs:
             android-crash.txt
             shot-translated.png
             shot-translation-*.png
+            shot-hourly-*.png
             emulator.log
           retention-days: 14
 
