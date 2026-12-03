@@ -1,7 +1,7 @@
-Message Center 1.5.100.
+Message Center 1.5.101.
 
-- An optional hourly unread pill, off by default (turn it on in Settings → Notifications): a quiet, notch-style reminder below the camera cutout at the top of each hour, only when conversations are unread. It stays for five minutes. Tap it to open an unread-only inbox, or swipe it away or tap × to dismiss it until the next hour.
-- Settings → Notifications has Hourly unread pill, its display-over-other-apps permission, and a preview using your unread chats. With the phone locked or overlays unavailable, a notification offers the same unread list and five-minute expiry. Scheduling resumes after a restart or update and follows your phone's local time.
-- The inbox menu also opens Unread conversations. Reading a conversation removes it from that list; opening the list alone doesn't mark anything read.
+- A smaller hourly unread pill: one line with a chat icon, unread count, and ×. It is about 27% narrower and 23% shorter, while keeping the close button easy to tap.
+- Tapping the pill opens a more compact Unread screen, with a shorter heading, smaller avatars, tighter rows, and single-line message previews. Message text keeps your chosen size.
+- The hourly reminder remains optional and off by default. Its preview, five-minute lifetime, swipe and × dismissal, unread filtering, and notification fallback work as before.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.

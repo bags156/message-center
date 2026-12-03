@@ -195,7 +195,7 @@ public final class HourlyUnread extends BroadcastReceiver {
         main.removeCallbacks(timeout); main.postDelayed(timeout, left);
         if (!overlayAllowed(c) || !unlocked(c)) { detach(); fallback(c); return; }
         if (pill == null && !attach(c)) { fallback(c); return; }
-        label.setText(heading(unread));
+        label.setText(unread == 0 ? "All caught up" : unread + " unread");
         pill.setContentDescription(heading(unread) + ". Tap to open unread conversations, or swipe to dismiss.");
         c.getSystemService(NotificationManager.class).cancel(NOTICE);
     }
@@ -215,17 +215,15 @@ public final class HourlyUnread extends BroadcastReceiver {
 
     private static boolean attach(Context c) {
         LinearLayout row = new LinearLayout(c); row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(c, 14), dp(c, 5), dp(c, 2), dp(c, 5));
-        GradientDrawable bg = new GradientDrawable(); bg.setColor(0xff090b10); bg.setCornerRadius(dp(c, 30));
+        row.setPadding(dp(c, 12), 0, 0, 0);
+        GradientDrawable bg = new GradientDrawable(); bg.setColor(0xff090b10); bg.setCornerRadius(dp(c, 24));
         bg.setStroke(dp(c, 1), 0xff343946); row.setBackground(bg); row.setElevation(dp(c, 10));
         ImageView icon = new ImageView(c); icon.setImageResource(R.drawable.ic_chat); icon.setColorFilter(0xff8eb8ff);
-        row.addView(icon, new LinearLayout.LayoutParams(dp(c, 24), dp(c, 24)));
-        LinearLayout copy = new LinearLayout(c); copy.setOrientation(LinearLayout.VERTICAL);
-        copy.setPadding(dp(c, 10), 0, dp(c, 3), 0);
+        row.addView(icon, new LinearLayout.LayoutParams(dp(c, 20), dp(c, 20)));
         label = new TextView(c); label.setTextColor(Color.WHITE); label.setTextSize(14); label.setTypeface(Typeface.DEFAULT, Typeface.BOLD); label.setSingleLine(true);
-        label.setEllipsize(android.text.TextUtils.TruncateAt.END); copy.addView(label);
-        TextView hint = new TextView(c); hint.setText("Tap to catch up"); hint.setTextColor(0xffaeb8c9); hint.setTextSize(12); copy.addView(hint);
-        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams copy = new LinearLayout.LayoutParams(0, -2, 1); copy.setMarginStart(dp(c, 8)); copy.setMarginEnd(dp(c, 4));
+        row.addView(label, copy);
         ImageView close = new ImageView(c); close.setImageResource(R.drawable.ic_close); close.setColorFilter(0xffc8d0dc);
         close.setPadding(dp(c, 14), dp(c, 14), dp(c, 14), dp(c, 14)); close.setContentDescription("Dismiss hourly unread reminder");
         close.setBackground(selectable(c)); close.setOnClickListener(v -> dismiss(c));
@@ -247,8 +245,8 @@ public final class HourlyUnread extends BroadcastReceiver {
         WindowManager wm = c.getSystemService(WindowManager.class);
         android.view.WindowMetrics metrics = wm.getCurrentWindowMetrics();
         android.graphics.Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout());
-        int width = Math.min(dp(c, 324), metrics.getBounds().width() - safe.left - safe.right - dp(c, 24));
-        WindowManager.LayoutParams p = new WindowManager.LayoutParams(width, dp(c, 62), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        int width = Math.min(dp(c, 236), metrics.getBounds().width() - safe.left - safe.right - dp(c, 24));
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(width, dp(c, 48), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL; p.y = safe.top + dp(c, 6);
         p.setTitle("Message Center hourly unread reminder");

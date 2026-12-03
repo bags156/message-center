@@ -362,7 +362,7 @@ public class PairedActivity extends Activity {
     private void openUnread(){if(login!=null)destroyLogin();HourlyUnread.dismiss(this);getIntent().setAction(null);folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=true;query="";inbox();}
     private void inbox(){if(bubble()){if(!chatId.isEmpty())thread(chatId);else finish();return;}long perfAll=Perf.start(),perf=perfAll;remember();chatId="";replyId="";base("inbox");searchedFor="";Perf.end("inbox: base",perf);perf=Perf.start();
         if(folder!=1){unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=false;}
-        LinearLayout bar=row();TextView title=text(folder==2?"Archived":folder==3?"Blocked & spam":unreadOnly?"Unread conversations":unknownOnly?"Unknown senders":promoOnly?"Promotions":needsReplyOnly?"Needs a reply":"Messages",26,ink,false);Fonts.area(title,"titles");title.setPadding(dp(folder!=1||unknownOnly||promoOnly||needsReplyOnly||unreadOnly?8:4),0,0,0);
+        LinearLayout bar=row();TextView title=text(folder==2?"Archived":folder==3?"Blocked & spam":unreadOnly?"Unread":unknownOnly?"Unknown senders":promoOnly?"Promotions":needsReplyOnly?"Needs a reply":"Messages",unreadOnly?24:26,ink,false);Fonts.area(title,"titles");title.setPadding(dp(folder!=1||unknownOnly||promoOnly||needsReplyOnly||unreadOnly?8:4),0,0,0);
         if(folder!=1||unknownOnly||promoOnly||needsReplyOnly||unreadOnly)bar.addView(icon(R.drawable.ic_back,ink,"Back",()->{folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=false;inbox();}));
         // The title, with how many messages are waiting to be read across your conversations beside it.
         LinearLayout heading=row();heading.setGravity(Gravity.CENTER_VERTICAL);heading.addView(title);
@@ -371,7 +371,7 @@ public class PairedActivity extends Activity {
         bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));updateUnreadBadge();
         if(new SessionVault(this).exists()){bar.addView(icon(R.drawable.ic_search,ink,"Search",this::toggleSearch));bar.addView(icon(R.drawable.ic_more,ink,"More options",null));
             View more=bar.getChildAt(bar.getChildCount()-1);pressable(more);more.setOnClickListener(this::inboxMenu);}
-        root.addView(bar,new LinearLayout.LayoutParams(-1,dp(64)));connection();
+        root.addView(bar,new LinearLayout.LayoutParams(-1,dp(unreadOnly?56:64)));connection();
         if(!new SessionVault(this).exists()){
             note(root,"On-device pairing • experimental\n\nConnect directly to your Google Messages account. Google Messages stays installed as your default SMS/RCS app. No extra server is required.");
             root.addView(button("Connect Google Messages",true,this::signIn));gap(root,12);
@@ -516,10 +516,10 @@ public class PairedActivity extends Activity {
     }
     private View inboxRow(JSONObject c){
         String id=c.optString("conversationID");boolean unread=chatSettings.unread(c),pinned=chatSettings.pinned(c);String draft=drafts.getOrDefault(id,"").trim();
-        LinearLayout entry=row();entry.setPadding(dp(4),dp(9),dp(4),dp(9));entry.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout entry=row();entry.setPadding(dp(4),dp(unreadOnly?7:9),dp(4),dp(unreadOnly?7:9));entry.setGravity(Gravity.CENTER_VERTICAL);
         pressable(entry);
-        entry.addView(avatar(c,46));
-        LinearLayout middle=vertical();middle.setPadding(dp(14),0,dp(8),0);
+        entry.addView(avatar(c,unreadOnly?36:46));
+        LinearLayout middle=vertical();middle.setPadding(dp(unreadOnly?10:14),0,dp(8),0);
         Birthdays.Birthday bday=Birthdays.forChat(this,c);boolean cake=bday!=null&&Birthdays.daysUntil(bday,java.time.LocalDate.now())==0;
         TextView title=text(PairedProtocol.title(c)+(cake?" \uD83C\uDF82":""),16,ink,unread);title.setTextSize(16.5f*textScale);title.setSingleLine(true);title.setEllipsize(TextUtils.TruncateAt.END);middle.addView(title);
         String snippet=Effects.preview(ChatText.withoutMediaEmoji(PairedProtocol.string(c.optJSONObject("latestMessage"),"displayContent")));boolean[] mine={PairedProtocol.latestFromMe(c)};
@@ -529,7 +529,7 @@ public class PairedActivity extends Activity {
         else if(ChatText.tapback(snippet)!=null){String line=ChatText.reactionLine(mine[0]?"You":latestSenderFirst(c),snippet);if(line!=null){snippet=line;mine[0]=false;}}
         boolean placeholder=snippet.isEmpty()&&draft.isEmpty();if(placeholder){snippet="Open to load messages";mine[0]=false;}
         if(!draft.isEmpty())snippet="You: "+draft;else if(mine[0]&&!snippet.isEmpty())snippet="You: "+snippet;
-        TextView preview=text(snippet,14,unread?ink:muted,unread);preview.setTextSize(14*textScale);preview.setMaxLines(2);preview.setEllipsize(TextUtils.TruncateAt.END);
+        TextView preview=text(snippet,14,unread?ink:muted,unread);preview.setTextSize(14*textScale);if(unreadOnly)preview.setSingleLine(true);else preview.setMaxLines(2);preview.setEllipsize(TextUtils.TruncateAt.END);
         if(!draft.isEmpty()||placeholder)preview.setTypeface(Typeface.create(Typeface.DEFAULT,Typeface.ITALIC));
         gap(middle,2);middle.addView(preview);entry.addView(middle,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout side=vertical();side.setGravity(Gravity.END|Gravity.TOP);
@@ -539,8 +539,8 @@ public class PairedActivity extends Activity {
         stamp.setSingleLine(true);LinearLayout.LayoutParams st=new LinearLayout.LayoutParams(-2,-2);st.gravity=Gravity.END;side.addView(stamp,st);
         if(chatSettings.muted(id)||chatSettings.snoozed(id)){boolean z=!chatSettings.muted(id);TextView quiet=text(z?"💤":"🔕",12,muted,false);quiet.setContentDescription(z?"Snoozed":"Muted");LinearLayout.LayoutParams ql=new LinearLayout.LayoutParams(-2,-2);ql.gravity=Gravity.END;ql.topMargin=dp(6);side.addView(quiet,ql);}
         if(pinned){ImageView pin=new ImageView(this);pin.setImageResource(R.drawable.ic_pin);pin.setImageTintList(ColorStateList.valueOf(muted));pin.setContentDescription("Pinned");
-            LinearLayout.LayoutParams pl=new LinearLayout.LayoutParams(dp(18),dp(18));pl.gravity=Gravity.END;pl.topMargin=dp(10);side.addView(pin,pl);}
-        else if(unread){View dot=new View(this);dot.setBackground(oval(ChatTheme.of("default").accent(dark)));LinearLayout.LayoutParams dl=new LinearLayout.LayoutParams(dp(10),dp(10));dl.gravity=Gravity.END;dl.topMargin=dp(12);side.addView(dot,dl);}
+            LinearLayout.LayoutParams pl=new LinearLayout.LayoutParams(dp(18),dp(18));pl.gravity=Gravity.END;pl.topMargin=dp(unreadOnly?6:10);side.addView(pin,pl);}
+        else if(unread){View dot=new View(this);dot.setBackground(oval(ChatTheme.of("default").accent(dark)));LinearLayout.LayoutParams dl=new LinearLayout.LayoutParams(dp(10),dp(10));dl.gravity=Gravity.END;dl.topMargin=dp(unreadOnly?6:12);side.addView(dot,dl);}
         entry.addView(side,new LinearLayout.LayoutParams(-2,-1));
         entry.setOnClickListener(v->thread(id));entry.setOnLongClickListener(v->{chatOptions(c);return true;});
         return entry;
@@ -3234,7 +3234,7 @@ public class PairedActivity extends Activity {
      */
     private String rowKey(JSONObject c){if(PairedProtocol.string(c.optJSONObject("latestMessage"),"displayContent").isEmpty())return null;
         String id=c.optString("conversationID");long when=PairedProtocol.time(c);
-        return store.savedText(c)+'\n'+folder+'|'+chatSettings.unread(c)+'|'+chatSettings.pinned(c)+'|'+chatSettings.muted(id)+'|'+chatSettings.snoozed(id)+'|'+dark+'|'+textScale
+        return store.savedText(c)+'\n'+folder+'|'+unreadOnly+'|'+chatSettings.unread(c)+'|'+chatSettings.pinned(c)+'|'+chatSettings.muted(id)+'|'+chatSettings.snoozed(id)+'|'+dark+'|'+textScale
             +'|'+(when>0?inboxStamp(when):"")+'|'+PairedProtocol.title(c)+'|'+Avatars.changes()+'|'+drafts.getOrDefault(id,"")+'|'+birthdayMark(c);}
     /** The day's cake (or not) by a name in the list, for the row cache: a new day redraws a birthday row. */
     private String birthdayMark(JSONObject c){Birthdays.Birthday b=Birthdays.forChat(this,c);return b==null?(Birthdays.ready()?"":"?"):Birthdays.daysUntil(b,java.time.LocalDate.now())==0?"cake":"";}
