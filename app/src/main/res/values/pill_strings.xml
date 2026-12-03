@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pill_access_name">Message Center: pill controls</string>
+    <string name="pill_access_summary">Tap the unread pill over the status bar</string>
+    <string name="pill_access_description">Optional access to display and receive taps on Message Center’s hourly unread pill and floating unread panel over the status bar. It does not read screen content, collect accessibility events, take screenshots, or control other apps. Without this access, use the small handle below the status bar or move the pill lower.</string>
+</resources>

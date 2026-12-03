@@ -54,6 +54,8 @@ public final class HourlyUnread extends BroadcastReceiver {
     private static final ExecutorService reads = Executors.newSingleThreadExecutor();
     private static Context app;
     private static View pill;
+    private static View tapHandle;
+    private static WindowManager pillWindows, panelWindows, handleWindows;
     private static View panel;
     private static ScrollView panelScroll;
     private static String panelKey;
@@ -66,22 +68,27 @@ public final class HourlyUnread extends BroadcastReceiver {
 
     private static SharedPreferences state(Context c) { return c.getSharedPreferences("hourly-unread", Context.MODE_PRIVATE); }
     static boolean enabled(Context c) { return c.getSharedPreferences("paired", Context.MODE_PRIVATE).getBoolean("hourly_unread", false); }
-    static boolean overlayAllowed(Context c) { return Settings.canDrawOverlays(c); }
+    static boolean overlayAllowed(Context c) { return Settings.canDrawOverlays(c)||PillAccessibilityService.active()!=null; }
     static boolean aroundCamera(Context c) { return c.getSharedPreferences("paired", 0).getBoolean("hourly_camera", false); }
     static int style(Context c, String key) {
-        int value=c.getSharedPreferences("paired",0).getInt(key, key.equals("hourly_width")?236:key.equals("hourly_height")?48:key.equals("hourly_radius")?24:0);
+        int value=c.getSharedPreferences("paired",0).getInt(key, key.equals("hourly_width")?236:key.equals("hourly_height")?48:key.equals("hourly_radius")?24:key.equals("hourly_opacity")?88:0);
         return switch(key){case "hourly_width"->HourlyUnreadLayout.clamp(value,140,360);case "hourly_height"->HourlyUnreadLayout.clamp(value,28,88);
-            case "hourly_x"->HourlyUnreadLayout.clamp(value,-160,160);case "hourly_y"->HourlyUnreadLayout.clamp(value,-80,240);case "hourly_radius"->HourlyUnreadLayout.clamp(value,0,44);default->0;};
+            case "hourly_x"->HourlyUnreadLayout.clamp(value,-160,160);case "hourly_y"->HourlyUnreadLayout.clamp(value,-80,240);case "hourly_radius"->HourlyUnreadLayout.clamp(value,0,44);case "hourly_opacity"->HourlyUnreadLayout.clamp(value,70,100);default->0;};
     }
     static void resetStyle(Context c) {
         SharedPreferences.Editor edit=c.getSharedPreferences("paired",0).edit();
-        for(String key:new String[]{"hourly_camera","hourly_width","hourly_height","hourly_x","hourly_y","hourly_radius"})edit.remove(key);
+        for(String key:new String[]{"hourly_camera","hourly_width","hourly_height","hourly_x","hourly_y","hourly_radius","hourly_opacity"})edit.remove(key);
         edit.apply();styleChanged(c);
     }
     static void styleChanged(Context context) {
         Context c=context.getApplicationContext();
         Runnable changed=()->{detach();if(state(c).getLong("expires",0)>0)render(c);};
         if(Looper.myLooper()==Looper.getMainLooper())changed.run();else main.post(changed);
+    }
+    static void accessLayerChanged(Context context) { main.post(()->styleChanged(context)); }
+    private static WindowManager windows(Context c) {
+        PillAccessibilityService access=PillAccessibilityService.active();
+        return access==null?c.getSystemService(WindowManager.class):(WindowManager)access.getSystemService(Context.WINDOW_SERVICE);
     }
     static void setEnabled(Context c, boolean on) {
         c.getSharedPreferences("paired", Context.MODE_PRIVATE).edit().putBoolean("hourly_unread", on).apply();
@@ -250,7 +257,7 @@ public final class HourlyUnread extends BroadcastReceiver {
     }
 
     private static boolean attach(Context c) {
-        WindowManager wm=c.getSystemService(WindowManager.class);
+        WindowManager wm=windows(c);
         android.view.WindowMetrics metrics=wm.getCurrentWindowMetrics();
         android.graphics.Insets safe=metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
         DisplayCutout cutout=metrics.getWindowInsets().getDisplayCutout();int[] camera=null;
@@ -261,21 +268,34 @@ public final class HourlyUnread extends BroadcastReceiver {
         HourlyUnreadLayout.Box box=HourlyUnreadLayout.place(metrics.getBounds().width(),metrics.getBounds().height(),safe.top,safe.bottom,
             dp(c,6),dp(c,48),camera,aroundCamera(c),dp(c,style(c,"hourly_width")),height,dp(c,style(c,"hourly_x")),dp(c,style(c,"hourly_y")));
         FrameLayout row=new FrameLayout(c);row.setClipChildren(false);
-        View background=new View(c);background.setBackground(background(c,Math.min(style(c,"hourly_radius"),Math.round(box.height/c.getResources().getDisplayMetrics().density/2)),box.camera));
-        row.addView(background,new FrameLayout.LayoutParams(-1,box.height));row.setElevation(dp(c,8));
+        View background=new View(c);background.setBackground(pillBackground(c,Math.min(style(c,"hourly_radius"),Math.round(box.height/c.getResources().getDisplayMetrics().density/2))));
+        row.addView(background,new FrameLayout.LayoutParams(-1,box.height));row.setElevation(dp(c,2));
         LinearLayout content=new LinearLayout(c);content.setGravity(Gravity.CENTER_VERTICAL);
         ImageView icon = new ImageView(c); icon.setImageResource(R.drawable.ic_chat); icon.setColorFilter(0xff8eb8ff);
         if(box.contentWidth>=dp(c,64)){content.addView(icon,new LinearLayout.LayoutParams(dp(c,20),dp(c,20)));icon.setPadding(0,0,0,0);}
-        label=copy(c,"",14,Color.WHITE,true);label.setSingleLine(true);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        label=copy(c,"",14,0xffeef0f4,false);label.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));label.setGravity(content.getChildCount()==0?Gravity.CENTER:Gravity.CENTER_VERTICAL|Gravity.START);label.setSingleLine(true);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams text=new LinearLayout.LayoutParams(0,-2,1);if(content.getChildCount()>0)text.setMarginStart(dp(c,8));content.addView(label,text);
         FrameLayout.LayoutParams contentAt=new FrameLayout.LayoutParams(box.contentWidth,box.height,Gravity.TOP|Gravity.LEFT);contentAt.leftMargin=box.contentX;row.addView(content,contentAt);
         ImageView close=control(c,R.drawable.ic_close,"Dismiss hourly unread reminder",()->dismiss(c));
-        int iconTop=Math.max(0,(box.height-dp(c,20))/2);
-        close.setPadding(dp(c,14),iconTop,dp(c,14),Math.max(0,box.touchHeight-iconTop-dp(c,20)));
+        int iconTop=Math.max(0,(box.height-dp(c,18))/2);
+        close.setPadding(dp(c,15),iconTop,dp(c,15),Math.max(0,box.touchHeight-iconTop-dp(c,18)));
         FrameLayout.LayoutParams closeAt=new FrameLayout.LayoutParams(box.closeWidth,box.touchHeight,Gravity.TOP|Gravity.LEFT);closeAt.leftMargin=box.closeX;row.addView(close,closeAt);
         cameraLabel=box.camera;
         row.setOnClickListener(v -> expand(c));
-        row.setOnTouchListener(new View.OnTouchListener() {
+        row.setOnTouchListener(swipeToDismiss(c));
+        row.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(pill!=row||expanded)return;
+            int[] at=new int[2];row.getLocationOnScreen(at);
+            if(PillAccessibilityService.active()==null&&(box.y<safe.top||at[1]<safe.top))attachHandle(c,at[0]+row.getWidth()/2,Math.max(safe.top,at[1]+box.height),metrics.getBounds().width());
+            else removeHandle();
+        });
+        WindowManager.LayoutParams p=overlay(box.width,box.touchHeight);p.x=box.x;p.y=box.y;
+        p.setTitle("Message Center hourly unread reminder");
+        try { wm.addView(row, p); pill = row; pillWindows=wm;return true; }
+        catch (RuntimeException e) { label = null; Diagnostics.note("Hourly unread overlay unavailable: " + e.getClass().getSimpleName()); return false; }
+    }
+
+    private static View.OnTouchListener swipeToDismiss(Context c){return new View.OnTouchListener() {
             float x, y;
             @Override public boolean onTouch(View v, MotionEvent e) {
                 if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { x = e.getRawX(); y = e.getRawY(); }
@@ -284,29 +304,38 @@ public final class HourlyUnread extends BroadcastReceiver {
                 }
                 return false;
             }
-        });
-        WindowManager.LayoutParams p=overlay(box.width,box.touchHeight);p.x=box.x;p.y=box.y;
-        p.setTitle("Message Center hourly unread reminder");
-        try { wm.addView(row, p); pill = row; return true; }
-        catch (RuntimeException e) { label = null; Diagnostics.note("Hourly unread overlay unavailable: " + e.getClass().getSimpleName()); return false; }
+        };}
+
+    /** A small visible grip with a full touch target outside System UI's touch region. */
+    private static void attachHandle(Context c,int center,int safeTop,int screenWidth){
+        if(tapHandle!=null)return;
+        FrameLayout target=new FrameLayout(c);View grip=new View(c);GradientDrawable ink=new GradientDrawable();ink.setColor(0xcc343a44);ink.setCornerRadius(dp(c,3));ink.setStroke(1,0x44ffffff);grip.setBackground(ink);
+        FrameLayout.LayoutParams gl=new FrameLayout.LayoutParams(dp(c,26),dp(c,4),Gravity.TOP|Gravity.CENTER_HORIZONTAL);gl.topMargin=dp(c,8);target.addView(grip,gl);
+        target.setContentDescription("Open unread panel. Swipe or hold to dismiss.");target.setOnClickListener(v->expand(c));target.setOnTouchListener(swipeToDismiss(c));target.setOnLongClickListener(v->{dismiss(c);return true;});
+        WindowManager wm=windows(c);WindowManager.LayoutParams p=overlay(dp(c,64),dp(c,48));p.x=HourlyUnreadLayout.clamp(center-dp(c,32),0,screenWidth-dp(c,64));p.y=safeTop+dp(c,2);p.setTitle("Message Center unread tap handle");
+        try{wm.addView(target,p);tapHandle=target;handleWindows=wm;}catch(RuntimeException e){Diagnostics.note("Unread tap handle unavailable: "+e.getClass().getSimpleName());}
     }
 
     private static WindowManager.LayoutParams overlay(int width,int height){
-        WindowManager.LayoutParams p=new WindowManager.LayoutParams(width,height,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams p=new WindowManager.LayoutParams(width,height,PillAccessibilityService.active()==null?WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY:WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN|WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,PixelFormat.TRANSLUCENT);
         p.gravity=Gravity.TOP|Gravity.LEFT;p.layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         p.setFitInsetsTypes(0);return p;
     }
-    private static GradientDrawable background(Context c,int radius,boolean camera){
-        GradientDrawable bg=new GradientDrawable();bg.setColor(camera?Color.BLACK:0xff090b10);bg.setCornerRadius(dp(c,radius));
-        if(!camera)bg.setStroke(dp(c,1),0xff343946);return bg;
+    private static GradientDrawable pillBackground(Context c,int radius){
+        int alpha=Math.round(style(c,"hourly_opacity")*2.55f);
+        GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{(alpha<<24)|0x252a32,(alpha<<24)|0x191d24});
+        bg.setCornerRadius(dp(c,radius));bg.setStroke(1,0x18ffffff);return bg;
+    }
+    private static GradientDrawable background(Context c,int radius){
+        GradientDrawable bg=new GradientDrawable();bg.setColor(0xff171b22);bg.setCornerRadius(dp(c,radius));bg.setStroke(1,0x18ffffff);return bg;
     }
     private static TextView copy(Context c,String words,int size,int color,boolean bold){
         TextView t=new TextView(c);t.setText(words);t.setTextSize(size);t.setTextColor(color);
         if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;
     }
     private static ImageView control(Context c,int drawable,String description,Runnable action){
-        ImageView v=new ImageView(c);v.setImageResource(drawable);v.setColorFilter(0xffc8d0dc);v.setPadding(dp(c,14),dp(c,14),dp(c,14),dp(c,14));
+        ImageView v=new ImageView(c);v.setImageResource(drawable);v.setColorFilter(0xffb4bdca);v.setPadding(dp(c,15),dp(c,15),dp(c,15),dp(c,15));
         v.setContentDescription(description);v.setBackground(selectable(c));v.setOnClickListener(view->action.run());return v;
     }
     private static void expand(Context c){if(state(c).getLong("expires",0)<=System.currentTimeMillis()){dismiss(c);return;}expanded=true;detach();render(c);refresh(c);}
@@ -315,13 +344,13 @@ public final class HourlyUnread extends BroadcastReceiver {
 
     /** A bounded, non-modal overlay. No activity opens until a conversation or Open inbox is tapped. */
     private static boolean attachPanel(Context c,int scrollY){
-        WindowManager wm=c.getSystemService(WindowManager.class);android.view.WindowMetrics metrics=wm.getCurrentWindowMetrics();
+        WindowManager wm=windows(c);android.view.WindowMetrics metrics=wm.getCurrentWindowMetrics();
         android.graphics.Insets safe=metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
         int width=Math.min(dp(c,360),metrics.getBounds().width()-safe.left-safe.right-dp(c,24));
         int available=metrics.getBounds().height()-safe.top-safe.bottom-dp(c,24),height=Math.min(Math.min(dp(c,420),dp(c,112+Math.max(1,Math.min(5,conversations.size()))*56)),available);
         if(width<dp(c,160)||height<dp(c,160))return false;
         LinearLayout card=new LinearLayout(c);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(c,6),dp(c,4),dp(c,6),dp(c,6));
-        card.setBackground(background(c,24,false));card.setElevation(dp(c,10));
+        card.setBackground(background(c,24));card.setElevation(dp(c,6));
         LinearLayout top=new LinearLayout(c);top.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(control(c,R.drawable.ic_back,"Collapse unread panel",()->collapse(c)),new LinearLayout.LayoutParams(dp(c,48),dp(c,48)));
         TextView title=copy(c,"Unread · "+unread,16,Color.WHITE,true);top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
@@ -350,11 +379,12 @@ public final class HourlyUnread extends BroadcastReceiver {
         card.setOnTouchListener((v,event)->{if(event.getActionMasked()==MotionEvent.ACTION_OUTSIDE){collapse(c);return true;}return false;});
         WindowManager.LayoutParams p=overlay(width,height);p.x=safe.left+(metrics.getBounds().width()-safe.left-safe.right-width)/2;p.y=safe.top+dp(c,8);
         p.setTitle("Message Center unread panel");
-        try{wm.addView(card,p);panel=card;panelScroll=list;panelKey=snapshot();list.post(()->list.scrollTo(0,scrollY));return true;}
+        try{wm.addView(card,p);panel=card;panelWindows=wm;panelScroll=list;panelKey=snapshot();list.post(()->list.scrollTo(0,scrollY));return true;}
         catch(RuntimeException e){Diagnostics.note("Unread panel unavailable: "+e.getClass().getSimpleName());return false;}
     }
 
-    private static void removePanel(){if(panel!=null&&app!=null)try{app.getSystemService(WindowManager.class).removeView(panel);}catch(RuntimeException ignored){}panel=null;panelScroll=null;panelKey=null;}
+    private static void removePanel(){if(panel!=null&&panelWindows!=null)try{panelWindows.removeView(panel);}catch(RuntimeException ignored){}panel=null;panelWindows=null;panelScroll=null;panelKey=null;}
+    private static void removeHandle(){if(tapHandle!=null&&handleWindows!=null)try{handleWindows.removeView(tapHandle);}catch(RuntimeException ignored){}tapHandle=null;handleWindows=null;}
 
     private static android.graphics.drawable.Drawable selectable(Context c) {
         android.util.TypedValue value = new android.util.TypedValue();
@@ -363,9 +393,9 @@ public final class HourlyUnread extends BroadcastReceiver {
     }
     private static int dp(Context c, int n) { return Math.round(n * c.getResources().getDisplayMetrics().density); }
     private static void detach() {
-        removePanel();
-        if (pill != null && app != null) try { app.getSystemService(WindowManager.class).removeView(pill); } catch (RuntimeException ignored) {}
-        pill = null; label = null;
+        removePanel();removeHandle();
+        if (pill != null && pillWindows != null) try { pillWindows.removeView(pill); } catch (RuntimeException ignored) {}
+        pill = null; pillWindows=null; label = null;
     }
 
     @Override public void onReceive(Context context, Intent intent) {

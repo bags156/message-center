@@ -11,7 +11,8 @@ import io.github.bags156.gm.bridge.Client;
 /** Offline device checks. Never signs in, pairs, or sends a message. */
 public final class OnDeviceSmoke extends Instrumentation {
     private String qualityMode="";
-    @Override public void onCreate(Bundle args){qualityMode=args==null?"":args.getString("quality","");super.onCreate(args);start();}
+    private boolean pillTapMode;
+    @Override public void onCreate(Bundle args){qualityMode=args==null?"":args.getString("quality","");pillTapMode=args!=null&&"true".equals(args.getString("pill_taps",""));super.onCreate(args);start();}
     private void check(boolean yes,String message){if(!yes)throw new AssertionError(message);}
     private void onMain(PairedActivity a,String method){runOnMainSync(()->{try{java.lang.reflect.Method m=PairedActivity.class.getDeclaredMethod(method);m.setAccessible(true);m.invoke(a);}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();}
     private android.widget.ScrollView chatScroll(PairedActivity a)throws Exception{java.lang.reflect.Field f=PairedActivity.class.getDeclaredField("scroll");f.setAccessible(true);return (android.widget.ScrollView)f.get(a);}
@@ -1785,7 +1786,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         check(waitUntil(()->android.provider.Settings.canDrawOverlays(ctx),3000),"Couldn't allow the hourly pill's overlay");
         android.content.SharedPreferences prefs=ctx.getSharedPreferences("paired",0),state=ctx.getSharedPreferences("hourly-unread",0);
         boolean had=prefs.contains("hourly_unread"),before=prefs.getBoolean("hourly_unread",false);
-        String[] styleKeys={"hourly_camera","hourly_width","hourly_height","hourly_x","hourly_y","hourly_radius"};
+        String[] styleKeys={"hourly_camera","hourly_width","hourly_height","hourly_x","hourly_y","hourly_radius","hourly_opacity"};
         java.util.Map<String,?> savedStyle=prefs.getAll();
         SessionVault vault=new SessionVault(ctx);boolean paired=vault.exists();
         if(!paired)vault.save("synthetic session for hourly unread check only");
@@ -2573,7 +2574,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         result.putString("stream","QUALITY_TRANSLATION_SMOKE_PASS: pinned Q8 weights, colloquial English/Spanish, casual wording for what you send, warm-up on opening a chat, drafts translated ahead, sent at once and translated in the background (even after leaving the chat, undo while translating), literal preservation, native cancellation and one-tap offline outbox send\n");finish(Activity.RESULT_OK,result);
     }catch(Throwable e){StringBuilder where=new StringBuilder();for(StackTraceElement frame:e.getStackTrace())if(frame.getClassName().contains("OnDeviceSmoke")&&where.length()<250)where.append(" at ").append(frame.getMethodName()).append(':').append(frame.getLineNumber());
         result.putString("stream","QUALITY_TRANSLATION_SMOKE_FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+where+"\n");finish(Activity.RESULT_CANCELED,result);}}
-    @Override public void onStart(){if(!qualityMode.isEmpty()){qualitySmoke();return;}Bundle result=new Bundle();try {
+    @Override public void onStart(){if(pillTapMode){PillTapProbe.run(this);return;}if(!qualityMode.isEmpty()){qualitySmoke();return;}Bundle result=new Bundle();try {
         watchForSystemDialogs();
         // Real JNI load on Android, not a mocked Java bridge.
         new MediaOutbox(getTargetContext()).clear();PhotoText.clear(getTargetContext());
