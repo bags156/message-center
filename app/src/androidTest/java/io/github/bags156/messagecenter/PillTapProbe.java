@@ -64,10 +64,10 @@ final class PillTapProbe {
             new ChatSettings(c).setMarkedUnread("pill-tap-probe",true);
             prefs.edit().putBoolean("hourly_unread",true).putBoolean("hourly_camera",false).putInt("hourly_width",180).putInt("hourly_height",36).putInt("hourly_x",0).putInt("hourly_y",-80).putInt("hourly_opacity",88).commit();
             activity=(PairedActivity)test.startActivitySync(new Intent(c,PairedActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));test.waitForIdleSync();
-            HourlyUnread.preview(c);check(until(()->field("pill")!=null&&field("tapHandle")!=null,6000),"A top-positioned pill has no safe tap handle");
+            HourlyUnread.preview(c);check(until(()->field("pill")!=null&&field("tapHandle")!=null&&((View)field("tapHandle")).isLaidOut(),6000),"A top-positioned pill has no safe tap handle");
             long expires=state.getLong("expires",0);capture("shot-hourly-soft-handle");
             View handle=(View)field("tapHandle");int[] h=bounds(handle);tap(h[0]+h[2]/2f,h[1]+dp(10));
-            check(until(()->field("panel")!=null&&field("tapHandle")==null,3000),"The safe handle did not open the unread panel");
+            check(until(()->field("panel")!=null&&((View)field("panel")).isLaidOut()&&field("tapHandle")==null,3000),"The safe handle did not open the unread panel");
             check(state.getLong("expires",0)==expires,"The safe handle restarted the reminder deadline");
             capture("shot-hourly-soft-panel");
             test.runOnMainSync(()->HourlyUnread.dismiss(c));
@@ -84,7 +84,7 @@ final class PillTapProbe {
             int[] p=bounds(pill);int status=c.getSystemService(WindowManager.class).getCurrentWindowMetrics().getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top;
             int tapY=p[1]+dp(18);check(tapY<status,"Direct-tap test did not put the tap inside the status bar ("+tapY+" vs "+status+")");
             expires=state.getLong("expires",0);capture("shot-hourly-direct-notch");tap(p[0]+p[2]*0.4f,tapY);
-            check(until(()->field("panel")!=null&&field("pill")==null,3000),"A real tap inside the status bar did not open the unread panel");
+            check(until(()->field("panel")!=null&&((View)field("panel")).isLaidOut()&&field("pill")==null,3000),"A real tap inside the status bar did not open the unread panel");
             check(state.getLong("expires",0)==expires,"Direct notch tapping restarted the reminder deadline");
             capture("shot-hourly-direct-panel");
             int screenHeight=c.getSystemService(WindowManager.class).getCurrentWindowMetrics().getBounds().height();tap(dp(3),screenHeight/2f);
