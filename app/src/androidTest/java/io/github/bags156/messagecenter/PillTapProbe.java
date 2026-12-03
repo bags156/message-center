@@ -44,7 +44,7 @@ final class PillTapProbe {
     private void event(long down,int action,float x,float y){MotionEvent e=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);e.setSource(InputDevice.SOURCE_TOUCHSCREEN);check(ui.injectInputEvent(e,true),"Touch injection failed");e.recycle();}
     private void tap(float x,float y)throws Exception{long down=SystemClock.uptimeMillis();event(down,MotionEvent.ACTION_DOWN,x,y);Thread.sleep(70);event(down,MotionEvent.ACTION_UP,x,y);test.waitForIdleSync();}
     private void capture(String name)throws Exception{Bitmap b=ui.takeScreenshot();check(b!=null,"Screenshot unavailable");try(FileOutputStream out=new FileOutputStream(new File(c.getCacheDir(),name+".png"))){b.compress(Bitmap.CompressFormat.PNG,100,out);}finally{b.recycle();}
-        java.nio.file.Files.writeString(new File(c.getCacheDir(),"shots.txt").toPath(),name+"\n",java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.APPEND);}
+        try(FileOutputStream index=new FileOutputStream(new File(c.getCacheDir(),"shots.txt"),true)){index.write((name+"\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));}}
     private void run(){
         Bundle result=new Bundle();SharedPreferences prefs=c.getSharedPreferences("paired",0),state=c.getSharedPreferences("hourly-unread",0);
         Map<String,?> saved=prefs.getAll();String[] keys={"hourly_unread","hourly_camera","hourly_width","hourly_height","hourly_x","hourly_y","hourly_radius","hourly_opacity"};
