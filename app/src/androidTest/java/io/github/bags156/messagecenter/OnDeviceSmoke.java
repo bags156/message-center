@@ -377,7 +377,7 @@ public final class OnDeviceSmoke extends Instrumentation {
      * to the main page; searching finds a setting by name or by a word people use for it.
      */
     private void checkSettingsPages(PairedActivity a)throws Exception{java.lang.reflect.Method open=method("openSettings"),page=method("openSettingsPage",String.class),inbox=method("inbox");
-        java.lang.reflect.Field current=field("settingsPage"),screen=field("screen");
+        java.lang.reflect.Field current=field(SettingsScreen.class,"settingsPage"),screen=field("screen"),host=field("settingsScreen");
         onMainCall(()->open.invoke(a));waitForIdleSync();
         StringBuilder missing=new StringBuilder();
         for(String p:new String[]{"Messages","Translation","Photos & media","Notifications","Automation","Appearance","Apps","Connection","Data & about","Search settings"})if(viewsWithDescription(a,p)==0)missing.append(p).append(", ");
@@ -396,7 +396,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         check(viewsWithDescription(a,"Music app")==0&&viewsWithDescription(a,"Maps app for addresses")==0,"Appearance still lists the app choices");
         onMainCall(()->page.invoke(a,"notifications"));waitForIdleSync();
         runOnMainSync(a::onBackPressed);waitForIdleSync();
-        String[] where={"",""};onMainCall(()->{where[0]=(String)screen.get(a);where[1]=(String)current.get(a);return null;});
+        String[] where={"",""};onMainCall(()->{where[0]=(String)screen.get(a);where[1]=(String)current.get(host.get(a));return null;});
         check("settings".equals(where[0])&&where[1].isEmpty(),"Back from a settings page didn't return to the main settings page ("+where[0]+", "+where[1]+")");
         android.widget.EditText[] search={null};
         runOnMainSync(()->{for(android.widget.EditText e:viewsOf(a.getWindow().getDecorView(),android.widget.EditText.class))if("Search settings".contentEquals(e.getContentDescription()==null?"":e.getContentDescription()))search[0]=e;});

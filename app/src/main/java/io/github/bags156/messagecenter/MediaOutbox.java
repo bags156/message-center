@@ -58,7 +58,7 @@ final class MediaOutbox {
                 j.put("prepared",ready.getPath()).put("preparedName",prepared.name).put("preparedMime",prepared.mime);}
             else if(prepared!=null&&prepared.file.equals(source)){j.put("prepared",original.getPath()).put("preparedName",name).put("preparedMime",mime);}
             record(j);return j;
-        }catch(Exception e){if(readyMoved&&ready!=null)try{Files.move(ready.toPath(),prepared.file.toPath());}catch(Exception ignored){}if(moved)try{Files.move(original.toPath(),source.toPath());}catch(Exception ignored){}dir.delete();throw e;}
+        }catch(Exception e){if(readyMoved&&ready!=null)try{Files.move(ready.toPath(),prepared.file.toPath());}catch(Exception again){Diagnostics.note("Attachment couldn't be put back after a failed queue: "+again.getClass().getSimpleName());}if(moved)try{Files.move(original.toPath(),source.toPath());}catch(Exception again){Diagnostics.note("Attachment couldn't be put back after a failed queue: "+again.getClass().getSimpleName());}dir.delete();throw e;}
     }
     boolean change(String id,long attempt,Consumer<JSONObject> action){synchronized(LOCK){List<JSONObject> items=read();for(JSONObject j:items)if(id.equals(j.optString("id"))){
         if(attempt>=0&&attempt!=j.optLong("attempt"))return false;action.accept(j);save(items);return true;}return false;}}

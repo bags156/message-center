@@ -26,7 +26,7 @@ public final class Scheduled extends BroadcastReceiver {
     static synchronized List<JSONObject> all(Context context) {
         List<JSONObject> out = new ArrayList<>();
         try { JSONArray a = new JSONArray(prefs(context).getString("items", "[]")); for (int i = 0; i < a.length(); i++) out.add(a.getJSONObject(i)); }
-        catch (Exception ignored) {}
+        catch (Exception e) { Diagnostics.note("Scheduled messages couldn't be read: " + e.getClass().getSimpleName()); }
         return out;
     }
 

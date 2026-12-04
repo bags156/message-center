@@ -92,20 +92,20 @@ public class PairedActivity extends Activity {
     static final String OPEN_CHAT="io.github.bags156.messagecenter.OPEN_CHAT";
     /** From a bubble: the full app, on this conversation (the bubble steps aside while it's open there). */
     private void openInApp(String id){startActivity(new Intent(this,PairedActivity.class).setAction(OPEN_CHAT).putExtra("chat",id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP));if(quickReply())finish();}
-    private static final int BLUE=0xff2864f0;
+    static final int BLUE=0xff2864f0;
     private static final long LOGIN_POLL_MS=1500;
     private static final String[] REACTIONS={"❤️","👍","👎","😂","😮","😢","❓","🎉"};
-    private int bg,card,ink,muted,surface,fab,onFab,danger,folder=1,limit=WINDOW;
+    int bg,card,ink,muted,surface,fab,onFab,danger,folder=1,limit=WINDOW;
     /**
      * Messages drawn when a chat opens; scrolling to the top draws this many more saved ones.
      * Every redraw lays out each drawn message, so drawing fewer saves battery.
      */
     private static final int WINDOW=120;private boolean moreSaved;
-    private boolean dark;
-    private PairedStore store;private ChatSettings chatSettings;
-    private FrameLayout frame;private LinearLayout root,items,replyPanel,typingRow;private LinearLayout statusRow;private TextView reconnectButton,receiptsMark;private TextView statusView,replyLabel,replyQuote,typingLabel;private ObjectAnimator typingPulse;
+    boolean dark;
+    private PairedStore store;ChatSettings chatSettings;
+    FrameLayout frame;LinearLayout root,items,replyPanel,typingRow;private LinearLayout statusRow;private TextView reconnectButton,receiptsMark;private TextView statusView,replyLabel,replyQuote,typingLabel;private ObjectAnimator typingPulse;
     private ScrollView scroll;private EditText composer;private WebView login;private LinearLayout searchRow;private TextView receiptStatusView;
-    private String screen="inbox",chatId="",query="",replyId="";
+    String screen="inbox",chatId="",query="",replyId="";
     private Drafts drafts;
     // Another window (the bubble, or the full app) changed this chat's draft: show it here too.
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener draftChanged=(prefs,key)->{if(key!=null&&key.equals(chatId)&&!hasWindowFocus())refreshDraft();};
@@ -137,7 +137,7 @@ public class PairedActivity extends Activity {
     private final Map<String,View> messageViews=new HashMap<>();
     /** Each message's bubble (or its photo, when there's no text), for effects that light it up. */
     private final Map<String,View> bubbleViews=new HashMap<>();
-    private final android.os.Handler ui=new android.os.Handler(android.os.Looper.getMainLooper());
+    final android.os.Handler ui=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable typingTick=this::updateTyping;
     /** True when this screen is shown inside an Android conversation bubble (see BubbleActivity). */
     protected boolean bubble(){return false;}
@@ -169,7 +169,7 @@ public class PairedActivity extends Activity {
         // Android closed this screen in the background (or the theme changed): reopen the chat where you were reading.
         if(state!=null&&state.getString("spot")!=null&&!chatId.isEmpty()&&chatId.equals(state.getString("chat",""))){backChat=chatId;backSpot=new Spot(state.getString("spot"),state.getInt("spot_offset"));backFromSaved=true;}
         if(bubble()&&chatId.isEmpty()){finish();return;}
-        if(!chatId.isEmpty()){thread(chatId);showFromIntent(getIntent());}else if(state!=null&&"settings".equals(state.getString("screen"))&&!bubble()){pendingSettingsY=state.getInt("settings_y",0);settingsPage=state.getString("settings_page","");keepSettingsPage=true;settings();}else inbox();
+        if(!chatId.isEmpty()){thread(chatId);showFromIntent(getIntent());}else if(state!=null&&"settings".equals(state.getString("screen"))&&!bubble()){pendingSettingsY=state.getInt("settings_y",0);settingsScreen.settingsPage=state.getString("settings_page","");settingsScreen.keepSettingsPage=true;settings();}else inbox();
         if(state==null&&!bubble())receiveShare(getIntent());
         if(state==null&&!bubble()&&"settings".equals(getIntent().getStringExtra("open")))openSettings();
         if(state==null&&MessagesWidget.NEW_CHAT.equals(getIntent().getAction()))newMessage();
@@ -203,14 +203,14 @@ public class PairedActivity extends Activity {
     /** Picks up a draft typed in the other window (bubble or full app) so you carry on where you left off. */
     private void refreshDraft(){if(isFinishing()||isDestroyed()||composer==null||drafts==null||chatId.isEmpty()||!screen.equals("chat"))return;String stored=drafts.getOrDefault(chatId,"");
         if(stored.equals(composer.getText().toString()))return;composer.setText(stored);composer.setSelection(stored.length());}
-    @Override protected void onSaveInstanceState(Bundle out){remember();out.putString("screen",screen);out.putBoolean("unread_only",unreadOnly);if(screen.equals("settings")&&settingsScroll!=null){out.putInt("settings_y",settingsScroll.getScrollY());out.putString("settings_page",settingsPage);}if(pendingCapture!=null)out.putString("capture",pendingCapture.getPath());out.putString("chat",chatId);if(screen.equals("chat")){Spot at=chatSpotNow();if(at!=null){out.putString("spot",at.id);out.putInt("spot_offset",at.offset);}}out.putString("reply",replyId);out.putString("draft",drafts.getOrDefault(chatId,""));super.onSaveInstanceState(out);}
+    @Override protected void onSaveInstanceState(Bundle out){remember();out.putString("screen",screen);out.putBoolean("unread_only",unreadOnly);if(screen.equals("settings")&&settingsScroll!=null){out.putInt("settings_y",settingsScroll.getScrollY());out.putString("settings_page",settingsScreen.settingsPage);}if(pendingCapture!=null)out.putString("capture",pendingCapture.getPath());out.putString("chat",chatId);if(screen.equals("chat")){Spot at=chatSpotNow();if(at!=null){out.putString("spot",at.id);out.putInt("spot_offset",at.offset);}}out.putString("reply",replyId);out.putString("draft",drafts.getOrDefault(chatId,""));super.onSaveInstanceState(out);}
     @Override public void onBackPressed(){if(selecting){stopSelecting();return;}
         // A new group: back from naming it goes back to picking people; back from picking leaves the group.
         if(screen.equals("namegroup")){groupMode=true;contactQuery="";newChat();return;}if(screen.equals("newchat")&&groupMode){groupMode=false;picked.clear();pickedHex.clear();groupName="";contactQuery="";newChat();return;}if(screen.equals("note")){leaveNote();return;}if(screen.equals("settings")){settingsBack();return;}if(screen.equals("notes")){leaveNotes();return;}if(screen.equals("media")){details();return;}if(screen.equals("details")){thread(chatId);return;}if(bubble()){super.onBackPressed();return;}if(login!=null){destroyLogin();inbox();}else if(screen.equals("inbox")&&(folder!=1||unknownOnly||promoOnly||needsReplyOnly||unreadOnly)){folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=false;inbox();}else if(!screen.equals("inbox")){remember();inbox();}else super.onBackPressed();}
 
     // ---- Shared building blocks ----
-    private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
-    private void base(String name){
+    int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    void base(String name){
         translationEpoch.incrementAndGet();chatNow="";ui.removeCallbacks(translateAhead);ui.removeCallbacks(autoVisibleTranslations);ui.removeCallbacks(translationRedraw);ui.removeCallbacks(qualitySettingsTick);qualityStatusView=null;cancelOutgoingTranslation();outgoingTranslateStatus=null;translationStatus=null;detailTranslationSummary=null;
         if(screen.equals("note"))saveNote();noteField=null;noteTags=null;noteFiles=null;notePin=null;noteStatus=null;editing=null;
         if(!name.equals("chat"))stopInline();
@@ -237,28 +237,28 @@ public class PairedActivity extends Activity {
         setContentView(frame);frame.requestApplyInsets();
         Fonts.follow(this,frame,name.equals("inbox")?"list":name.equals("settings")?"settings":"other");
     }
-    private LinearLayout vertical(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
-    private LinearLayout row(){LinearLayout v=new LinearLayout(this);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
-    private GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
-    private GradientDrawable oval(int color){GradientDrawable d=new GradientDrawable();d.setShape(GradientDrawable.OVAL);d.setColor(color);return d;}
-    private TextView text(String value,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));return t;}
+    LinearLayout vertical(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
+    LinearLayout row(){LinearLayout v=new LinearLayout(this);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
+    GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
+    GradientDrawable oval(int color){GradientDrawable d=new GradientDrawable();d.setShape(GradientDrawable.OVAL);d.setColor(color);return d;}
+    TextView text(String value,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));return t;}
     private void gap(LinearLayout target,int h){target.addView(new View(this),new LinearLayout.LayoutParams(1,dp(h)));}
-    private TextView button(String title,boolean primary,Runnable action){TextView b=text(title,15,primary?Color.WHITE:BLUE,true);b.setGravity(Gravity.CENTER);b.setPadding(dp(14),dp(12),dp(14),dp(12));b.setMinHeight(dp(48));b.setBackground(shape(primary?BLUE:card,16));b.setOnClickListener(v->action.run());return b;}
+    TextView button(String title,boolean primary,Runnable action){TextView b=text(title,15,primary?Color.WHITE:BLUE,true);b.setGravity(Gravity.CENTER);b.setPadding(dp(14),dp(12),dp(14),dp(12));b.setMinHeight(dp(48));b.setBackground(shape(primary?BLUE:card,16));b.setOnClickListener(v->action.run());return b;}
     /** A search box with an ✕ at its end while there's text in it: tapping it empties the box (the keyboard stays up). */
-    private View clearable(EditText box){FrameLayout f=new FrameLayout(this);f.addView(box,new FrameLayout.LayoutParams(-1,-2));
+    View clearable(EditText box){FrameLayout f=new FrameLayout(this);f.addView(box,new FrameLayout.LayoutParams(-1,-2));
         box.setPaddingRelative(box.getPaddingStart(),box.getPaddingTop(),dp(48),box.getPaddingBottom());
         ImageView x=icon(R.drawable.ic_close,muted,"Clear search",()->{box.setText("");box.requestFocus();});
         f.addView(x,new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.END|Gravity.CENTER_VERTICAL));x.setVisibility(box.length()>0?View.VISIBLE:View.GONE);
         box.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence t,int a,int b,int c){}public void onTextChanged(CharSequence t,int a,int b,int c){x.setVisibility(t.length()>0?View.VISIBLE:View.GONE);}public void afterTextChanged(Editable e){}});
         return f;}
-    private ImageView icon(int drawable,int color,String label,Runnable action){
+    ImageView icon(int drawable,int color,String label,Runnable action){
         ImageView i=new ImageView(this);i.setImageResource(drawable);i.setImageTintList(ColorStateList.valueOf(color));i.setPadding(dp(12),dp(12),dp(12),dp(12));
         i.setContentDescription(label);if(action!=null){i.setOnClickListener(v->action.run());pressable(i);}
         i.setLayoutParams(new LinearLayout.LayoutParams(dp(48),dp(48)));return i;}
-    private EditText input(String hint){EditText e=new EditText(this);e.setHint(hint);e.setTextColor(ink);e.setHintTextColor(muted);e.setTextSize(16);e.setPadding(dp(16),dp(12),dp(16),dp(12));e.setBackground(shape(card,18));return e;}
-    private void header(String title,Runnable back){LinearLayout r=row();if(back!=null)r.addView(icon(R.drawable.ic_back,ink,"Back",back));TextView heading=text(title,24,ink,false);heading.setPadding(dp(back==null?4:8),0,dp(8),0);r.addView(heading,new LinearLayout.LayoutParams(0,-2,1));Fonts.area(r,"titles");root.addView(r);gap(root,10);}
+    EditText input(String hint){EditText e=new EditText(this);e.setHint(hint);e.setTextColor(ink);e.setHintTextColor(muted);e.setTextSize(16);e.setPadding(dp(16),dp(12),dp(16),dp(12));e.setBackground(shape(card,18));return e;}
+    void header(String title,Runnable back){LinearLayout r=row();if(back!=null)r.addView(icon(R.drawable.ic_back,ink,"Back",back));TextView heading=text(title,24,ink,false);heading.setPadding(dp(back==null?4:8),0,dp(8),0);r.addView(heading,new LinearLayout.LayoutParams(0,-2,1));Fonts.area(r,"titles");root.addView(r);gap(root,10);}
     /** The connection line, with a Reconnect button on the inbox and in chats when that would help. */
-    private void connection(){LinearLayout line=row();line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(dp(4),0,dp(4),dp(8));statusRow=line;
+    void connection(){LinearLayout line=row();line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(dp(4),0,dp(4),dp(8));statusRow=line;
         statusView=text(PairedService.status(this),13,muted,false);line.addView(statusView,new LinearLayout.LayoutParams(0,-2,1));
         int accent=ChatTheme.of("default").accent(dark);
         reconnectButton=text("Reconnect",14,accent,true);reconnectButton.setPadding(dp(14),dp(7),dp(14),dp(7));reconnectButton.setBackground(shape((accent&0x00FFFFFF)|0x26000000,16));
@@ -272,10 +272,10 @@ public class PairedActivity extends Activity {
         boolean main=screen.equals("inbox")||screen.equals("chat"),quiet=main&&(PairedService.ready()||blip>0);
         if(statusRow!=null)statusRow.setVisibility(quiet?View.GONE:View.VISIBLE);
         if(reconnectButton!=null)reconnectButton.setVisibility(main&&!bubble()&&blip==0&&PairedService.canReconnect(this)?View.VISIBLE:View.GONE);}
-    private void note(LinearLayout parent,String value){TextView t=text(value,14,muted,false);t.setPadding(dp(15),dp(12),dp(15),dp(12));t.setBackground(shape(card,18));parent.addView(t);gap(parent,10);}
-    private void toast(String value){Toast.makeText(this,value,Toast.LENGTH_LONG).show();}
+    void note(LinearLayout parent,String value){TextView t=text(value,14,muted,false);t.setPadding(dp(15),dp(12),dp(15),dp(12));t.setBackground(shape(card,18));parent.addView(t);gap(parent,10);}
+    void toast(String value){Toast.makeText(this,value,Toast.LENGTH_LONG).show();}
     private void error(String value){if(!isFinishing())new AlertDialog.Builder(this).setTitle("Message Center").setMessage(value).setPositiveButton("OK",null).show();}
-    private void remember(){if(composer!=null&&!chatId.isEmpty())drafts.put(chatId,composer.getText().toString());}
+    void remember(){if(composer!=null&&!chatId.isEmpty())drafts.put(chatId,composer.getText().toString());}
     private void hideKeyboard(View v){getSystemService(InputMethodManager.class).hideSoftInputFromWindow(v.getWindowToken(),0);}
 
     // ---- Avatars ----
@@ -301,9 +301,9 @@ public class PairedActivity extends Activity {
     }
     /** A soft press ripple in the text color (the old list selector flashed yellow on some phones). */
     /** Press feedback without a highlight box: the item dims a little while your finger is on it. */
-    private static void pressable(View v){v.setBackground(null);pressDim(v);}
+    static void pressable(View v){v.setBackground(null);pressDim(v);}
     /** The same dimming on press, for something that keeps its own background (a round button). */
-    private static void pressDim(View v){android.animation.StateListAnimator dim=new android.animation.StateListAnimator();
+    static void pressDim(View v){android.animation.StateListAnimator dim=new android.animation.StateListAnimator();
         dim.addState(new int[]{android.R.attr.state_pressed},android.animation.ObjectAnimator.ofFloat(null,"alpha",0.55f).setDuration(70));
         dim.addState(new int[0],android.animation.ObjectAnimator.ofFloat(null,"alpha",1f).setDuration(160));v.setStateListAnimator(dim);}
     private ImageView roundImage(Bitmap b){ImageView img=new ImageView(this);img.setImageBitmap(b);img.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -363,7 +363,7 @@ public class PairedActivity extends Activity {
 
     // ---- Inbox ----
     private void openUnread(){if(login!=null)destroyLogin();HourlyUnread.dismiss(this);getIntent().setAction(null);folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=true;query="";inbox();}
-    private void inbox(){if(bubble()){if(!chatId.isEmpty())thread(chatId);else finish();return;}long perfAll=Perf.start(),perf=perfAll;remember();chatId="";replyId="";base("inbox");searchedFor="";Perf.end("inbox: base",perf);perf=Perf.start();
+    void inbox(){if(bubble()){if(!chatId.isEmpty())thread(chatId);else finish();return;}long perfAll=Perf.start(),perf=perfAll;remember();chatId="";replyId="";base("inbox");searchedFor="";Perf.end("inbox: base",perf);perf=Perf.start();
         if(folder!=1){unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=false;}
         LinearLayout bar=row();TextView title=text(folder==2?"Archived":folder==3?"Blocked & spam":unreadOnly?"Unread":unknownOnly?"Unknown senders":promoOnly?"Promotions":needsReplyOnly?"Needs a reply":"Messages",unreadOnly?24:26,ink,false);Fonts.area(title,"titles");title.setPadding(dp(folder!=1||unknownOnly||promoOnly||needsReplyOnly||unreadOnly?8:4),0,0,0);
         if(folder!=1||unknownOnly||promoOnly||needsReplyOnly||unreadOnly)bar.addView(icon(R.drawable.ic_back,ink,"Back",()->{folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=false;inbox();}));
@@ -639,7 +639,7 @@ public class PairedActivity extends Activity {
      * Colors for one chat, or (id "") for every chat. A chat can follow the all-chats colors ("Same as all
      * chats") or have its own, and its own colors can be made everyone's.
      */
-    private void chooseTheme(String id){boolean all=id.isEmpty();
+    void chooseTheme(String id){boolean all=id.isEmpty();
         LinearLayout list=vertical();Dialog[] dialog=new Dialog[1];TextView heading=text(all?"Color for all chats":"Chat theme",18,ink,true);heading.setPadding(dp(8),0,dp(8),dp(6));list.addView(heading);
         if(all){TextView sub=text("Any chat can still have its own: ⋮ → Theme in that chat.",13,muted,false);sub.setPadding(dp(8),0,dp(8),dp(8));list.addView(sub);}
         boolean own=!all&&chatSettings.ownTheme(id);String current=own||all?chatSettings.theme(id).key:"";
@@ -1008,7 +1008,7 @@ public class PairedActivity extends Activity {
      * Cards that sit on a screen (not on a sheet): in the black theme, the app's near-black card so
      * the screen stays jet black like the inbox and chats; otherwise a step up, like the sheets.
      */
-    private int pageCard(){return dark&&bg==0xff000000?card:raised();}
+    int pageCard(){return dark&&bg==0xff000000?card:raised();}
     private int raised(){if(!dark)return surface;int r=Color.red(surface),g=Color.green(surface),b=Color.blue(surface);
         return Color.rgb(r+Math.round((Color.red(ink)-r)*0.07f),g+Math.round((Color.green(ink)-g)*0.07f),b+Math.round((Color.blue(ink)-b)*0.07f));}
     /** A tile at the top of the chat menu: a round icon over its name, on a raised card. */
@@ -1026,7 +1026,7 @@ public class PairedActivity extends Activity {
     private LinearLayout menuGroup(LinearLayout content){LinearLayout g=vertical();g.setBackground(shape(raised(),20));g.setClipToOutline(true);g.setElevation(dp(2));
         LinearLayout.LayoutParams gl=new LinearLayout.LayoutParams(-1,-2);gl.setMargins(dp(1),0,dp(1),0);content.addView(g,gl);return g;}
     /** A colored icon chip, like the ones in Android's Settings, so rows are told apart at a glance. */
-    private ImageView menuChip(int icon,int color){ImageView i=new ImageView(this);i.setImageResource(icon);i.setImageTintList(ColorStateList.valueOf(Color.WHITE));i.setBackground(shape(color,10));i.setPadding(dp(6),dp(6),dp(6),dp(6));return i;}
+    ImageView menuChip(int icon,int color){ImageView i=new ImageView(this);i.setImageResource(icon);i.setImageTintList(ColorStateList.valueOf(Color.WHITE));i.setBackground(shape(color,10));i.setPadding(dp(6),dp(6),dp(6),dp(6));return i;}
     private LinearLayout menuLine(int icon,int color,String label,boolean red){LinearLayout r=row();r.setPadding(dp(14),dp(10),dp(14),dp(10));r.setMinimumHeight(dp(58));
         r.addView(menuChip(icon,color),new LinearLayout.LayoutParams(dp(32),dp(32)));TextView name=text(label,16,red?danger:ink,false);name.setPadding(dp(14),0,dp(8),0);
         r.addView(name,new LinearLayout.LayoutParams(0,-2,1));r.setContentDescription(label);return r;}
@@ -1103,7 +1103,7 @@ public class PairedActivity extends Activity {
         ValueAnimator a=ValueAnimator.ofFloat(0f,1f);a.setDuration(360);a.addUpdateListener(x->{float q=(float)x.getAnimatedValue();list.setTranslationY((float)(Math.sin(q*Math.PI*6)*(1-q)*dp(5)));});
         a.addListener(new android.animation.AnimatorListenerAdapter(){@Override public void onAnimationEnd(android.animation.Animator an){list.setTranslationY(0);}});a.start();}
     // ---- Message effects ----
-    private boolean effectsOn(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("message_effects",true);}
+    boolean effectsOn(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("message_effects",true);}
     /** The effect a message plays: the one an iPhone sent it with, or one its words set off ("Happy birthday"). */
     private static String effectOf(JSONObject m){String e=PairedProtocol.effect(m);return e.isEmpty()?Effects.phrase(PairedProtocol.text(m)):e;}
     private EffectView playing;
@@ -1457,13 +1457,13 @@ public class PairedActivity extends Activity {
         if(apps.size()==1||pkg.equals("ask")){startActivity(apps.size()==1?new Intent(view).setPackage(apps.get(0).activityInfo.packageName):Intent.createChooser(view,"Open with"));return;}
         chooseMapsApp(chosen->{Intent pinned=new Intent(view).setPackage(chosen);try{startActivity(pinned);}catch(Exception e){toast("That maps app couldn't open this place.");}});}
     private List<android.content.pm.ResolveInfo> mapsApps(){return getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_VIEW,Uri.parse("geo:0,0?q=coffee")),0);}
-    private void chooseMapsApp(java.util.function.Consumer<String> then){List<android.content.pm.ResolveInfo> apps=mapsApps();if(apps.isEmpty()){toast("No maps app is installed.");return;}
+    void chooseMapsApp(java.util.function.Consumer<String> then){List<android.content.pm.ResolveInfo> apps=mapsApps();if(apps.isEmpty()){toast("No maps app is installed.");return;}
         List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
         for(android.content.pm.ResolveInfo r:apps){String pkg=r.activityInfo.packageName;labels.add(String.valueOf(r.loadLabel(getPackageManager())));
             actions.add(()->{getSharedPreferences("paired",MODE_PRIVATE).edit().putString("maps_app",pkg).apply();if(then!=null)then.accept(pkg);else if(screen.equals("settings"))settings();});}
         labels.add("Ask every time");actions.add(()->{getSharedPreferences("paired",MODE_PRIVATE).edit().putString("maps_app","ask").apply();if(screen.equals("settings"))settings();});
         menuSheet("Open places in",labels,actions);}
-    private String mapsAppLabel(){String pkg=getSharedPreferences("paired",MODE_PRIVATE).getString("maps_app","");if(pkg.isEmpty())return "Ask the first time";if(pkg.equals("ask"))return "Ask every time";
+    String mapsAppLabel(){String pkg=getSharedPreferences("paired",MODE_PRIVATE).getString("maps_app","");if(pkg.isEmpty())return "Ask the first time";if(pkg.equals("ask"))return "Ask every time";
         try{return String.valueOf(getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg,0)));}catch(Exception e){return "Ask the first time";}}
     /** Calendar apps that can add an event (Settings → Calendar app). */
     private List<android.content.pm.ResolveInfo> calendarApps(){return getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_INSERT).setData(android.provider.CalendarContract.Events.CONTENT_URI),0);}
@@ -1475,13 +1475,13 @@ public class PairedActivity extends Activity {
         if(apps.size()==1){try{startActivity(new Intent(add).setPackage(apps.get(0).activityInfo.packageName));}catch(Exception e){toast("No calendar app is installed.");}return;}
         if(pkg.equals("ask")){try{startActivity(Intent.createChooser(add,"Add to calendar"));}catch(Exception e){toast("No calendar app is installed.");}return;}
         chooseCalendarApp(chosen->{try{startActivity(new Intent(add).setPackage(chosen));}catch(Exception e){toast("That calendar app couldn't add the event.");}});}
-    private void chooseCalendarApp(java.util.function.Consumer<String> then){List<android.content.pm.ResolveInfo> apps=calendarApps();if(apps.isEmpty()){toast("No calendar app is installed.");return;}
+    void chooseCalendarApp(java.util.function.Consumer<String> then){List<android.content.pm.ResolveInfo> apps=calendarApps();if(apps.isEmpty()){toast("No calendar app is installed.");return;}
         List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();java.util.Set<String> seen=new java.util.HashSet<>();
         for(android.content.pm.ResolveInfo r:apps){String pkg=r.activityInfo.packageName;if(!seen.add(pkg))continue;labels.add(String.valueOf(r.loadLabel(getPackageManager())));
             actions.add(()->{getSharedPreferences("paired",MODE_PRIVATE).edit().putString("calendar_app",pkg).apply();if(then!=null)then.accept(pkg);else if(screen.equals("settings"))settings();});}
         labels.add("Ask every time");actions.add(()->{getSharedPreferences("paired",MODE_PRIVATE).edit().putString("calendar_app","ask").apply();if(screen.equals("settings"))settings();});
         menuSheet("Add dates to",labels,actions);}
-    private String calendarAppLabel(){String pkg=getSharedPreferences("paired",MODE_PRIVATE).getString("calendar_app","");if(pkg.isEmpty())return "Ask the first time";if(pkg.equals("ask"))return "Ask every time";
+    String calendarAppLabel(){String pkg=getSharedPreferences("paired",MODE_PRIVATE).getString("calendar_app","");if(pkg.isEmpty())return "Ask the first time";if(pkg.equals("ask"))return "Ask every time";
         try{return String.valueOf(getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg,0)));}catch(Exception e){return "Ask the first time";}}
     private void jumpTo(String id){View v=messageViews.get(id);
         // Saved but older than what's drawn: draw back to it, then jump.
@@ -1497,9 +1497,9 @@ public class PairedActivity extends Activity {
         chip.setOnClickListener(v->reactionSheet(m,c));r.addView(chip);return r;
     }
     /** A sheet that slides up from the bottom of the screen. */
-    private Dialog sheet(View content){return sheet(content,-1);}
+    Dialog sheet(View content){return sheet(content,-1);}
     /** A sheet whose window handles the keyboard as softInput says (a WindowManager.LayoutParams SOFT_INPUT_ mode), set before it shows. */
-    private Dialog sheet(View content,int softInput){
+    Dialog sheet(View content,int softInput){
         Dialog d=new Dialog(this);d.requestWindowFeature(Window.FEATURE_NO_TITLE);if(softInput>=0&&d.getWindow()!=null)d.getWindow().setSoftInputMode(softInput);
         LinearLayout box=vertical();box.setPadding(dp(20),dp(10),dp(20),dp(28));GradientDrawable panel=new GradientDrawable();panel.setColor(card);float r=dp(28);panel.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});box.setBackground(panel);
         View handle=new View(this);handle.setBackground(shape(muted,2));handle.setAlpha(0.45f);LinearLayout.LayoutParams hl=new LinearLayout.LayoutParams(dp(32),dp(4));hl.gravity=Gravity.CENTER_HORIZONTAL;hl.bottomMargin=dp(14);box.addView(handle,hl);
@@ -1728,8 +1728,8 @@ public class PairedActivity extends Activity {
      * Which task app "Create task" uses: the task apps on this phone (Google Tasks, Todoist, TickTick,
      * Microsoft To Do…), or any other app that takes text. Remembered; then runs after a pick.
      */
-    private void chooseTaskApp(Runnable then){chooseTaskApp(TaskApps.installed(this),true,then);}
-    private void chooseTaskApp(List<TaskApps.App> apps,boolean tasksOnly,Runnable then){List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+    void chooseTaskApp(Runnable then){chooseTaskApp(TaskApps.installed(this),true,then);}
+    void chooseTaskApp(List<TaskApps.App> apps,boolean tasksOnly,Runnable then){List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
         for(TaskApps.App a:apps){labels.add(a.label);actions.add(()->{TaskApps.choose(this,a);toast("Tasks go to "+a.label+". Change it in Settings › Messages › Tasks.");if(then!=null)then.run();else refreshAfterSetting();});}
         if(tasksOnly){labels.add(apps.isEmpty()?"No task app found · choose any app…":"Another app…");actions.add(()->chooseTaskApp(TaskApps.anyApp(this),false,then));}
         else if(apps.isEmpty()){toast("No app on this phone takes text. Install a task app (like Google Tasks, Todoist or TickTick).");return;}
@@ -1747,7 +1747,7 @@ public class PairedActivity extends Activity {
     private TextView sheetAction(LinearLayout parent,String label,Runnable action){TextView t=text(label,17,ink,false);t.setPadding(dp(8),dp(14),dp(8),dp(14));
         pressable(t);t.setOnClickListener(v->action.run());parent.addView(t,new LinearLayout.LayoutParams(-1,-2));return t;}
     /** Choices in a panel from the bottom of the screen, in place of Android's plain list dialog. Delete and block are shown in red. */
-    private void menuSheet(String title,List<String> labels,List<Runnable> actions){LinearLayout content=vertical();Dialog[] d=new Dialog[1];
+    void menuSheet(String title,List<String> labels,List<Runnable> actions){LinearLayout content=vertical();Dialog[] d=new Dialog[1];
         if(title!=null&&!title.isEmpty()){TextView t=text(title,18,ink,true);t.setPadding(dp(8),0,dp(8),dp(6));t.setSingleLine(true);t.setEllipsize(TextUtils.TruncateAt.END);content.addView(t);}
         LinearLayout list=vertical();ScrollView sc=new ScrollView(this);sc.setVerticalScrollBarEnabled(false);sc.addView(list);content.addView(sc,new LinearLayout.LayoutParams(-1,-2));
         for(int i=0;i<labels.size();i++){Runnable a=actions.get(i);String label=labels.get(i);TextView row=sheetAction(list,label,()->{d[0].dismiss();a.run();});
@@ -1990,7 +1990,7 @@ public class PairedActivity extends Activity {
     private void queueAutoTranslation(){ui.removeCallbacks(autoVisibleTranslations);if(screen.equals("chat"))ui.postDelayed(autoVisibleTranslations,450);}
     private String translationWords(JSONObject m){String words=PairedProtocol.text(m),fallback=ChatText.replyFallbackBody(words);return fallback==null?words:fallback;}
     private String translationTarget(){String read=chatSettings.readLanguage();return read.isEmpty()?Translation.defaultLanguage(this):read;}
-    private void languagePicker(String title,String selected,boolean off,boolean auto,java.util.function.Consumer<String> chosen){
+    void languagePicker(String title,String selected,boolean off,boolean auto,java.util.function.Consumer<String> chosen){
         List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
         if(off){labels.add((selected.isEmpty()?"✓ ":"")+"Off");actions.add(()->chosen.accept(""));}
         if(auto){labels.add((selected.isEmpty()?"✓ ":"")+"Detect automatically");actions.add(()->chosen.accept(""));}
@@ -2009,7 +2009,7 @@ public class PairedActivity extends Activity {
     private void refreshReadingLanguage(){String read=chatSettings.readLanguage()+"|"+Translation.engineKey(this);if(read.equals(activeReadLanguage))return;activeReadLanguage=read;
         translationEpoch.incrementAndGet();autoTranslationAttempts.clear();translations.clear();showingOriginal.clear();savedTranslationsFor="";
         if(translationStatus!=null)translationStatus.setVisibility(View.GONE);}
-    private void setReadingLanguage(String code){chatSettings.setReadLanguage(code);refreshReadingLanguage();
+    void setReadingLanguage(String code){chatSettings.setReadLanguage(code);refreshReadingLanguage();
         if(screen.equals("chat"))renderMessages(false);queueAutoTranslation();}
     private void setWritingLanguage(String id,String code){if(chatId.equals(id))cancelOutgoingTranslation();chatSettings.setWriteLanguage(id,code);}
     private void setSendingLanguage(String id,String code){if(chatId.equals(id))cancelOutgoingTranslation();chatSettings.setSendLanguage(id,code);refreshTranslationSummary(id);}
@@ -2027,9 +2027,9 @@ public class PairedActivity extends Activity {
         if(!send.isEmpty())menuSwitch(outgoing,R.drawable.ic_eye,0xff10b981,"Check before sending",chatSettings.checkTranslation(id),on->{chatSettings.setCheckTranslation(id,on);d[0].dismiss();translationSettings(id);});
         TextView outgoingHelp=text(send.isEmpty()?"Send exactly what I type. Choose a language above to translate my messages.":(writing.equals("auto")?"Detect the language I type": "Write in "+Translation.label(writing.isEmpty()?phone:writing))+"; Send "+(chatSettings.checkTranslation(id)?"shows you the "+Translation.label(send)+" translation first, to send, edit, or send what you wrote instead.":"translates to "+Translation.label(send)+" and sends it straight away. (Turn on Check before sending to see the translation first.)")+" Anything you type in "+Translation.label(send)+" already goes as written. Sent messages keep what you wrote: tap Show what you wrote under one.",13,muted,false);outgoingHelp.setPadding(dp(8),dp(7),dp(8),0);box.addView(outgoingHelp);gap(box,18);
         box.addView(text("Tap Send as usual. To change the sending language, return to this chat’s Details. Incoming translation is in app Settings → Translation.",12,muted,false));d[0]=translationSheet(box);return d[0];}
-    private TextView qualityStatusView;
-    private final Runnable qualitySettingsTick=new Runnable(){public void run(){if(!resumed||!screen.equals("settings")||qualityStatusView==null)return;qualityStatusView.setText(QualityTranslation.status(PairedActivity.this));if(QualityTranslation.pending(PairedActivity.this))ui.postDelayed(this,1500);}};
-    private void qualitySettings(){LinearLayout box=vertical();Dialog[] d={null};box.addView(text("Translation quality",20,ink,true));gap(box,10);
+    TextView qualityStatusView;
+    final Runnable qualitySettingsTick=new Runnable(){public void run(){if(!resumed||!screen.equals("settings")||qualityStatusView==null)return;qualityStatusView.setText(QualityTranslation.status(PairedActivity.this));if(QualityTranslation.pending(PairedActivity.this))ui.postDelayed(this,1500);}};
+    void qualitySettings(){LinearLayout box=vertical();Dialog[] d={null};box.addView(text("Translation quality",20,ink,true));gap(box,10);
         box.addView(text("The stronger translator handles conversational wording and idioms with a larger, higher-precision model. It runs on this phone and takes a few seconds per message. Translation can still make mistakes.",14,muted,false));gap(box,12);
         box.addView(text(QualityTranslation.status(this),14,ink,true));gap(box,12);
         if(QualityTranslation.ready(this))sheetAction(box,"Use stronger translation",()->{QualityTranslation.use(this,true);d[0].dismiss();if(screen.equals("settings"))settings();});
@@ -2318,7 +2318,7 @@ public class PairedActivity extends Activity {
         FrameLayout.LayoutParams fl=new FrameLayout.LayoutParams(-2,dp(56),Gravity.BOTTOM|Gravity.END);fl.setMargins(0,0,dp(16),dp(16));frame.addView(add,fl);
         keyboardDown();}
     /** A screen whose first box is for searching opens with the keyboard down, not focused on the box (even coming back from typing a note). */
-    private void keyboardDown(){root.setFocusableInTouchMode(true);root.requestFocus();View r=root;r.post(()->hideKeyboard(r));}
+    void keyboardDown(){root.setFocusableInTouchMode(true);root.requestFocus();View r=root;r.post(()->hideKeyboard(r));}
     /** "#gift" typed in the search (tags with spaces are typed with _ for them). */
     private static boolean hasTagWord(String query,String tag){for(String w:query.trim().split("\\s+"))if(w.startsWith("#")&&Notes.tag(w).replace('_',' ').equalsIgnoreCase(tag))return true;return false;}
     private static String withoutTagWord(String query,String tag){StringBuilder b=new StringBuilder();for(String w:query.trim().split("\\s+")){if(w.isEmpty()||(w.startsWith("#")&&Notes.tag(w).replace('_',' ').equalsIgnoreCase(tag)))continue;b.append(w).append(' ');}return b.toString().trim();}
@@ -2531,17 +2531,17 @@ public class PairedActivity extends Activity {
     // ---- Attachments ----
     private static final int PICK_MEDIA=41,PICK_FILES=42;
     private static final long MAX_ATTACHMENT=100L<<20,MAX_VIDEO=4L<<30;
-    private final java.util.concurrent.ExecutorService decoder=java.util.concurrent.Executors.newFixedThreadPool(2);
+    final java.util.concurrent.ExecutorService decoder=java.util.concurrent.Executors.newFixedThreadPool(2);
     private final List<Outgoing> outgoing=new ArrayList<>();private String outgoingChat="";
     private LinearLayout attachStrip;private HorizontalScrollView attachScroll;
     /** A file picked to send, copied into this app's cache first. */
     private static final class Outgoing{final File file;final String name,mime;boolean sending,small;volatile PhotoPrep.Ready prepared;volatile String variant="",preparationError="";volatile int preparationToken;volatile boolean preparing;
         Outgoing(File f,String n,String m){file=f;name=n;mime=m;}}
     private static final java.util.concurrent.ExecutorService photoPreparation=java.util.concurrent.Executors.newSingleThreadExecutor();
-    private String photoQuality(){return PhotoQuality.normalize(getSharedPreferences("paired",MODE_PRIVATE).getString("photo_quality",PhotoQuality.STANDARD));}
+    String photoQuality(){return PhotoQuality.normalize(getSharedPreferences("paired",MODE_PRIVATE).getString("photo_quality",PhotoQuality.STANDARD));}
     /** Videos have their own Fast / Standard / Full choice (see VideoPlan). */
-    private String videoQuality(){return PhotoQuality.normalize(getSharedPreferences("paired",MODE_PRIVATE).getString("video_quality",PhotoQuality.STANDARD));}
-    private void chooseVideoQuality(){String[] values={PhotoQuality.FAST,PhotoQuality.STANDARD,PhotoQuality.FULL};String selected=videoQuality();int current=selected.equals(PhotoQuality.FAST)?0:selected.equals(PhotoQuality.FULL)?2:1;
+    String videoQuality(){return PhotoQuality.normalize(getSharedPreferences("paired",MODE_PRIVATE).getString("video_quality",PhotoQuality.STANDARD));}
+    void chooseVideoQuality(){String[] values={PhotoQuality.FAST,PhotoQuality.STANDARD,PhotoQuality.FULL};String selected=videoQuality();int current=selected.equals(PhotoQuality.FAST)?0:selected.equals(PhotoQuality.FULL)?2:1;
         String[] labels=new String[3];for(int i=0;i<3;i++)labels[i]=PhotoQuality.label(values[i])+" • "+VideoPlan.describe(values[i]);
         new AlertDialog.Builder(this).setTitle("Video quality")
             .setSingleChoiceItems(labels,current,(d,which)->{getSharedPreferences("paired",MODE_PRIVATE).edit().putString("video_quality",values[which]).apply();d.dismiss();if(screen.equals("settings"))settings();else renderAttachments();})
@@ -2554,7 +2554,7 @@ public class PairedActivity extends Activity {
             PhotoPrep.Ready old=o.prepared;o.prepared=ready;o.preparing=false;o.preparationError=ready.error;
             if(old!=null&&!old.file.equals(o.file)&&!old.file.equals(ready.file))old.file.delete();
             ui.post(()->{if(outgoing.contains(o)&&screen.equals("chat"))renderAttachments();});});}
-    private void choosePhotoQuality(){String[] values={PhotoQuality.FAST,PhotoQuality.STANDARD,PhotoQuality.FULL};String selected=photoQuality();int current=selected.equals(PhotoQuality.FAST)?0:selected.equals(PhotoQuality.FULL)?2:1;
+    void choosePhotoQuality(){String[] values={PhotoQuality.FAST,PhotoQuality.STANDARD,PhotoQuality.FULL};String selected=photoQuality();int current=selected.equals(PhotoQuality.FAST)?0:selected.equals(PhotoQuality.FULL)?2:1;
         new AlertDialog.Builder(this).setTitle("Photo quality")
             .setSingleChoiceItems(new String[]{"Fast • smaller uploads","Standard • sharp, practical size","Full quality • larger files"},current,(d,which)->{getSharedPreferences("paired",MODE_PRIVATE).edit().putString("photo_quality",values[which]).apply();
                 for(Outgoing o:outgoing)if(!o.sending){o.variant="";prepareWhileTyping(o);}d.dismiss();if(screen.equals("settings"))settings();else renderAttachments();}).setNeutralButton("About quality",(d,w)->new AlertDialog.Builder(this).setMessage("Fast uses smaller pictures. Standard keeps photos sharp at a practical size. Full quality keeps the original when supported; format conversion may still be needed. MMS always uses its smaller size limit.").setPositiveButton("OK",null).show()).setNegativeButton("Close",null).show();}
@@ -2598,7 +2598,7 @@ public class PairedActivity extends Activity {
         return line;
     }
     /** Small preview: Google's thumbnail when there is one, else the photo itself (videos over 15 MB keep the placeholder). */
-    private boolean fullPhotos(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("full_photos",true);}
+    boolean fullPhotos(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("full_photos",true);}
     /**
      * Google's small preview appears first, then the full photo replaces it so it's sharp at
      * chat size (unless "previews only" is chosen in Settings). Videos keep their preview frame.
@@ -3042,7 +3042,7 @@ public class PairedActivity extends Activity {
             if(data.getClipData()!=null)for(int i=0;i<data.getClipData().getItemCount();i++)picked.add(data.getClipData().getItemAt(i).getUri());else if(data.getData()!=null)picked.add(data.getData());
             addNoteFiles(picked);return;}
         if(request==RESTORE_BACKUP){if(result==RESULT_OK&&data!=null&&data.getData()!=null)restoreBackup(data.getData());return;}
-        if(request==PICK_FONT){if(result==RESULT_OK&&data!=null&&data.getData()!=null)useFont(data.getData());return;}
+        if(request==SettingsScreen.PICK_FONT){if(result==RESULT_OK&&data!=null&&data.getData()!=null)useFont(data.getData());return;}
         if(request==PICK_BACKGROUND){if(result==RESULT_OK&&data!=null&&data.getData()!=null)saveBackgroundPhoto(data.getData());return;}
         if(request==PICK_GROUP_PHOTO){if(result==RESULT_OK&&data!=null&&data.getData()!=null)saveGroupPhoto(data.getData());return;}
         if(request==PICK_CONTACT){if(result==RESULT_OK&&data!=null&&data.getData()!=null)sharePickedContact(data.getData());return;}
@@ -3203,7 +3203,7 @@ public class PairedActivity extends Activity {
     private final Set<String> motionPending=new HashSet<>();
     // ---- 0.7: swipes, jump to latest, codes, jumbo emoji, details, starred, media, search, scheduling ----
     private Starred starred;private TextView jumpButton;private int newWhileAway;private long newestSeenTime;
-    private String searchedFor="";private List<JSONObject> searchHits=new ArrayList<>();private int searchGeneration;
+    String searchedFor="";private List<JSONObject> searchHits=new ArrayList<>();private int searchGeneration;
 
     /** How far the chat slides left to show the times: the time's own width plus the list's edge margin. */
     static final int TIME_REVEAL_DP=84,TIME_LABEL_DP=72,LIST_EDGE_DP=12;
@@ -3446,7 +3446,7 @@ public class PairedActivity extends Activity {
         java.util.Calendar morning=(java.util.Calendar)now.clone();morning.add(java.util.Calendar.DAY_OF_YEAR,1);morning.set(java.util.Calendar.HOUR_OF_DAY,8);morning.set(java.util.Calendar.MINUTE,0);morning.set(java.util.Calendar.SECOND,0);
         long tomorrow=morning.getTimeInMillis();labels.add("Tomorrow, "+timeOnly(tomorrow));actions.add(()->schedule(text,tomorrow));
         labels.add("Pick date & time…");actions.add(()->pickWhen(text));menuSheet("Schedule message",labels,actions);}
-    private String timeOnly(long at){return java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new Date(at));}
+    String timeOnly(long at){return java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new Date(at));}
     private void pickWhen(String text){java.util.Calendar c=java.util.Calendar.getInstance();
         new android.app.DatePickerDialog(this,(dp,y,mo,d)->new android.app.TimePickerDialog(this,(tp,h,mi)->{java.util.Calendar at=java.util.Calendar.getInstance();at.set(y,mo,d,h,mi,0);
             if(at.getTimeInMillis()<System.currentTimeMillis()+30_000){toast("Pick a time in the future.");return;}schedule(text,at.getTimeInMillis());},c.get(java.util.Calendar.HOUR_OF_DAY),(c.get(java.util.Calendar.MINUTE)/5+1)*5%60,android.text.format.DateFormat.is24HourFormat(this)).show(),
@@ -3565,7 +3565,7 @@ public class PairedActivity extends Activity {
             else menuSheet("Text on arrival",java.util.Arrays.asList("Send it now","Cancel it"),java.util.Arrays.<Runnable>asList(()->{Arrivals.sendNow(this,id);renderMessages(false);},()->{Arrivals.cancel(this,id);renderMessages(false);}));};
         b.setOnClickListener(act);s.setOnClickListener(act);}}
     /** Settings: what's watching, and the places you've saved. */
-    private void arrivalSettings(){List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+    void arrivalSettings(){List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
         for(JSONObject a:Arrivals.all(this)){String id=a.optString("id");labels.add("🏁 "+arrivalWho(a.optString("chat"))+(Arrivals.leaving(a)?" when you leave ":" at ")+a.optString("place")+(a.optBoolean("everyTime")?" (every time)":"")+(a.optLong("deadline")>0?" (with check-in)":"")+" • tap to cancel");actions.add(()->{Arrivals.cancel(this,id);toast("Canceled.");if(screen.equals("settings"))settings();});}
         for(JSONObject p:Arrivals.places(this)){String n=p.optString("name");labels.add("📍 Forget "+n);actions.add(()->{Arrivals.removePlace(this,n);toast("Forgot "+n+".");if(screen.equals("settings"))settings();});}
         if(labels.isEmpty()){toast("Set one up from a chat: ⊕ › Text on arrival.");return;}menuSheet("Text on arrival",labels,actions);}
@@ -3577,7 +3577,7 @@ public class PairedActivity extends Activity {
         b.setOnClickListener(act);s.setOnClickListener(act);}}
     // ---- 1.0: promotions, unsubscribe, old codes, smart taps, quick replies, @ names, location, keywords, auto-reply, search ----
     private boolean promoOnly;private LinearLayout searchChips,quickRow;private HorizontalScrollView quickScroll;
-    private boolean unreadCountOn(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("inbox_unread_count",true);}
+    boolean unreadCountOn(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("inbox_unread_count",true);}
     private TextView unreadBadge;
     /**
      * Messages waiting to be read across the inbox: for each unread conversation, what they've sent since
@@ -3591,7 +3591,7 @@ public class PairedActivity extends Activity {
     private void updateUnreadBadge(){if(unreadBadge==null)return;boolean main=screen.equals("inbox")&&folder==1&&!unknownOnly&&!promoOnly&&!needsReplyOnly&&!unreadOnly;
         int n=main&&unreadCountOn()?inboxUnread():0;unreadBadge.setVisibility(n>0?View.VISIBLE:View.GONE);
         if(n>0){unreadBadge.setText(n>99?"99+":String.valueOf(n));unreadBadge.setContentDescription(n+(n==1?" unread message":" unread messages"));}}
-    private boolean promotionsSeparate(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("promotions_separate",true);}
+    boolean promotionsSeparate(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("promotions_separate",true);}
     /** A one-to-one chat with a short code or business name that isn't a saved contact (a fresh verification code stays in the inbox). */
     private boolean promotion(JSONObject c){if(chatSettings.pinned(c))return false;JSONObject other=PairedProtocol.other(c);if(other==null||PairedProtocol.known(other))return false;
         if(!SmartText.shortCodeSender(PairedProtocol.number(other)))return false;
@@ -3608,7 +3608,7 @@ public class PairedActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Unsubscribe from "+who+"?").setMessage("This sends STOP, which businesses must honor for marketing texts. Standard message rates may apply.")
             .setNegativeButton("Cancel",null).setPositiveButton("Send STOP",(d,w)->PairedService.sendOrQueue(this,id,"STOP","",(v,e)->{if(!e.isEmpty())error(e);else toast("Sent STOP to "+who);if(screen.equals("chat"))loadMessages(false);})).show();}
     /** Settings: remove verification-code messages older than a day or a week from Google Messages on your phone. */
-    private void clearOldCodes(){List<String> labels=java.util.Arrays.asList("Older than 1 day","Older than 1 week");long[] ages={86_400_000L,7*86_400_000L};List<Runnable> actions=new ArrayList<>();
+    void clearOldCodes(){List<String> labels=java.util.Arrays.asList("Older than 1 day","Older than 1 week");long[] ages={86_400_000L,7*86_400_000L};List<Runnable> actions=new ArrayList<>();
         for(long age:ages)actions.add(()->decoder.execute(()->{long cutoff=System.currentTimeMillis()-age;List<JSONObject> codes=new ArrayList<>();
             for(JSONObject m:store.recent(20000,0)){if(PairedProtocol.time(m)>=cutoff||PairedProtocol.outgoing(m))continue;if(!ChatText.oneTimeCode(PairedProtocol.text(m)).isEmpty())codes.add(m);}
             ui.post(()->{if(codes.isEmpty()){toast("No old verification codes found.");return;}if(!PairedService.ready()){toast("Connect first, then try again.");return;}
@@ -3640,7 +3640,7 @@ public class PairedActivity extends Activity {
         try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){toast("No browser is installed.");}}
     // Quick replies and @ names: one row of chips above the message box.
     private static final String DEFAULT_QUICK="On my way\nRunning a few minutes late\nCall you in 10\nCan't talk now, text me\nSounds good!\nThank you!";
-    private List<String> quickReplies(){List<String> out=new ArrayList<>();for(String line:getSharedPreferences("paired",MODE_PRIVATE).getString("quick_replies",DEFAULT_QUICK).split("\n"))if(!line.trim().isEmpty())out.add(line.trim());return out;}
+    List<String> quickReplies(){List<String> out=new ArrayList<>();for(String line:getSharedPreferences("paired",MODE_PRIVATE).getString("quick_replies",DEFAULT_QUICK).split("\n"))if(!line.trim().isEmpty())out.add(line.trim());return out;}
     private void updateQuickRow(){if(isFinishing()||isDestroyed()||quickRow==null||composer==null)return;String t=composer.getText().toString();int cursor=Math.max(0,composer.getSelectionStart());
         JSONObject c=store.chat(chatId);
         // Typing @ in a group suggests members.
@@ -3656,7 +3656,7 @@ public class PairedActivity extends Activity {
         if(!saved)return;
         for(String q:quickReplies())quickRow.addView(quickChip(q,()->{composer.setText(q);composer.setSelection(q.length());},()->removeQuickReply(q)));
         quickRow.addView(quickChip("+ Add",this::addQuickReply,null));}
-    private boolean smartRepliesOn(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("smart_replies",true);}
+    boolean smartRepliesOn(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("smart_replies",true);}
     // Suggested replies per chat, for the newest message they're replies to (worked out once, off the main thread).
     private final Map<String,List<String>> smartFor=new HashMap<>();private final java.util.Set<String> smartAsked=new java.util.HashSet<>();
     /** Android's suggested replies to the newest message here, if it's theirs and from the last day; empty until worked out (the row redraws then). */
@@ -3667,7 +3667,7 @@ public class PairedActivity extends Activity {
         if(smartAsked.add(key))decoder.execute(()->{List<String> found=SmartReplies.suggest(this,recent,c);
             ui.post(()->{smartFor.put(key,found);if(!found.isEmpty()&&screen.equals("chat")&&chatId.equals(id))updateQuickRow();});});
         return new ArrayList<>();}
-    private boolean quickRepliesOn(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("quick_replies_on",true);}
+    boolean quickRepliesOn(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("quick_replies_on",true);}
     private View quickChip(String label,Runnable tap,Runnable longPress){TextView chip=text(label,14,ink,false);chip.setPadding(dp(14),dp(8),dp(14),dp(8));chip.setBackground(shape(surface,18));chip.setSingleLine(true);
         chip.setOnClickListener(v->tap.run());if(longPress!=null)chip.setOnLongClickListener(v->{longPress.run();return true;});
         LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(-2,-2);l.setMarginEnd(dp(8));chip.setLayoutParams(l);return chip;}
@@ -3677,7 +3677,7 @@ public class PairedActivity extends Activity {
     private void removeQuickReply(String q){new AlertDialog.Builder(this).setMessage("Remove \u201c"+q+"\u201d from quick replies?").setNegativeButton("Cancel",null)
         .setPositiveButton("Remove",(d,w)->{List<String> list=new ArrayList<>(quickReplies());list.remove(q);saveQuickReplies(list);updateQuickRow();}).show();}
     private void saveQuickReplies(List<String> list){getSharedPreferences("paired",MODE_PRIVATE).edit().putString("quick_replies",String.join("\n",list)).apply();}
-    private void editQuickReplies(){EditText e=input("One per line");e.setSingleLine(false);e.setMinLines(4);e.setText(String.join("\n",quickReplies()));
+    void editQuickReplies(){EditText e=input("One per line");e.setSingleLine(false);e.setMinLines(4);e.setText(String.join("\n",quickReplies()));
         new AlertDialog.Builder(this).setTitle("Quick replies").setMessage("Shown above the message box when it's empty. Tap one to use it; hold one to remove it.").setView(e)
             .setNeutralButton(quickRepliesOn()?"Turn off":"Turn on",(d,w)->{getSharedPreferences("paired",MODE_PRIVATE).edit().putBoolean("quick_replies_on",!quickRepliesOn()).apply();settings();})
             .setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{List<String> list=new ArrayList<>();for(String line:e.getText().toString().split("\n"))if(!line.trim().isEmpty())list.add(line.trim());saveQuickReplies(list);settings();}).show();}
@@ -3697,12 +3697,12 @@ public class PairedActivity extends Activity {
             if(!screen.equals("chat")||!chatId.equals(chat)||composer==null)return;String now=composer.getText().toString().trim();composer.setText(now.isEmpty()?link:now+"\n"+link);composer.setSelection(composer.getText().length());});}
         catch(SecurityException e){toast("Location permission is needed to share where you are.");}}
     // Keyword alerts
-    private void editKeywords(){EditText e=input("Words or phrases, separated by commas");e.setText(getSharedPreferences("paired",MODE_PRIVATE).getString("alert_keywords",""));
+    void editKeywords(){EditText e=input("Words or phrases, separated by commas");e.setText(getSharedPreferences("paired",MODE_PRIVATE).getString("alert_keywords",""));
         new AlertDialog.Builder(this).setTitle("Keyword alerts").setMessage("When a message contains one of these, you're notified even if that chat is muted or snoozed.").setView(e)
             .setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{getSharedPreferences("paired",MODE_PRIVATE).edit().putString("alert_keywords",e.getText().toString().trim()).apply();settings();}).show();}
     // Busy auto-reply
     /** Offers to put the Busy tile in Quick Settings (Android asks to confirm). */
-    private void addBusyTile(){android.app.StatusBarManager bar=getSystemService(android.app.StatusBarManager.class);
+    void addBusyTile(){android.app.StatusBarManager bar=getSystemService(android.app.StatusBarManager.class);
         if(bar==null){toast("Pull down Quick Settings, tap the pencil to edit, and drag in the Busy tile.");return;}
         bar.requestAddTileService(new android.content.ComponentName(this,BusyTile.class),"Busy",android.graphics.drawable.Icon.createWithResource(this,R.drawable.ic_chat),getMainExecutor(),result->{
             if(result==android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED)toast("The Busy tile is already in Quick Settings.");
@@ -3713,7 +3713,7 @@ public class PairedActivity extends Activity {
         TextView t=text("Auto-reply is on"+(until==Long.MAX_VALUE?"":" until "+(android.text.format.DateUtils.isToday(until)?"":new SimpleDateFormat("EEE ",Locale.getDefault()).format(new Date(until)))+timeOnly(until)),14,onFab,true);card.addView(t,new LinearLayout.LayoutParams(0,-2,1));
         TextView off=text("Turn off",14,onFab,false);off.setPadding(dp(10),dp(4),dp(8),dp(4));off.setOnClickListener(v->{PairedService.setAutoReply(this,0);renderInbox();});card.addView(off);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(dp(4),dp(4),dp(4),dp(8));card.setLayoutParams(lp);return card;}
-    private void autoReplyMenu(){java.util.Calendar morning=java.util.Calendar.getInstance();morning.add(java.util.Calendar.DAY_OF_YEAR,1);morning.set(java.util.Calendar.HOUR_OF_DAY,8);morning.set(java.util.Calendar.MINUTE,0);morning.set(java.util.Calendar.SECOND,0);
+    void autoReplyMenu(){java.util.Calendar morning=java.util.Calendar.getInstance();morning.add(java.util.Calendar.DAY_OF_YEAR,1);morning.set(java.util.Calendar.HOUR_OF_DAY,8);morning.set(java.util.Calendar.MINUTE,0);morning.set(java.util.Calendar.SECOND,0);
         long now=System.currentTimeMillis();List<String> labels=new ArrayList<>(java.util.Arrays.asList("On for 1 hour","On for 3 hours","On until tomorrow, "+timeOnly(morning.getTimeInMillis()),"On until I turn it off","Edit the reply…"));
         long[] untils={now+3_600_000L,now+3*3_600_000L,morning.getTimeInMillis(),Long.MAX_VALUE};List<Runnable> actions=new ArrayList<>();
         for(long u:untils)actions.add(()->{PairedService.setAutoReply(this,u);toast("Auto-reply on");settings();});
@@ -3722,9 +3722,9 @@ public class PairedActivity extends Activity {
         if(autoReplyActive()){labels.add("Turn off");actions.add(()->{PairedService.setAutoReply(this,0);settings();});}
         menuSheet("Busy auto-reply",labels,actions);}
     // ---- 0.9: forward, select, mark all read, theme, text size, backup ----
-    private float textScale=1f;private boolean forwardingNow,selecting;private final LinkedHashMap<String,JSONObject> chosen=new LinkedHashMap<>();
-    private LinearLayout selectionBar;private FrameLayout chatFrame;private static final int RESTORE_BACKUP=93;
-    private static String scaleLabel(float s){return s<1f?"Small":s<1.15f?"Default":s<1.3f?"Large":"Larger";}
+    float textScale=1f;private boolean forwardingNow,selecting;private final LinkedHashMap<String,JSONObject> chosen=new LinkedHashMap<>();
+    private LinearLayout selectionBar;private FrameLayout chatFrame;static final int RESTORE_BACKUP=93;
+    static String scaleLabel(float s){return s<1f?"Small":s<1.15f?"Default":s<1.3f?"Large":"Larger";}
     /** Forward: copies the text and downloads the attachments, then you pick the chat (like sharing in). */
     private void forward(List<JSONObject> messages){if(bubble()){toast("Open this chat in Message Center to forward.");return;}List<JSONObject> list=new ArrayList<>(messages);list.sort((a,b)->Long.compare(PairedProtocol.time(a),PairedProtocol.time(b)));
         StringBuilder text=new StringBuilder();List<JSONObject> media=new ArrayList<>();
@@ -3824,11 +3824,11 @@ public class PairedActivity extends Activity {
     static int[] palette(boolean dark,boolean black){
         if(black)return new int[]{0xff000000,0xff121214,0xff1c1c1e,0xfff2f2f4,0xff98989f};
         return dark?new int[]{0xff111318,0xff1d2026,0xff23252b,0xffe3e2e9,0xffabaeb8}:new int[]{0xfff8f9fc,Color.WHITE,0xffe9edf4,0xff1a1b20,0xff5d5f67};}
-    private void appTheme(String mode){getSharedPreferences("paired",MODE_PRIVATE).edit().putString("theme",mode).apply();applyThemeSetting(this);}
+    void appTheme(String mode){getSharedPreferences("paired",MODE_PRIVATE).edit().putString("theme",mode).apply();applyThemeSetting(this);}
     static void applyThemeSetting(Context context){String mode=context.getSharedPreferences("paired",MODE_PRIVATE).getString("theme","system");
         context.getSystemService(android.app.UiModeManager.class).setApplicationNightMode(mode.equals("light")?android.app.UiModeManager.MODE_NIGHT_NO:mode.equals("dark")||mode.equals("black")?android.app.UiModeManager.MODE_NIGHT_YES:android.app.UiModeManager.MODE_NIGHT_AUTO);}
     /** Saves starred messages, nicknames, reminders, scheduled messages, chat settings, and app settings to Downloads/Message Center. */
-    private void backupNow(){toast("Backing up…");decoder.execute(()->{String result;Uri item=null;
+    void backupNow(){toast("Backing up…");decoder.execute(()->{String result;Uri item=null;
         try{String json=Backup.export(this);String name="message-center-backup-"+new SimpleDateFormat("yyyy-MM-dd-HHmm",Locale.US).format(new Date())+".json";
             ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.DISPLAY_NAME,name);v.put(MediaStore.MediaColumns.MIME_TYPE,"application/json");
             v.put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/Message Center");v.put(MediaStore.MediaColumns.IS_PENDING,1);
@@ -3895,10 +3895,10 @@ public class PairedActivity extends Activity {
     // ---- 0.8: undo send, undo delete, voice speed ----
     /** Seconds a sent message waits so it can be taken back (Settings → Undo send); 0 turns it off. */
     private static final int UNDO_SEND_MAX=300;
-    private boolean undoSendOn(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("undo_send",true);}
-    private int undoSendSeconds(){return Math.max(1,Math.min(UNDO_SEND_MAX,getSharedPreferences("paired",MODE_PRIVATE).getInt("undo_send_seconds",5)));}
+    boolean undoSendOn(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("undo_send",true);}
+    int undoSendSeconds(){return Math.max(1,Math.min(UNDO_SEND_MAX,getSharedPreferences("paired",MODE_PRIVATE).getInt("undo_send_seconds",5)));}
     private long undoSendMs(){return undoSendSeconds()*1000L;}
-    private void chooseUndoSend(){EditText e=input("Seconds");e.setSingleLine(true);e.setInputType(InputType.TYPE_CLASS_NUMBER);
+    void chooseUndoSend(){EditText e=input("Seconds");e.setSingleLine(true);e.setInputType(InputType.TYPE_CLASS_NUMBER);
         e.setText(String.valueOf(undoSendOn()?undoSendSeconds():0));e.selectAll();
         AlertDialog d=new AlertDialog.Builder(this).setTitle("Undo send").setMessage("Seconds a message waits after you tap send, so you can tap it to take it back. 0 turns it off (up to "+UNDO_SEND_MAX+"). It still sends if you close the app.").setView(e)
             .setPositiveButton("Save",(x,w)->{int n;try{n=Integer.parseInt(e.getText().toString().trim());}catch(NumberFormatException bad){toast("Enter a number of seconds.");return;}
@@ -3958,7 +3958,7 @@ public class PairedActivity extends Activity {
         toast("Snoozed until "+snoozeLabel(id)+". Nothing from this chat will pop up until then, on your phone or in Android Auto, not even @-mentions.");refreshAfterSetting();}
     private void refreshAfterSetting(){if(screen.equals("details"))details();else if(screen.equals("inbox"))renderInbox();}
     /** Settings: which names count as an @mention of you (alerts even in muted or snoozed chats). */
-    private void editMentionNames(){EditText e=input("Your first name, or names separated by commas");e.setText(getSharedPreferences("paired",MODE_PRIVATE).getString("mention_name",""));
+    void editMentionNames(){EditText e=input("Your first name, or names separated by commas");e.setText(getSharedPreferences("paired",MODE_PRIVATE).getString("mention_name",""));
         new AlertDialog.Builder(this).setTitle("Mention alerts").setMessage("When someone writes @ and one of these names in a group, you're notified even if the chat is muted or snoozed.").setView(e)
             .setPositiveButton("Save",(d,w)->{getSharedPreferences("paired",MODE_PRIVATE).edit().putString("mention_name",e.getText().toString().trim()).apply();settings();}).setNegativeButton("Cancel",null).show();}
     // ---- Voice message transcripts ----
@@ -4027,12 +4027,12 @@ public class PairedActivity extends Activity {
     private final Runnable recordTick=this::updateRecordClock;
 
 
-    private boolean batteryRestricted(){return !getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());}
+    boolean batteryRestricted(){return !getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());}
     /** Android's own prompt to stop putting this app to sleep, so messages arrive on time. */
-    private void allowBackground(){
+    void allowBackground(){
         try{startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,Uri.parse("package:"+getPackageName())));}
         catch(Exception e){try{startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));}catch(Exception ignored){toast("Open Settings → Apps → Message Center → Battery.");}}}
-    private void openAppSettings(){startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));}
+    void openAppSettings(){startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));}
     private View batteryCard;
     /** Shown until you allow it or tap Not now; ColorOS can keep reporting "restricted" even after you allow it. */
     private boolean showBatteryCard(){android.content.SharedPreferences sp=getSharedPreferences("paired",MODE_PRIVATE);
@@ -4156,11 +4156,11 @@ public class PairedActivity extends Activity {
     private static final class Person{final String name,number,formatted,hex,folded,digits,nick;final boolean unnamed;
         Person(String name,String number,String formatted,String hex){this.name=name;this.number=number;this.formatted=formatted;this.hex=hex;folded=ContactSearch.fold(name);digits=ChatText.digits(number);
             nick=ContactSearch.fold(Nicknames.get(number));unnamed=ContactSearch.numberLike(name);}}
-    private static final int CONTACTS_PERMISSION=81,CALL_LOG_PERMISSION=97;
+    static final int CONTACTS_PERMISSION=81,CALL_LOG_PERMISSION=97;
     // ---- Calls in chats: a quiet line for each call with the person, from the phone's call log (never sent anywhere) ----
     /** Calls with the person in the open chat (callsChat), newest last. */
     private List<JSONObject> chatCalls=new ArrayList<>();private String callsChat="",callsSeen="";private android.database.ContentObserver callWatch;
-    private boolean callsOn(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("show_calls",true)&&checkSelfPermission(Manifest.permission.READ_CALL_LOG)==PackageManager.PERMISSION_GRANTED;}
+    boolean callsOn(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("show_calls",true)&&checkSelfPermission(Manifest.permission.READ_CALL_LOG)==PackageManager.PERMISSION_GRANTED;}
     /** Reads this chat's calls from the call log in the background, then redraws the chat if they changed. One-on-one chats only. */
     private void loadCalls(String chat){if(!chat.equals(callsChat)){chatCalls=new ArrayList<>();callsChat=chat;callsSeen="";}
         JSONObject c=store.chat(chat);String number=c==null||PairedProtocol.other(c)==null?"":PairedProtocol.number(PairedProtocol.other(c));if(!callsOn()||number.isEmpty())return;
@@ -4434,7 +4434,7 @@ public class PairedActivity extends Activity {
         TextView result=text(shown,16,ink,false);result.setTextIsSelectable(true);result.setPadding(dp(18),dp(12),dp(18),dp(12));ScrollView scroll=new ScrollView(this);scroll.addView(result);
         AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Text in picture").setView(scroll).setNegativeButton("Close",null);
         if(error.isEmpty()&&!recognized.trim().isEmpty())dialog.setPositiveButton("Copy text",(d,w)->{getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Picture text",recognized));toast("Picture text copied");});dialog.show();});});}
-    private void savedAttachments(){List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+    void savedAttachments(){List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
         for(JSONObject j:new MediaOutbox(this).all()){JSONObject c=store.chat(j.optString("chat"));labels.add((c==null?"Conversation":PairedProtocol.title(c))+" • "+MediaOutbox.label(j,PairedService.ready()));String id=j.optString("chat");actions.add(()->thread(id));}
         if(labels.isEmpty()){toast("No saved attachments are waiting.");return;}menuSheet("Saved attachments",labels,actions);}
     private void updateComposeButton(){if(sendButton==null||composer==null)return;sendButton.setEnabled(!translatingOutgoing);sendButton.setAlpha(translatingOutgoing?.6f:1f);
@@ -4685,7 +4685,7 @@ public class PairedActivity extends Activity {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(dp(12),dp(4),dp(12),dp(8));card.setLayoutParams(lp);return card;}
 
     // Links
-    private boolean linkPreviewsOn(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("link_previews",true);}
+    boolean linkPreviewsOn(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("link_previews",true);}
     /** Title and picture for the first link in a message, under its bubble; tap opens the link. */
     private View linkCard(String url,boolean outgoing,JSONObject m){LinearLayout line=row();line.setGravity(outgoing?Gravity.END:Gravity.START);line.setVisibility(View.GONE);
         LinearLayout card=vertical();card.setBackground(shape(surface,18));card.setOutlineProvider(new ViewOutlineProvider(){@Override public void getOutline(View v,Outline o){o.setRoundRect(0,0,v.getWidth(),v.getHeight(),dp(18));}});card.setClipToOutline(true);
@@ -4761,12 +4761,12 @@ public class PairedActivity extends Activity {
         if(!MusicApps.open(this,found,app))toast("Couldn't open "+app.label+".");}
     private android.graphics.drawable.Drawable appIcon(String pkg){try{return getPackageManager().getApplicationIcon(pkg);}catch(Exception e){return null;}}
     /** Which app songs (or podcasts) open in: the ones on this phone first. */
-    private void chooseMusicApp(boolean podcast,java.util.function.Consumer<MusicLinks.App> then){List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+    void chooseMusicApp(boolean podcast,java.util.function.Consumer<MusicLinks.App> then){List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
         for(MusicLinks.App a:MusicApps.choices(this,podcast)){labels.add(a.label+(a.pkg.isEmpty()?" (on the web)":MusicApps.installed(this,a)?"":" (not on this phone)"));
             actions.add(()->{MusicApps.choose(this,podcast,a);if(then!=null)then.accept(a);});}
         labels.add(podcast?"Leave podcast links as they are":"Leave music links as they are");actions.add(()->{MusicApps.choose(this,podcast,null);if(then!=null)then.accept(null);});
         menuSheet(podcast?"Open podcasts in":"Open music in",labels,actions);}
-    private ScrollView settingsScroll;private int pendingSettingsY;
+    ScrollView settingsScroll;int pendingSettingsY;
     // A song pasted into a one-to-one chat goes as the same song on the other person's service.
     private LinearLayout musicNote;private TextView musicNoteText,musicUndo;private String musicChat="",musicFrom="",musicTo="",musicPending="",musicPendingApp="";
     private final java.util.Set<String> musicKept=new java.util.HashSet<>();private boolean sendAfterMusic;private final Runnable musicCheck=this::checkMusicInDraft;
@@ -4799,7 +4799,7 @@ public class PairedActivity extends Activity {
             else if(here&&at>=0)showMusicNote(res.optString("how").equals("error")?"Couldn't reach "+theirs.label+", so the link goes as it is":"Couldn't find an exact "+theirs.label+" link, so yours goes as it is",false);
             if(sendAfterMusic){sendAfterMusic=false;if(here)send();}});}
     /** Whether a song with no exact match goes as its song.link page (Settings → Apps; on unless turned off). */
-    private boolean musicFallback(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("music_songlink",true);}
+    boolean musicFallback(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("music_songlink",true);}
     private void showMusicNote(String text,boolean undo){if(musicNote==null)return;musicNoteText.setText(text);musicUndo.setVisibility(undo?View.VISIBLE:View.GONE);musicNote.setVisibility(View.VISIBLE);musicNote.setContentDescription(text);}
     private void hideMusicNote(){if(musicNote!=null)musicNote.setVisibility(View.GONE);}
     /** Back to the link as you pasted it (and it stays that way in this message). */
@@ -4815,380 +4815,21 @@ public class PairedActivity extends Activity {
         for(MusicLinks.App a:MusicLinks.App.values()){if(!a.music)continue;labels.add(a.label);actions.add(()->{chatSettings.setTheirMusic(id,a.name());details();});}
         labels.add("Don't change songs I send");actions.add(()->{chatSettings.setTheirMusic(id,"off");details();});
         menuSheet(name+"'s music app",labels,actions);}
-    /** Which settings page is showing: "" for the main page, else messages, media, notifications, automation, appearance, apps, connection or data. */
-    private String settingsPage="",settingsQuery="",settingsShown=null;private boolean keepSettingsPage;
-    /** While searching settings: what was typed (rows that don't match aren't added), and the page being searched. */
-    private String settingsFilter,settingsFilterPage="";private final List<View[]> settingsGroups=new ArrayList<>();
-    private static final String[] SETTINGS_PAGES={"messages","translation","media","notifications","automation","appearance","apps","connection","data"};
-    private static String settingsTitle(String page){switch(page){case "messages":return "Messages";case "translation":return "Translation";case "media":return "Photos & media";case "notifications":return "Notifications";
-        case "automation":return "Automation";case "appearance":return "Appearance";case "apps":return "Apps";case "connection":return "Connection";case "data":return "Data & about";default:return "Settings";}}
-    /** Words people might search for that a setting's own words don't say. */
-    private static String settingKeywords(String title){switch(title){case "Theme":return "dark light black mode night colors";case "Text size":return "font bigger smaller larger";case "Font":return "typeface custom upload ttf otf letters fonts";case "Floating chats":return "bubbles chat heads see-through transparent overlay float";case "Upload a font":return "typeface custom ttf otf letters fonts";case "Unread count":return "badge number total inbox";case "Chat color":return "theme bubble colour all chats every conversation";case "Calls in chats":return "phone call log duration missed";
-        case "Language packs on mobile data":return "translation language pack download mobile data cellular wifi wi-fi metered";
-        case "Translation quality":return "translation translator offline model stronger better natural accurate download language";case "Translate incoming messages":return "translation receive received automatic detect language english spanish";case "Read messages in":return "translation reading language incoming";case "Undo send":return "unsend delay take back cancel";case "Typing indicators":return "typing privacy";case "Read receipts":return "seen read privacy";case "Bubbles":return "floating chat heads";
-        case "Busy auto-reply":return "away driving automatic reply";case "Notifications":return "sound vibration alerts";case "Background activity":return "battery optimization";
-        case "Pill size & position":return "notch camera cutout island width height size horizontal vertical offset rounding corners preview opacity transparent background accessibility taps";
-        case "Back up app data":return "backup export save";case "Restore from a backup":return "import backup";case "Photo quality":return "pictures compress size";
-        case "Video quality":return "compress size";case "Music app":return "spotify apple youtube tidal deezer amazon soundcloud song songs convert links open in";case "Podcast app":return "pocket casts antennapod podcast addict show episode";case "Maps app for addresses":return "google maps waze directions";case "Calendar app for dates":return "event schedule";case "What notifications show":return "privacy preview";case "On the lock screen":return "lock screen locked preview privacy hide unlock";default:return "";}}
-    /** Opens settings at the main page, from anywhere. */
-    private void openSettings(){settingsPage="";settingsQuery="";settings();}
-    private void openSettingsPage(String page){settingsPage=page;settingsQuery="";keepSettingsPage=true;settings();}
-    /** Back from a settings page (or a search) to the main page; from the main page to the inbox. */
-    private void settingsBack(){if(!settingsPage.isEmpty()||!settingsQuery.isEmpty()){settingsPage="";settingsQuery="";settings();}else inbox();}
-    /** Draws the settings page that's showing (and keeps your place on it when it's redrawn after a change). */
-    private void settings(){if(!screen.equals("settings")&&!keepSettingsPage){settingsPage="";settingsQuery="";}keepSettingsPage=false;
-        String shown=settingsPage+"|"+(settingsQuery.isEmpty()?"":"search");
-        int keep=screen.equals("settings")&&settingsScroll!=null&&shown.equals(settingsShown)?settingsScroll.getScrollY():pendingSettingsY;pendingSettingsY=0;settingsShown=shown;
-        remember();base("settings");header(settingsTitle(settingsPage),this::settingsBack);
-        if(settingsPage.isEmpty()||settingsPage.equals("connection"))connection();
-        ScrollView sc=new ScrollView(this);settingsScroll=sc;LinearLayout content=vertical();content.setPadding(dp(4),0,dp(4),dp(32));sc.addView(content);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
-        if(settingsPage.isEmpty()){EditText search=input("Search settings");search.setSingleLine(true);search.setText(settingsQuery);search.setSelection(search.length());search.setContentDescription("Search settings");
-            LinearLayout.LayoutParams sl=new LinearLayout.LayoutParams(-1,-2);sl.setMargins(0,dp(2),0,dp(6));content.addView(clearable(search),sl);
-            LinearLayout body=vertical();content.addView(body,new LinearLayout.LayoutParams(-1,-2));settingsHome(body);
-            search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int b,int c){}public void onTextChanged(CharSequence s,int a,int b,int c){}
-                public void afterTextChanged(Editable e){settingsQuery=e.toString();settingsShown=settingsPage+"|"+(settingsQuery.isEmpty()?"":"search");body.removeAllViews();settingsHome(body);}});}
-        else settingsPageRows(settingsPage,content);
-        if(settingsQuery.isEmpty())keyboardDown();
-        restoreScroll(sc,keep);}
-    /** The main page: who you're connected as, then each page with what's set there; or, while searching, the settings that match. */
-    private void settingsHome(LinearLayout body){String q=settingsQuery.trim();
-        if(!q.isEmpty()){settingsFilter=q;int before=body.getChildCount();
-            for(String page:SETTINGS_PAGES){settingsFilterPage=settingsTitle(page);settingsGroups.clear();settingsPageRows(page,body);
-                for(View[] g:settingsGroups)if(((LinearLayout)g[1]).getChildCount()==0){body.removeView(g[0]);body.removeView(g[1]);}}
-            settingsFilter=null;settingsFilterPage="";settingsGroups.clear();
-            if(body.getChildCount()==before){TextView none=text("No settings match “"+q+"”.",15,muted,false);none.setGravity(Gravity.CENTER);none.setPadding(dp(24),dp(32),dp(24),dp(24));body.addView(none);}
-            return;}
-        android.content.SharedPreferences prefs=getSharedPreferences("paired",MODE_PRIVATE);
-        // Who this is connected as.
-        LinearLayout hero=row();hero.setPadding(dp(16),dp(16),dp(16),dp(16));hero.setBackground(shape(pageCard(),24));hero.setElevation(dp(2));pressDim(hero);
-        ImageView logo=menuChip(R.drawable.ic_chat,BLUE);logo.setPadding(dp(11),dp(11),dp(11),dp(11));logo.setBackground(shape(BLUE,16));hero.addView(logo,new LinearLayout.LayoutParams(dp(52),dp(52)));
-        LinearLayout who=vertical();who.setPadding(dp(14),0,dp(4),0);who.addView(text("Message Center",18,ink,true));
-        TextView state=text(PairedService.status(this),13,muted,false);state.setPadding(0,dp(2),0,0);who.addView(state);TextView version=text("Version "+BuildConfig.VERSION_NAME,12,muted,false);version.setPadding(0,dp(2),0,0);who.addView(version);
-        hero.addView(who,new LinearLayout.LayoutParams(0,-2,1));hero.addView(text("›",20,muted,false));hero.setContentDescription("Connection: "+PairedService.status(this));hero.setOnClickListener(v->openSettingsPage("connection"));
-        LinearLayout.LayoutParams hl=new LinearLayout.LayoutParams(-1,-2);hl.setMargins(dp(1),dp(8),dp(1),dp(6));body.addView(hero,hl);
-        // Each page, with a word on what's set there.
-        String typing=prefs.getBoolean("send_typing",true)?"Typing shown":"Typing hidden",undo=undoSendOn()?"undo send "+undoSendSeconds()+" s":"no undo send";
-        LinearLayout pages=settingsGroup(body,null);
-        settingRow(pages,R.drawable.ic_chat,0xff3b82f6,"Messages",typing+" · "+undo+" · suggested replies, effects, previews",null,()->openSettingsPage("messages"));
-        String reading=chatSettings.readLanguage();
-        settingRow(pages,R.drawable.ic_translate,0xff3b82f6,"Translation",reading.isEmpty()?"Incoming messages · off":"Incoming messages · read in "+Translation.label(reading),null,()->openSettingsPage("translation"));
-        settingRow(pages,R.drawable.ic_gallery,0xfff59e0b,"Photos & media","Photos "+PhotoQuality.label(photoQuality()).toLowerCase(Locale.ROOT)+" · videos "+PhotoQuality.label(videoQuality()).toLowerCase(Locale.ROOT)+" · text in pictures "+(PhotoText.enabled(this)?"on":"off"),null,()->openSettingsPage("media"));
-        boolean allowed=checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED;int nudge=Nudges.minutes(this);
-        settingRow(pages,R.drawable.ic_bell,0xff8b5cf6,"Notifications",(allowed?NotificationPrivacy.label(NotificationPrivacy.mode(this)):"Off")+" · "+(nudge<=0?"no reminders":"reminders every "+(nudge==60?"hour":(nudge/60)+" hours"))+" · alerts, bubbles",null,()->openSettingsPage("notifications"));
-        long arUntil=PairedService.autoReplyUntil(this);int arrivals=Arrivals.all(this).size();
-        settingRow(pages,R.drawable.ic_bolt,0xff14b8a6,"Automation",(arUntil>System.currentTimeMillis()?"Busy reply on":"Busy reply off")+" · "+(arrivals>0?arrivals+" arrival "+(arrivals==1?"text":"texts"):"arrival texts")+" · codes",null,()->openSettingsPage("automation"));
-        String themeMode=prefs.getString("theme","system");
-        settingRow(pages,R.drawable.ic_palette,0xffec4899,"Appearance",(themeMode.equals("light")?"Light":themeMode.equals("dark")?"Dark":themeMode.equals("black")?"Black":"Matches phone")+" · text "+scaleLabel(textScale).toLowerCase(Locale.ROOT)+" · chat color"+(Fonts.has(this)?" · "+Fonts.inUse(this):""),null,()->openSettingsPage("appearance"));
-        MusicLinks.App music=MusicApps.chosen(this,false);
-        settingRow(pages,R.drawable.ic_apps,0xff0ea5e9,"Apps",(music!=null?"Music in "+music.label+" · podcasts":"Music, podcasts")+", maps & calendar",null,()->openSettingsPage("apps"));
-        boolean restricted=batteryRestricted();
-        settingRow(pages,R.drawable.ic_link,0xff22c55e,"Connection",restricted?"Background activity needs your OK":"Reconnect, pair again, background activity",null,()->openSettingsPage("connection"));
-        settingRow(pages,R.drawable.ic_backup,0xff64748b,"Data & about","Back up, restore, report a problem, updates",null,()->openSettingsPage("data"));}
-    /** One settings page's rows (also used, filtered, by search). */
-    private void settingsPageRows(String page,LinearLayout content){android.content.SharedPreferences prefs=getSharedPreferences("paired",MODE_PRIVATE);
-        switch(page){
-        case "messages":{LinearLayout g=settingsGroup(content,"While you chat");
-            settingSwitch(g,R.drawable.ic_keyboard,0xff3b82f6,"Typing indicators","Let others see when you're typing",prefs.getBoolean("send_typing",true),on->prefs.edit().putBoolean("send_typing",on).apply());
-            int phone=chatSettings.phoneReceipts();
-            settingRow(g,R.drawable.ic_eye,0xff6366f1,"Read receipts","Chosen per chat: long-press a chat to turn them on",null,()->new AlertDialog.Builder(this).setTitle("Read receipts")
-                .setMessage("Off for every chat unless you turn them on for that chat (long-press it in the list, or tap its name at the top of the chat). When on, opening the chat here marks it read on your phone and Google Messages sends a receipt. When off, the chat isn't marked read, so it stays unread in Google Messages.\n\nGoogle Messages' own \"Send read receipts\" setting: "+(phone==1?"on.":phone==0?"off, so no receipts are sent for any chat.":"not reported yet.")+"\n\nPins and chat themes are kept in this app only; pinning here doesn't change Google Messages.").setPositiveButton("OK",null).show());
-            settingRow(g,R.drawable.ic_undo,0xfff97316,"Undo send","How long you have to take a message back after tapping send",undoSendOn()?undoSendSeconds()+(undoSendSeconds()==1?" second":" seconds"):"Off",this::chooseUndoSend);
-            settingSwitch(g,R.drawable.ic_sparkle,0xffa855f7,"Suggested replies","Replies to tap above the message box, worked out on this phone",smartRepliesOn(),on->prefs.edit().putBoolean("smart_replies",on).apply());
-            settingRow(g,R.drawable.ic_send,0xff0ea5e9,"Quick replies","Saved phrases above the message box",quickRepliesOn()?quickReplies().size()+" saved":"Off",this::editQuickReplies);
-            TaskApps.App taskApp=TaskApps.chosen(this);
-            settingRow(g,R.drawable.ic_task,0xff10b981,"Tasks","Where “Create task” sends a message (long-press it)",taskApp==null?"Not chosen":taskApp.label,()->chooseTaskApp(null));
-            settingSwitch(g,R.drawable.ic_car,0xff64748b,"Say when a reply was spoken","Replies you dictate in Android Auto end with “— sent by voice”, so typos make sense",PairedService.voiceNoteOn(this),on->prefs.edit().putBoolean("voice_note",on).apply());
-            LinearLayout show=settingsGroup(content,"What chats show");
-            settingSwitch(show,R.drawable.ic_sparkle,0xffa855f7,"Message effects","Balloons, Slam, invisible ink and other effects iPhones send, and phrases like “Happy birthday”",effectsOn(),on->prefs.edit().putBoolean("message_effects",on).apply());
-            settingSwitch(show,R.drawable.ic_link,0xff14b8a6,"Link previews","Only for contacts and chats you've written in",linkPreviewsOn(),on->prefs.edit().putBoolean("link_previews",on).apply());
-            settingSwitch(show,R.drawable.ic_call,0xff22c55e,"Calls in chats","A line for each call with the person and how long it lasted. Only on this phone, never sent",callsOn(),on->{
-                prefs.edit().putBoolean("show_calls",on).apply();if(on&&checkSelfPermission(Manifest.permission.READ_CALL_LOG)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.READ_CALL_LOG},CALL_LOG_PERMISSION);});
-            settingSwitch(show,R.drawable.ic_tag,0xfff59e0b,"Separate promotions","Texts from businesses and short codes go in Promotions",promotionsSeparate(),on->prefs.edit().putBoolean("promotions_separate",on).apply());
-            if(!Avatars.canUsePhonePhotos(this))settingRow(show,R.drawable.ic_contact,0xff22c55e,"Use names and photos from contacts","Full first names (like \"Hannah Kay\") and contact photos",null,()->{if(shouldShowRequestPermissionRationale(Manifest.permission.READ_CONTACTS)||!prefs.getBoolean("asked_contacts",false)){prefs.edit().putBoolean("asked_contacts",true).apply();requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},CONTACTS_PERMISSION);}
-                else startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));});
-            break;}
-        case "translation":{String read=chatSettings.readLanguage(),last=chatSettings.lastReadLanguage();
-            LinearLayout engine=settingsGroup(content,"Translator");qualityStatusView=settingRow(engine,R.drawable.ic_translate,0xff8b5cf6,"Translation quality",QualityTranslation.status(this),null,this::qualitySettings);ui.removeCallbacks(qualitySettingsTick);ui.postDelayed(qualitySettingsTick,1500);
-            LinearLayout receive=settingsGroup(content,"Messages I receive");
-            settingSwitch(receive,R.drawable.ic_translate,0xff3b82f6,"Translate incoming messages","For every chat. Detects the language automatically.",!read.isEmpty(),on->{setReadingLanguage(on?(last.isEmpty()?Translation.defaultLanguage(this):last):"");settings();});
-            if(!read.isEmpty())settingRow(receive,R.drawable.ic_eye,0xff3b82f6,"Read messages in","Other languages appear translated inside the message bubble",Translation.label(read),()->languagePicker("Read messages in",read,false,false,code->{setReadingLanguage(code);settings();}));
-            settingSwitch(engine,R.drawable.ic_download,0xff10b981,"Language packs on mobile data","Off: they wait for Wi-Fi, or you're asked. Each is about 20–40 MB.",Translation.mobileData(this),on->{Translation.setMobileData(this,on);settings();});
-            if(settingsFilter==null){note(content,read.isEmpty()?"Received messages appear as written. You can still translate a message by holding it.":"Applies to all chats. Tap Show original to see the original message. Translation runs on this phone; language packs download once.");
-                note(content,"To translate messages you send, choose a Sending language in that chat's Details. Each chat can have its own language.");}
-            break;}
-        case "media":{LinearLayout send=settingsGroup(content,"What you send");
-            settingRow(send,R.drawable.ic_gallery,0xfff59e0b,"Photo quality","Photos prepare on this phone while you type",PhotoQuality.label(photoQuality()),this::choosePhotoQuality);
-            settingRow(send,R.drawable.ic_videocam,0xffef4444,"Video quality",VideoPlan.describe(videoQuality()),PhotoQuality.label(videoQuality()),this::chooseVideoQuality);
-            settingRow(send,R.drawable.ic_file,0xff64748b,"Saved attachments","Queued photos and videos survive closing the app; unconfirmed sends wait for review",String.valueOf(new MediaOutbox(this).all().size()),this::savedAttachments);
-            LinearLayout get=settingsGroup(content,"What you receive");
-            settingSwitch(get,R.drawable.ic_download,0xff3b82f6,"Download full-quality photos","Off shows previews only and uses less data",fullPhotos(),on->prefs.edit().putBoolean("full_photos",on).apply());
-            settingSwitch(get,R.drawable.ic_search,0xff8b5cf6,"Search text in pictures","Reads printed English text in downloaded photos, on this phone (open-source Tesseract)",PhotoText.enabled(this),on->{prefs.edit().putBoolean("photo_text",on).apply();if(on)PhotoText.indexDownloaded(this,true);else PhotoText.clear(this);searchedFor="";});
-            int indexed;try(PhotoText index=new PhotoText(this)){indexed=index.count();}
-            settingRow(get,R.drawable.ic_refresh,0xff14b8a6,"Scan downloaded pictures","Includes older pictures already downloaded here; does not download remote photos",indexed+" indexed",()->{PhotoText.indexDownloaded(this,true);toast("Indexing downloaded pictures. Search results update as they finish.");});
-            break;}
-        case "notifications":{LinearLayout alerts=settingsGroup(content,null);
-            boolean allowed=checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED;
-            settingRow(alerts,R.drawable.ic_bell,0xff8b5cf6,"Notifications",allowed?"Sound, vibration and per-chat options":"Turn on to hear about new messages",allowed?"On":"Off",()->{if(!allowed)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},101);else startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));});
-            String shows=NotificationPrivacy.mode(this);
-            int ownChats=NotificationPrivacy.ownCount(this);String ownNote=ownChats==0?" Change it for one chat in its Details.":" "+ownChats+(ownChats==1?" chat has":" chats have")+" its own (in Details).";
-            settingRow(alerts,R.drawable.ic_eye,0xff6366f1,"What notifications show",(shows.equals(NotificationPrivacy.ALL)?"Who it's from and what they said.":shows.equals(NotificationPrivacy.NAME)?"Who it's from, not what they said.":"Just “New message”. Bubbles are off, since they show who it is.")+ownNote,NotificationPrivacy.label(shows),()->{
-                List<String> labels=java.util.Arrays.asList("Name and message","Name only","Nothing (just “New message”)");String[] values={NotificationPrivacy.ALL,NotificationPrivacy.NAME,NotificationPrivacy.NONE};List<Runnable> actions=new ArrayList<>();
-                for(String v:values)actions.add(()->{NotificationPrivacy.set(this,v);PairedService.refreshChatNotifications(this);if(screen.equals("settings"))settings();});
-                menuSheet("What notifications show",labels,actions);});
-            String lock=NotificationPrivacy.lockMode(this);
-            settingRow(alerts,R.drawable.ic_lock,0xff0ea5e9,"On the lock screen",lock.equals(NotificationPrivacy.NAME)?"Who it's from, not what they said, until you unlock.":lock.equals(NotificationPrivacy.NONE)?"Just “New message” until you unlock.":"Shows the same as when your phone is unlocked.",NotificationPrivacy.lockLabel(lock),()->{
-                List<String> labels=java.util.Arrays.asList("Same as when unlocked","Name only","Nothing (just “New message”)");String[] values={NotificationPrivacy.SAME,NotificationPrivacy.NAME,NotificationPrivacy.NONE};List<Runnable> actions=new ArrayList<>();
-                for(String v:values)actions.add(()->{NotificationPrivacy.setLockMode(this,v);PairedService.refreshChatNotifications(this);if(screen.equals("settings"))settings();});
-                menuSheet("While your phone is locked, notifications show",labels,actions);});
-            boolean heads=ChatHeads.on(this);
-            settingRow(alerts,R.drawable.ic_chat,0xff14b8a6,"Floating chats",heads?"Message Center's chat heads: how strong they are at each step is below":"Android's bubbles. Chat heads can be see-through instead",heads?"Chat heads":"Android's bubbles",this::chooseFloatingStyle);
-            settingRow(alerts,R.drawable.ic_notification,0xff64748b,"Hide \"Message Center is running\"","Android requires it while connected. Turn it off and messages still arrive; you're told if the connection drops.",null,()->{try{startActivity(PairedService.channelSettings(this,PairedService.RUNNING));}catch(Exception e){openAppSettings();}});
-            if(heads)chatHeadSettings(content);
-            LinearLayout words=settingsGroup(content,"Alerts that get through");
-            String keywords=prefs.getString("alert_keywords","");
-            settingRow(words,R.drawable.ic_search,0xfff59e0b,"Keyword alerts","Notify for these words, even in muted chats",keywords.isEmpty()?"None":keywords,this::editKeywords);
-            String mentionNames=prefs.getString("mention_name","");
-            settingRow(words,R.drawable.ic_at,0xff3b82f6,"Mention alerts","Notify when someone @mentions you",mentionNames.isEmpty()?"Off":"@"+mentionNames,this::editMentionNames);
-            LinearLayout remind=settingsGroup(content,"Reminders");
-            settingSwitch(remind,R.drawable.ic_bell,0xff8b5cf6,"Hourly unread pill","At the top of each hour, stays for 5 minutes. Tap for a floating unread panel; swipe or × to dismiss.",HourlyUnread.enabled(this),on->HourlyUnread.setEnabled(this,on));
-            boolean notchAllowed=HourlyUnread.overlayAllowed(this);
-            settingRow(remind,R.drawable.ic_chat,0xff14b8a6,"Show above other apps",notchAllowed?"The pill and unread panel can appear over your current app.":"Allow the floating pill and unread panel. Otherwise a 5-minute notification is used.",notchAllowed?"Allowed":"Allow",()->{try{startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(Exception e){openAppSettings();}});
-            settingRow(remind,R.drawable.ic_settings,0xff8b5cf6,"Pill size & position","Size, position, softer background and direct notch taps",null,this::hourlyPillSettings);
-            settingRow(remind,R.drawable.ic_clock,0xff64748b,"Preview hourly pill","Uses your unread conversations; nothing appears when you're caught up.",null,()->{if(!HourlyUnread.enabled(this)){toast("Turn on Hourly unread pill first.");return;}HourlyUnread.preview(this);});
-            int nudge=Nudges.minutes(this);
-            TextView reminderLine=settingRow(remind,R.drawable.ic_clock,0xffef4444,"Unread reminders",nudge>0?"Checking…":"For pinned chats you haven't read",nudge<=0?"Off":nudge==60?"Every hour":"Every "+(nudge/60)+" hours",()->{
-                List<String> labels=java.util.Arrays.asList("Every hour","Every 2 hours","Every 4 hours","Off");int[] values={60,120,240,0};List<Runnable> actions=new ArrayList<>();
-                for(int v:values)actions.add(()->{decoder.execute(()->Nudges.setMinutes(this,v));ui.postDelayed(()->{if(screen.equals("settings"))settings();},150);});
-                menuSheet("Remind me about unread pinned chats",labels,actions);});
-            if(nudge>0){if(settingsFilter==null)decoder.execute(()->{Nudges.reschedule(this);String line=Nudges.summary(this);ui.post(()->reminderLine.setText(line+"\nUp to 3 times, not 10 PM–8 AM, not for muted or snoozed chats."));});
-                settingRow(remind,R.drawable.ic_send,0xff64748b,"Send a test reminder",null,null,()->{Nudges.test(this);toast("Sent. Check your notifications.");});}
-            break;}
-        case "automation":{LinearLayout busy=settingsGroup(content,"When you're busy");
-            long arUntil=PairedService.autoReplyUntil(this);boolean arOn=arUntil>System.currentTimeMillis();
-            settingRow(busy,R.drawable.ic_bolt,0xff14b8a6,"Busy auto-reply",arOn?"“"+PairedService.autoReplyText(this)+"”":"Answers saved contacts once an hour while you're busy",arOn?(arUntil==Long.MAX_VALUE?"On":"Until "+timeOnly(arUntil)):"Off",this::autoReplyMenu);
-            settingRow(busy,R.drawable.ic_add,0xff64748b,"Busy tile","Turn busy auto-reply on or off from the pull-down shade",null,this::addBusyTile);
-            LinearLayout places=settingsGroup(content,"Places");
-            int arrivals=Arrivals.all(this).size(),placeCount=Arrivals.places(this).size();
-            settingRow(places,R.drawable.ic_arrive,0xff22c55e,"Text on arrival","Texts someone when you get to a place you pick (set it up from a chat's ⊕)",arrivals>0?arrivals+" on":placeCount>0?placeCount+(placeCount==1?" place":" places"):"Off",this::arrivalSettings);
-            LinearLayout codes=settingsGroup(content,"Verification codes");
-            settingSwitch(codes,R.drawable.ic_copy,0xff3b82f6,"Auto-copy verification codes","New codes go straight to the clipboard",PairedService.autoCopyCodes(this),on->prefs.edit().putBoolean("auto_copy_codes",on).apply());
-            settingSwitch(codes,R.drawable.ic_key,0xfff59e0b,"Delete codes after a day","Verification texts from businesses (not your contacts or group chats) are deleted, in Google Messages too",PairedService.autoDeleteCodes(this),on->prefs.edit().putBoolean("auto_delete_codes",on).apply());
-            settingRow(codes,R.drawable.ic_delete,0xffef4444,"Delete old verification codes now",null,null,this::clearOldCodes);
-            break;}
-        case "appearance":{LinearLayout looks=settingsGroup(content,"Look");
-            String themeMode=prefs.getString("theme","system");
-            settingRow(looks,R.drawable.ic_palette,0xffec4899,"Theme",themeMode.equals("black")?"True black for OLED screens: those pixels switch off":null,themeMode.equals("light")?"Light":themeMode.equals("dark")?"Dark":themeMode.equals("black")?"Black":"Match phone",
-                ()->menuSheet("Theme",java.util.Arrays.asList("Match phone","Light","Dark","Black (saves battery on OLED)"),java.util.Arrays.<Runnable>asList(()->{appTheme("system");settings();},()->{appTheme("light");settings();},()->{appTheme("dark");settings();},()->{appTheme("black");settings();})));
-            settingRow(looks,R.drawable.ic_chat,0xff3b82f6,"Chat color","For every chat. Any chat can still have its own (⋮ → Theme in that chat)",ChatTheme.of(chatSettings.allTheme()).label,()->chooseTheme(""));
-            settingSwitch(looks,R.drawable.ic_done_all,0xff0ea5e9,"Unread count","How many messages are unread, next to Messages at the top",unreadCountOn(),on->prefs.edit().putBoolean("inbox_unread_count",on).apply());
-            settingRow(looks,R.drawable.ic_text_size,0xff8b5cf6,"Text size",null,scaleLabel(textScale),()->{float[] sizes={0.9f,1f,1.15f,1.3f};List<Runnable> actions=new ArrayList<>();
-                for(float f:sizes)actions.add(()->{prefs.edit().putFloat("text_scale",f).apply();settings();});
-                menuSheet("Text size",java.util.Arrays.asList("Small","Default","Large","Larger"),actions);});
-            fontSettings(content);
-            break;}
-        case "apps":{
-            LinearLayout apps=settingsGroup(content,"Music and podcasts");
-            settingRow(apps,R.drawable.ic_play,0xff22c55e,"Music app","Songs from any service open here: “Open in…” under the link",MusicApps.label(this,false),()->chooseMusicApp(false,a->{if(screen.equals("settings"))settings();}));
-            settingSwitch(apps,R.drawable.ic_link,0xff14b8a6,"Universal links when there's no match","A song you send that isn't on the other person's app goes as its song.link page, which opens in any app",musicFallback(),on->prefs.edit().putBoolean("music_songlink",on).apply());
-            settingRow(apps,R.drawable.ic_mic,0xffa855f7,"Podcast app","Shows and episodes from any app open here",MusicApps.label(this,true),()->chooseMusicApp(true,a->{if(screen.equals("settings"))settings();}));
-            LinearLayout places=settingsGroup(content,"Addresses and dates");
-            settingRow(places,R.drawable.ic_place,0xffef4444,"Maps app for addresses","Tap an address in a message to open it",mapsAppLabel(),()->chooseMapsApp(pkg->{if(screen.equals("settings"))settings();}));
-            settingRow(places,R.drawable.ic_event,0xff3b82f6,"Calendar app for dates","Tap a date or time in a message to add it",calendarAppLabel(),()->chooseCalendarApp(pkg->{if(screen.equals("settings"))settings();}));
-            break;}
-        case "connection":{LinearLayout link=settingsGroup(content,"Google Messages");
-            settingRow(link,R.drawable.ic_refresh,0xff22c55e,"Reconnect","Restart the connection to Google Messages. It also does this on its own when it gets stuck.",null,()->{PairedService.restart(this);new android.os.Handler().postDelayed(()->{if(screen.equals("settings"))settings();},400);});
-            boolean restricted=batteryRestricted();
-            settingRow(link,R.drawable.ic_battery,0xfff59e0b,"Background activity",restricted?"Battery optimization is on. Allow background activity so messages keep arriving.":"Battery optimization is off. On ColorOS, also allow auto-launch for Message Center and Google Messages.",restricted?"Fix":"OK",restricted?this::allowBackground:this::openAppSettings);
-            settingRow(link,R.drawable.ic_open,0xff3b82f6,"Open Google Messages","It must stay your default texting app",null,this::openGoogle);
-            settingRow(link,R.drawable.ic_link,0xff8b5cf6,"Sign in / pair again",null,null,this::signIn);
-            LinearLayout stop=settingsGroup(content,"Disconnect");
-            settingRow(stop,R.drawable.ic_stop,0xff64748b,"Stop background connection","Messages stop arriving here until you reconnect",null,()->{PairedService.disconnect(this,false);settings();});
-            TextView forget=settingRow(stop,R.drawable.ic_delete,0xffdc2626,"Forget pairing and synced messages",null,null,()->new AlertDialog.Builder(this).setTitle("Forget this connection?").setMessage("Removes this app's pairing and synced cache from this phone. Your Google Messages chats stay in Google Messages. Remove Message Center in Google's Device pairing list to revoke it there too.").setNegativeButton("Cancel",null).setPositiveButton("Forget",(d,w)->{PairedService.disconnect(this,true);CookieManager.getInstance().removeAllCookies(null);inbox();}).show());
-            ((TextView)((LinearLayout)forget.getParent()).getChildAt(0)).setTextColor(danger);
-            break;}
-        case "data":{LinearLayout data=settingsGroup(content,"Your data");
-            settingRow(data,R.drawable.ic_backup,0xff3b82f6,"Back up app data","Starred messages, nicknames, notes, reminders and settings, to Downloads",null,this::backupNow);
-            settingRow(data,R.drawable.ic_history,0xff14b8a6,"Restore from a backup",null,null,()->{try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/json","text/plain","application/octet-stream"}),RESTORE_BACKUP);}catch(Exception e){toast("No file picker is available.");}});
-            LinearLayout about=settingsGroup(content,"About");
-            settingRow(about,R.drawable.ic_info,0xff64748b,"Message Center","Connects this phone directly to Google. Older history loads in pages and may be incomplete.",BuildConfig.VERSION_NAME,null);
-            settingRow(about,R.drawable.ic_bug,0xffef4444,"Report a problem","Makes a file with what went wrong for you to send",null,()->reportProblem(""));
-            settingRow(about,R.drawable.ic_download,0xff22c55e,"Updates on GitHub",null,null,()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/bags156/message-center/releases"))));
-            break;}
-        default:break;}}
-    /** Asks what happened, then bundles diagnostics (no message text) into a file to send however you like. */
-    private void reportProblem(String what){LinearLayout content=vertical();content.setPadding(dp(20),dp(8),dp(20),0);
-        EditText e=input("What went wrong? (optional)");e.setSingleLine(false);e.setMinLines(2);e.setText(what);content.addView(e);
-        File bad=Diagnostics.lastBadFile();android.widget.CheckBox include=new android.widget.CheckBox(this);
-        if(bad!=null){include.setText("Include the picture or video that wouldn't open ("+PairedProtocol.size(bad.length())+")");include.setChecked(true);include.setTextColor(ink);content.addView(include);}
-        TextView fine=text("Includes the app's version, your phone model, the connection history and the app's error log. No message text. You choose where to send it next (email, Drive…).",13,muted,false);fine.setPadding(0,dp(10),0,0);content.addView(fine);
-        new AlertDialog.Builder(this).setTitle("Report a problem").setView(content).setNegativeButton("Cancel",null).setPositiveButton("Create report",(d,w)->{String note=e.getText().toString().trim();boolean withFile=bad!=null&&include.isChecked();
-            String details="Connection: "+PairedService.status(this)+(PairedService.ready()?" (ready)":" (not ready)")+"\n"+PairedService.backgroundSummary()+"\nPicture decoder: "+(HeifDecoder.lastProblem.isEmpty()?"no problems":HeifDecoder.lastProblem)
-                +"\nNotifications allowed: "+(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)+"\nBattery optimized: "+batteryRestricted()+"\nReminders: "+Nudges.summary(this).replace('\n',' ');
-            decoder.execute(()->{try{File zip=Diagnostics.buildReport(this,note,details,withFile);Uri uri=MediaProvider.uri(zip,zip.getName());
-                ui.post(()->{Intent send=new Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM,uri).putExtra(Intent.EXTRA_SUBJECT,"Message Center problem report").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    send.setClipData(ClipData.newRawUri(zip.getName(),uri));startActivity(Intent.createChooser(send,"Send the report"));});}
-            catch(Exception x){ui.post(()->toast("Couldn't make the report: "+x.getMessage()));}});}).show();}
-    /** A group of settings on one raised, rounded card, under a small label (none when title is null). While searching, labelled with the page it's on. */
-    private LinearLayout settingsGroup(LinearLayout content,String title){String label=settingsFilter!=null?settingsFilterPage+(title==null?"":" · "+title):title;
-        TextView h=null;if(label!=null){h=text(label,13,muted,true);h.setPadding(dp(16),dp(18),dp(16),dp(8));content.addView(h);}
-        LinearLayout g=vertical();g.setBackground(shape(pageCard(),22));g.setClipToOutline(true);g.setElevation(dp(2));
-        LinearLayout.LayoutParams gl=new LinearLayout.LayoutParams(-1,-2);gl.setMargins(dp(1),label==null?dp(8):0,dp(1),dp(2));content.addView(g,gl);
-        if(settingsFilter!=null)settingsGroups.add(new View[]{h==null?new View(this):h,g});return g;}
-    private void addSettingRow(LinearLayout group,View row){if(group.getChildCount()>0){View line=new View(this);line.setBackgroundColor((ink&0x00ffffff)|0x14000000);LinearLayout.LayoutParams ll=new LinearLayout.LayoutParams(-1,Math.max(1,dp(1)/2));ll.setMarginStart(dp(60));group.addView(line,ll);}
-        group.addView(row,new LinearLayout.LayoutParams(-1,-2));}
-    /** Whether a setting is one of the search's results: every word typed is in its name, description, value or page (or words people use for it). */
-    private boolean settingShown(String title,String sub,String value){if(settingsFilter==null)return true;
-        String hay=ContactSearch.fold(title+" "+(sub==null?"":sub)+" "+(value==null?"":value)+" "+settingsFilterPage+" "+settingKeywords(title));
-        for(String w:settingsFilter.trim().split("\\s+")){String f=ContactSearch.fold(w);if(!f.isEmpty()&&!hay.contains(f))return false;}return true;}
-    private LinearLayout settingLine(int icon,int color,String title,String sub,TextView[] lineOut){LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(14),dp(12),dp(14),dp(12));r.setMinimumHeight(dp(62));
-        if(icon!=0)r.addView(menuChip(icon,color),new LinearLayout.LayoutParams(dp(32),dp(32)));
-        LinearLayout texts=vertical();texts.setPadding(icon!=0?dp(14):dp(2),0,dp(4),0);texts.addView(text(title,16,ink,false));
-        TextView line=text(sub==null?"":sub,13,muted,false);line.setPadding(0,dp(2),0,0);line.setVisibility(sub==null?View.GONE:View.VISIBLE);line.setMaxLines(4);line.setEllipsize(TextUtils.TruncateAt.END);texts.addView(line);
-        r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));lineOut[0]=line;return r;}
-    /** A setting: a colored icon, its name, an optional line under it, and its current value with a › when tapping it changes it. Returns the line so it can update. */
-    private TextView settingRow(LinearLayout group,int icon,int color,String title,String sub,String value,Runnable tap){TextView[] line=new TextView[1];LinearLayout r=settingLine(icon,color,title,sub,line);
-        // A long value ("Name and message") goes under the name, so the name isn't squeezed onto two lines.
-        boolean below=value!=null&&value.length()>14;
-        if(below){TextView v=text(value,14,ink,true);v.setPadding(0,dp(2),0,0);v.setSingleLine(true);v.setEllipsize(TextUtils.TruncateAt.END);((LinearLayout)line[0].getParent()).addView(v,1);}
-        String shown=(value==null||below?"":value)+(tap==null?"":(value==null||value.isEmpty()||below?"":"  ")+"›");
-        if(!shown.isEmpty()){TextView v=text(shown,14,muted,false);v.setPadding(dp(10),0,0,0);v.setMaxWidth(dp(160));v.setSingleLine(true);v.setEllipsize(TextUtils.TruncateAt.MIDDLE);r.addView(v);}
-        if(tap!=null){pressable(r);r.setOnClickListener(x->tap.run());}
-        r.setContentDescription(title+(value==null?"":", "+value)+(sub==null?"":". "+sub));
-        if(settingShown(title,sub,value))addSettingRow(group,r);return line[0];}
-    /** An on/off setting with a switch; changing it saves at once and leaves the screen where it is. */
-    /** Floating chats as Android's bubbles, or as Message Center's own chat heads (which can be see-through). */
-    private void chooseFloatingStyle(){boolean heads=ChatHeads.on(this);
-        menuSheet("Floating chats",java.util.Arrays.asList((heads?"":"\u2713 ")+"Android's bubbles",(heads?"\u2713 ":"")+"Message Center's chat heads (see-through)"),java.util.Arrays.<Runnable>asList(
-            ()->{getSharedPreferences("paired",MODE_PRIVATE).edit().putString(ChatHeads.STYLE,"android").apply();PairedService.floatingStyleChanged(this);settings();},
-            ()->{getSharedPreferences("paired",MODE_PRIVATE).edit().putString(ChatHeads.STYLE,ChatHeads.HEADS).apply();PairedService.floatingStyleChanged(this);settings();
-                if(!ChatHeads.allowed(this)){toast("Allow Message Center to display over other apps for chat heads.");askOverlay();}}));}
-    private void askOverlay(){try{startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(Exception e){toast("Open Settings → Apps → Message Center → Display over other apps.");}}
-    private Dialog hourlyPillSettings(){
-        LinearLayout box=vertical();box.setPadding(dp(6),dp(4),dp(6),dp(8));Dialog[] dialog=new Dialog[1];
-        box.addView(text("Pill size & position",20,ink,true));
-        TextView about=text("Tap Preview, then adjust the sliders to see changes live. The five-minute timer keeps running.",13,muted,false);about.setPadding(0,dp(8),0,dp(10));box.addView(about);
-        android.widget.Switch camera=new android.widget.Switch(this);camera.setText("Around camera cutout");camera.setTextColor(ink);camera.setTextSize(15);camera.setMinimumHeight(dp(48));camera.setChecked(HourlyUnread.aroundCamera(this));box.addView(camera);
-        camera.setOnCheckedChangeListener((v,on)->{getSharedPreferences("paired",MODE_PRIVATE).edit().putBoolean("hourly_camera",on).apply();HourlyUnread.styleChanged(this);});
-        TextView hint=text("Aligns around the camera opening. If the status bar blocks taps, use the small handle underneath, or enable direct notch taps below.",12,muted,false);hint.setPadding(0,dp(2),0,dp(8));box.addView(hint);
-        hourlyPillSlider(box,"Background strength","hourly_opacity",70,100);
-        hourlyPillSlider(box,"Width","hourly_width",140,360);
-        hourlyPillSlider(box,"Height","hourly_height",28,88);
-        hourlyPillSlider(box,"Horizontal position","hourly_x",-160,160);
-        hourlyPillSlider(box,"Vertical position","hourly_y",-80,240);
-        hourlyPillSlider(box,"Corner rounding","hourly_radius",0,44);
-        box.addView(button(PillAccessibilityService.active()!=null?"Direct notch taps: enabled":"Enable direct notch taps",false,()->{dialog[0].dismiss();openPillAccessSettings();}));
-        TextView access=text("Optional Android accessibility access lets the pill receive taps over the status bar. Pill controls do not read your screen, take screenshots, or control other apps.",12,muted,false);access.setPadding(0,0,0,dp(8));box.addView(access);
-        TextView fit=text("Size stays within your screen. Larger text and camera openings can set a minimum height; close keeps an easy-to-tap area.",12,muted,false);fit.setPadding(0,dp(4),0,dp(8));box.addView(fit);
-        box.addView(button("Preview with unread chats",true,()->{if(!HourlyUnread.enabled(this)){toast("Turn on Hourly unread pill first.");return;}if(!HourlyUnread.overlayAllowed(this)){askOverlay();return;}HourlyUnread.preview(this);}));
-        box.addView(button("Reset size & position",false,()->{HourlyUnread.resetStyle(this);dialog[0].dismiss();hourlyPillSettings();}));
-        ScrollView sc=new ScrollView(this);sc.setVerticalScrollBarEnabled(false);sc.addView(box);dialog[0]=sheet(sc);return dialog[0];
-    }
-    private void hourlyPillSlider(LinearLayout box,String title,String key,int min,int max){
-        String suffix=key.equals("hourly_opacity")?"%":"";
-        LinearLayout line=row();TextView name=text(title,14,ink,false),value=text(HourlyUnread.style(this,key)+suffix,14,muted,false);line.addView(name,new LinearLayout.LayoutParams(0,-2,1));line.addView(value);box.addView(line);
-        android.widget.SeekBar slider=new android.widget.SeekBar(this);slider.setMax(max-min);slider.setProgress(HourlyUnread.style(this,key)-min);slider.setContentDescription(title);slider.setTag(key);slider.setSplitTrack(false);box.addView(slider,new LinearLayout.LayoutParams(-1,dp(48)));
-        slider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(android.widget.SeekBar b,int progress,boolean user){int n=progress+min;value.setText(n+suffix);if(user){getSharedPreferences("paired",MODE_PRIVATE).edit().putInt(key,n).apply();HourlyUnread.styleChanged(PairedActivity.this);}}
-            public void onStartTrackingTouch(android.widget.SeekBar b){}public void onStopTrackingTouch(android.widget.SeekBar b){}
-        });
-    }
-    private void openPillAccessSettings(){
-        try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));toast("Choose Message Center: pill controls to enable or disable direct notch taps.");}
-        catch(Exception e){toast("Open Android settings → Accessibility → Message Center: pill controls.");}
-    }
-    /** Settings → Notifications, with chat heads on: how see-through they are, the permission, and which chats float. */
-    private void chatHeadSettings(LinearLayout content){LinearLayout group=settingsGroup(content,"Chat heads");
-        boolean may=ChatHeads.allowed(this);
-        if(!may)settingRow(group,R.drawable.ic_lock,0xffef4444,"Display over other apps","Chat heads need this to float over other apps",null,this::askOverlay);
-        // Each step: how solid the heads are (a head beside each slider shows it), and how long the first two last.
-        headStep(group,0,"When a message comes in","How strong a head is when a new message arrives");
-        headStep(group,1,"Then, settled","After that, while the message is still fresh");
-        headStep(group,2,"Then, faded","Until you touch it again (touching one starts these steps over)");
-        settingRow(group,R.drawable.ic_chat,0xff14b8a6,"Which chats float","The ones Android's bubble settings let float (all, or those you picked), and any you open as a bubble",null,()->startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName())));
-        if(!ChatHeads.heads().isEmpty())settingRow(group,R.drawable.ic_close,0xff64748b,"Close all chat heads","Or drag them onto the \u2715 at the bottom of the screen",null,()->{ChatHeads.clear(this);settings();});}
-    /** One step of a chat head's fading: its strength slider, and (for the first two) how long it lasts. */
-    private void headStep(LinearLayout group,int step,String title,String about){
-        String key=step==0?ChatHeads.NEW:step==1?ChatHeads.MID:ChatHeads.OPACITY;int now=ChatHeads.strength(this,step);
-        LinearLayout box=vertical();box.setPadding(dp(16),dp(12),dp(16),dp(8));
-        LinearLayout top=row();top.addView(text(title,16,ink,false),new LinearLayout.LayoutParams(0,-2,1));TextView value=text(now+"%",14,muted,false);top.addView(value);box.addView(top);
-        TextView sub=text(about,13,muted,false);sub.setPadding(0,dp(2),0,dp(4));box.addView(sub);
-        LinearLayout slide=row();ImageView sample=new ImageView(this);sample.setImageResource(R.drawable.ic_chat);sample.setImageTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
-        sample.setBackground(oval(ChatTheme.of(chatSettings.allTheme()).accent(dark)));sample.setPadding(dp(9),dp(9),dp(9),dp(9));sample.setAlpha(now/100f);sample.setContentDescription("How a chat head looks "+title.toLowerCase(java.util.Locale.ROOT));
-        android.widget.SeekBar bar=new android.widget.SeekBar(this);bar.setMax(100-ChatHeads.MIN_OPACITY);bar.setProgress(now-ChatHeads.MIN_OPACITY);bar.setContentDescription(title+": chat heads' strength");bar.setSplitTrack(false);
-        slide.addView(bar,new LinearLayout.LayoutParams(0,dp(40),1));LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(dp(40),dp(40));sp.setMarginStart(dp(10));slide.addView(sample,sp);box.addView(slide);
-        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
-            @Override public void onProgressChanged(android.widget.SeekBar b,int p,boolean user){int v=p+ChatHeads.MIN_OPACITY;value.setText(v+"%");sample.setAlpha(v/100f);
-                if(user){getSharedPreferences("paired",MODE_PRIVATE).edit().putInt(key,v).apply();ChatHeads.refresh(PairedActivity.this);ChatHeads.preview(PairedActivity.this,step);}}
-            @Override public void onStartTrackingTouch(android.widget.SeekBar b){}
-            @Override public void onStopTrackingTouch(android.widget.SeekBar b){}});
-        if(step<2){int secs=ChatHeads.seconds(this,step);int[] choices=step==0?new int[]{2,5,10,30,60}:new int[]{30,60,120,300,600,1800};
-            TextView lasts=text("For "+duration(secs)+"  \u203a",14,ChatTheme.of(chatSettings.allTheme()).accent(dark),false);lasts.setPadding(0,dp(2),0,dp(6));lasts.setContentDescription(title+": lasts "+duration(secs)+". Tap to change.");
-            lasts.setOnClickListener(v->{List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
-                for(int c:choices){labels.add((c==secs?"\u2713 ":"")+duration(c));actions.add(()->{getSharedPreferences("paired",MODE_PRIVATE).edit().putInt(step==0?ChatHeads.NEW_SECS:ChatHeads.MID_SECS,c).apply();settings();});}
-                menuSheet(title+": for how long",labels,actions);});
-            box.addView(lasts);}
-        box.setContentDescription(title);if(settingShown(title,"see-through transparent opacity strength chat heads bubbles "+about,null))addSettingRow(group,box);}
-    private static String duration(int secs){return secs<60?secs+(secs==1?" second":" seconds"):secs%60==0?(secs/60)+(secs==60?" minute":" minutes"):(secs/60)+" min "+(secs%60)+" s";}
-    private static final int PICK_FONT=89;
-    /**
-     * Settings → Appearance: your uploaded fonts (each in its own lettering, with where it's used; a
-     * bin to delete it), and which font each part of the app uses.
-     */
-    private void fontSettings(LinearLayout content){LinearLayout group=settingsGroup(content,"Your fonts");List<Fonts.Entry> fonts=Fonts.library(this);
-        for(Fonts.Entry e:fonts){Typeface face=Fonts.sample(this,e.id);Fonts.Entry checked=Fonts.entry(this,e.id);List<String> used=Fonts.usedFor(this,e.id);
-            String usage=face==null?"This file won't load as a font":used.isEmpty()?"Not used yet":used.size()==Fonts.AREAS.size()?"Used everywhere":"Used for "+joinAnd(used);
-            if(face!=null&&checked!=null&&checked.moved>0)usage+=" · Demo version: no "+checked.examples+(checked.moved>3?"…":"")+" (the phone's font fills in)";
-            fontRow(group,e,face,usage);}
-        settingRow(group,R.drawable.ic_add,0xfff97316,"Upload a font","A .ttf or .otf file. Your fonts stay here, to use wherever you like",null,()->{
-            try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),PICK_FONT);}catch(Exception x){toast("No file picker is available.");}});
-        if(fonts.isEmpty())return;
-        LinearLayout where=settingsGroup(content,"Font for each part");
-        int[] icons={R.drawable.ic_chat,R.drawable.ic_keyboard,R.drawable.ic_apps,R.drawable.ic_text_size,R.drawable.ic_more,R.drawable.ic_settings,R.drawable.ic_app};
-        int[] colors={0xff3b82f6,0xff0ea5e9,0xff22c55e,0xff8b5cf6,0xfff59e0b,0xff64748b,0xffec4899};
-        for(int i=0;i<Fonts.AREAS.size();i++){String[] a=Fonts.AREAS.get(i);
-            settingRow(where,icons[i],colors[i],a[1],a[2],Fonts.nameOf(this,Fonts.fontFor(this,a[0])),()->pickFontFor(a[0],a[1]));}}
-    private static String joinAnd(List<String> items){if(items.size()<=1)return items.isEmpty()?"":items.get(0);return String.join(", ",items.subList(0,items.size()-1))+" and "+items.get(items.size()-1);}
-    /** An uploaded font: its name in its own lettering, where it's used, a bin to delete it. Tapping it offers to use it everywhere. */
-    private void fontRow(LinearLayout group,Fonts.Entry e,Typeface face,String usage){TextView[] line=new TextView[1];
-        LinearLayout r=settingLine(R.drawable.ic_font,0xfff97316,e.name,usage,line);
-        TextView title=(TextView)((LinearLayout)line[0].getParent()).getChildAt(0);
-        // The name shows the font as it is, and the line under it stays plain, whatever font this page is in.
-        title.setTypeface(face!=null?face:Typeface.DEFAULT);title.setTextSize(18);Fonts.area(title,"keep");Fonts.area(line[0],"keep");
-        Runnable delete=()->menuSheet("Delete "+e.name+"?",java.util.Collections.singletonList("Delete"),java.util.Collections.<Runnable>singletonList(()->{
-            Fonts.delete(this,e.id);Fonts.apply(this,frame,"settings");settings();toast(e.name+" deleted");}));
-        r.addView(icon(R.drawable.ic_delete,muted,"Delete "+e.name,delete));
-        pressable(r);r.setOnClickListener(v->{if(face==null){delete.run();return;}
-            menuSheet(e.name,java.util.Arrays.asList("Use everywhere","Delete"),java.util.Arrays.<Runnable>asList(()->{Fonts.useEverywhere(this,e.id);Fonts.apply(this,frame,"settings");settings();},delete));});
-        r.setContentDescription(e.name+". "+usage);
-        if(settingShown("Font",e.name,usage))addSettingRow(group,r);}
-    /** Choose the font for one part of the app: the phone's own or any uploaded one, each shown in its own lettering. */
-    private Dialog pickFontFor(String area,String label){LinearLayout content=vertical();Dialog[] d=new Dialog[1];String now=Fonts.fontFor(this,area);
-        TextView heading=text("Font for "+label,20,ink,true);heading.setPadding(dp(8),dp(4),dp(8),dp(10));content.addView(heading);
-        List<String[]> options=new ArrayList<>();options.add(new String[]{"","Phone's font"});for(Fonts.Entry e:Fonts.library(this))if(Fonts.sample(this,e.id)!=null)options.add(new String[]{e.id,e.name});
-        LinearLayout list=vertical();ScrollView sc=new ScrollView(this);sc.setVerticalScrollBarEnabled(false);sc.addView(list);
-        for(String[] o:options){LinearLayout r=row();r.setPadding(dp(12),dp(12),dp(12),dp(12));r.setMinimumHeight(dp(56));
-            TextView name=text(o[1],19,ink,false);name.setTypeface(o[0].isEmpty()?Typeface.DEFAULT:Fonts.sample(this,o[0]));Fonts.area(name,"keep");r.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-            if(o[0].equals(now)){ImageView mark=new ImageView(this);mark.setImageResource(R.drawable.ic_check);mark.setColorFilter(ChatTheme.of(chatSettings.allTheme()).accent(dark));r.addView(mark,new LinearLayout.LayoutParams(dp(24),dp(24)));}
-            r.setContentDescription(o[1]+(o[0].equals(now)?", in use":""));pressable(r);
-            r.setOnClickListener(v->{d[0].dismiss();Fonts.setFontFor(this,area,o[0]);Fonts.apply(this,frame,"settings");settings();});list.addView(r);}
-        content.addView(sc,new LinearLayout.LayoutParams(-1,-2));int max=Math.round(getResources().getDisplayMetrics().heightPixels*0.6f);
-        sc.post(()->{if(sc.getHeight()>max){ViewGroup.LayoutParams lp=sc.getLayoutParams();lp.height=max;sc.setLayoutParams(lp);}});
-        d[0]=sheet(content);return d[0];}
-    /** Takes the picked file as the app's font (checking it is one first). */
-    private void useFont(Uri uri){String picked="font";try(android.database.Cursor q=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(q!=null&&q.moveToFirst()&&!q.isNull(0))picked=q.getString(0);}catch(Exception ignored){}
-        String name=picked;decoder.execute(()->{try{Fonts.Entry done=Fonts.install(this,uri,name);boolean used=!Fonts.usedFor(this,done.id).isEmpty();
-            ui.post(()->{Fonts.apply(this,frame,"settings");if(screen.equals("settings"))settings();toast(used?done.name+" is in use. Change where under Font for each part.":done.name+" added. Pick where to use it under Font for each part.");});}
-            catch(Exception e){ui.post(()->toast(e.getMessage()!=null?e.getMessage():"That font couldn't be used."));}});}
-    private void settingSwitch(LinearLayout group,int icon,int color,String title,String sub,boolean on,java.util.function.Consumer<Boolean> change){TextView[] line=new TextView[1];LinearLayout r=settingLine(icon,color,title,sub,line);pressable(r);
-        android.widget.Switch sw=new android.widget.Switch(this);sw.setChecked(on);sw.setContentDescription(title);
-        int[][] states={{android.R.attr.state_checked},{}};
-        sw.setThumbTintList(new ColorStateList(states,new int[]{BLUE,dark?0xffb8bcc6:0xfff4f5f8}));sw.setTrackTintList(new ColorStateList(states,new int[]{(BLUE&0x00ffffff)|0x80000000,(muted&0x00ffffff)|0x60000000}));
-        sw.setOnCheckedChangeListener((b,checked)->change.accept(checked));r.setOnClickListener(x->sw.toggle());r.addView(sw);
-        if(settingShown(title,sub,on?"on":"off"))addSettingRow(group,r);}
+        /** The settings screens (SettingsScreen draws them into this screen). */
+    final SettingsScreen settingsScreen=new SettingsScreen(this);
+    void openSettings(){settingsScreen.openSettings();}
+    void openSettingsPage(String page){settingsScreen.openSettingsPage(page);}
+    void settingsBack(){settingsScreen.settingsBack();}
+    void settings(){settingsScreen.settings();}
+    void reportProblem(String what){settingsScreen.reportProblem(what);}
+    void addSettingRow(LinearLayout group,View row){settingsScreen.addSettingRow(group,row);}
+    Dialog hourlyPillSettings(){return settingsScreen.hourlyPillSettings();}
+    Dialog pickFontFor(String area,String label){return settingsScreen.pickFontFor(area,label);}
+    void useFont(Uri uri){settingsScreen.useFont(uri);}
     /** Scrolls to y once the content has been laid out (scrolling before that is ignored). */
-    private void restoreScroll(ScrollView s,int y){if(y<=0)return;s.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener(){int tries;
+    void restoreScroll(ScrollView s,int y){if(y<=0)return;s.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener(){int tries;
         @Override public void onGlobalLayout(){View c=s.getChildAt(0);if(c!=null&&c.getHeight()>0){s.scrollTo(0,y);s.getViewTreeObserver().removeOnGlobalLayoutListener(this);}else if(++tries>5)s.getViewTreeObserver().removeOnGlobalLayoutListener(this);}});}
-    private void signIn(){remember();new AlertDialog.Builder(this).setTitle("Connect on this phone").setMessage("Sign in to the Google account selected in Google Messages → Device pairing. The app keeps the Google session on this phone, encrypted with Android Keystore after pairing, and sends it only to Google.\n\nApprove the matching emoji in Google Messages when asked. A new pairing replaces this app's synced cache. Google may reject sign-in in an embedded browser; this test does not bypass that restriction.")
+    void signIn(){remember();new AlertDialog.Builder(this).setTitle("Connect on this phone").setMessage("Sign in to the Google account selected in Google Messages → Device pairing. The app keeps the Google session on this phone, encrypted with Android Keystore after pairing, and sends it only to Google.\n\nApprove the matching emoji in Google Messages when asked. A new pairing replaces this app's synced cache. Google may reject sign-in in an embedded browser; this test does not bypass that restriction.")
         .setNegativeButton("Cancel",null).setPositiveButton("Sign in",(d,w)->login()).show();}
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
     private void login(){base("login");pairSubmitted=false;signedInPolls=0;loginSkips=0;header("Connect Google",()->{destroyLogin();inbox();});
@@ -5231,6 +4872,6 @@ public class PairedActivity extends Activity {
     private void askNotifications(){if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED && !getSharedPreferences("paired",MODE_PRIVATE).getBoolean("asked_notifications",false)){getSharedPreferences("paired",MODE_PRIVATE).edit().putBoolean("asked_notifications",true).apply();requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},101);}}
     private void pairing(){base("pair");header("Pair this phone",null);connection();String emoji=PairedService.emoji();shownEmoji=emoji;TextView symbol=text(emoji.isEmpty()?"…":emoji,72,ink,false);symbol.setGravity(Gravity.CENTER);root.addView(symbol);gap(root,16);
         note(root,"Open Google Messages → Device pairing and approve the matching emoji. Return here afterward.\n\nIf Google reports no device, check that Device pairing uses the same Google account you just signed into.");root.addView(button("Open Google Messages",true,this::openGoogle));gap(root,8);root.addView(button("Back to inbox",false,this::inbox));}
-    private void openGoogle(){Intent intent=getPackageManager().getLaunchIntentForPackage("com.google.android.apps.messaging");if(intent!=null)startActivity(intent);else toast("Google Messages is not installed.");}
+    void openGoogle(){Intent intent=getPackageManager().getLaunchIntentForPackage("com.google.android.apps.messaging");if(intent!=null)startActivity(intent);else toast("Google Messages is not installed.");}
     @Override protected void onDestroy(){translationEpoch.incrementAndGet();ui.removeCallbacks(autoVisibleTranslations);ui.removeCallbacks(translationRedraw);cancelOutgoingTranslation();stopInline();if(drafts!=null)drafts.prefs().unregisterOnSharedPreferenceChangeListener(draftChanged);destroyLogin();cancelRecording();stopAudio();decoder.shutdownNow();super.onDestroy();}
 }

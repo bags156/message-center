@@ -320,7 +320,7 @@ public final class PairedService extends Service {
     private void touch(JSONObject message) throws Exception {
         String id=message.optString("conversationID");JSONObject chat=store.chat(id);
         if(chat==null) {chat=new JSONObject().put("conversationID",id).put("status","ACTIVE");
-            if(!network.isShutdown())network.execute(()->{try{store.chat(new JSONObject(client.chat(id)));changed("CONVERSATION");}catch(Exception ignored){}});}
+            if(!network.isShutdown())network.execute(()->{try{store.chat(new JSONObject(client.chat(id)));changed("CONVERSATION");}catch(Exception e){Diagnostics.note("A chat couldn't be refreshed: "+e.getClass().getSimpleName());}});}
         if(PairedProtocol.time(message)>=PairedProtocol.time(chat)) {
             chat.put("lastMessageTimestamp",String.valueOf(message.optLong("timestamp")));
             chat.put("latestMessage",new JSONObject().put("displayContent",Effects.INK.equals(PairedProtocol.effect(message))?"Sent with invisible ink":PairedProtocol.body(message)));
@@ -345,7 +345,7 @@ public final class PairedService extends Service {
     private void dismiss(String id) {ChatHeads.read(this,id);synchronized(notified){if(notified.remove(id)==null)return;}clearNotification(this,id);}
     /** Called when the app is opened: catch up with Google now (at most every 20 seconds). */
     static void syncNow() {PairedService s=current;if(s==null)return;
-        if(s.inactive&&s.ready){s.inactive=false;s.network.execute(()->{try{if(s.client!=null){s.client.reactivate();s.update("Connected to Google Messages");}}catch(Exception ignored){}});}
+        if(s.inactive&&s.ready){s.inactive=false;s.network.execute(()->{try{if(s.client!=null){s.client.reactivate();s.update("Connected to Google Messages");}}catch(Exception e){Diagnostics.note("Taking the connection back failed: "+e.getClass().getSimpleName());}});}
         s.requestSync(true);}
     private void requestSync(boolean throttled) {
         if(!ready||syncing||network.isShutdown())return;long now=System.currentTimeMillis();if(throttled&&now-lastSync<SYNC_MIN_GAP_MS)return;
@@ -404,7 +404,7 @@ public final class PairedService extends Service {
                     // Only the last half hour is notified, so a long outage doesn't bring a flood of old alerts.
                     if(!existed&&!PairedProtocol.outgoing(m,chat)&&PairedProtocol.time(m)>recent&&chat!=null&&chat.optBoolean("unread")&&!quiet(id,m)){autoCopy(m);main.post(()->postConversation(id,m,false,false));}}
                 if(fresh>0)Diagnostics.note("Caught up "+fresh+" missed message"+(fresh==1?"":"s")+" in a chat");}
-            try{source.reactivate();}catch(Exception ignored){}
+            try{source.reactivate();}catch(Exception e){Diagnostics.note("Taking the connection back after catching up failed: "+e.getClass().getSimpleName());}
             changed("MESSAGE");
         }
         // Nothing new: no redraw, widget refresh or reminder reschedule.
@@ -454,7 +454,7 @@ public final class PairedService extends Service {
             if(next.isEmpty() && note.isEmpty())note=response.optString("someBytes","").isEmpty()?"End of the history pages Google supplied. This does not prove the full phone archive was shared.":"Google returned a history format this version cannot page. More messages may exist in Google Messages.";
             // Refreshing the newest page must not rewind an existing older-page cursor.
             if(!cursor.isEmpty() || s.store.page("messages:"+id,true).isEmpty() && s.store.page("messages:"+id,false).isEmpty())s.store.page("messages:"+id,next,note);
-            try{s.store.chat(new JSONObject(c.chat(id)));}catch(Exception ignored){}s.changed("MESSAGE");return "";
+            try{s.store.chat(new JSONObject(c.chat(id)));}catch(Exception e){Diagnostics.note("A chat's details couldn't be refreshed: "+e.getClass().getSimpleName());}s.changed("MESSAGE");return "";
         },done);
     }
     /** Refresh the provider page containing a reply, without rewinding the user's older-history cursor. */
@@ -577,7 +577,7 @@ public final class PairedService extends Service {
         if(s!=null){if(changed)s.changed("READ_RECEIPT");s.main.post(s::flushReadReceipts);}
     }
     static void refreshReceiptSettings(){PairedService s=current;if(s==null||!s.ready)return;
-        s.readRequests.execute(()->{try{if(s.client!=null)s.client.reactivate();}catch(Exception ignored){}s.main.post(s::flushReadReceipts);});}
+        s.readRequests.execute(()->{try{if(s.client!=null)s.client.reactivate();}catch(Exception e){Diagnostics.note("Refreshing read-receipt settings failed: "+e.getClass().getSimpleName());}s.main.post(s::flushReadReceipts);});}
     private void flushReadReceipts(){
         main.removeCallbacks(receiptRetry);if(readingReceipt||!ready||client==null||readRequests.isShutdown())return;
         ChatSettings settings=new ChatSettings(this);int google=settings.receiptAvailability();
@@ -979,7 +979,7 @@ public final class PairedService extends Service {
         // A reply from Android Auto was dictated (the car only takes spoken replies): say so, so typos make sense.
         String text=CarLink.connected(context)&&voiceNoteOn(context)?typed+VOICE_NOTE:typed;
         PairedService s=current;
-        if(s==null||!s.ready||s.store.chat(chat)==null){new Outbox(context).add(chat,text,"");if(s!=null){s.changed("OUTBOX");s.showReply(chat,text,"will send when connected");}else{try{start(context);}catch(Exception ignored){}}done.run();return;}
+        if(s==null||!s.ready||s.store.chat(chat)==null){new Outbox(context).add(chat,text,"");if(s!=null){s.changed("OUTBOX");s.showReply(chat,text,"will send when connected");}else{try{start(context);}catch(Exception e){Diagnostics.note("A reply is waiting but the connection couldn't start: "+e.getClass().getSimpleName());}}done.run();return;}
         JSONObject c=s.store.chat(chat);
         execute(cl->cl.sendText(c.toString(),text,""),(v,e)->{
             if(e.isEmpty())s.showReply(chat,text,null);
@@ -1009,7 +1009,7 @@ public final class PairedService extends Service {
     }
     /** A saved attachment keeps running independently of any Activity or bubble. */
     static void flushAttachments(Context context){PairedService s=current;if(s!=null)s.main.post(s::flushMediaOutbox);
-        else if(new SessionVault(context).exists())try{start(context);}catch(Exception ignored){}}
+        else if(new SessionVault(context).exists())try{start(context);}catch(Exception e){Diagnostics.note("Attachments are waiting but the connection couldn't start: "+e.getClass().getSimpleName());}}
     private void mediaProgress(String payload){try{JSONObject p=new JSONObject(payload);String tag=p.optString("job");int split=tag.lastIndexOf('|');if(split<=0)return;
         attachmentOutbox.progress(tag.substring(0,split),Long.parseLong(tag.substring(split+1)),p.optString("phase"),-1,p.optString("tmpID"));changed("MEDIA_OUTBOX");}
         catch(Exception e){Diagnostics.note("Attachment progress couldn't be saved: "+e.getClass().getSimpleName());}}
@@ -1104,7 +1104,7 @@ public final class PairedService extends Service {
     }
     /** Sends whatever is waiting in the outbox now, starting the connection first if it isn't running. */
     static void flushOutboxNow(Context context) {PairedService s=current;
-        if(s!=null){s.main.post(()->{s.changed("OUTBOX");s.flushOutbox();});}else{try{start(context);}catch(Exception ignored){}}}
+        if(s!=null){s.main.post(()->{s.changed("OUTBOX");s.flushOutbox();});}else{try{start(context);}catch(Exception e){Diagnostics.note("Texts are waiting but the connection couldn't start: "+e.getClass().getSimpleName());}}}
     /** The outbox changed outside the service (a translation finished): redraw, and send what's ready if connected. */
     static void outboxChanged() {PairedService s=current;if(s!=null)s.main.post(()->{s.changed("OUTBOX");s.flushOutbox();});}
     /** Puts a saved message back in line to send (after the person chose Retry). */
