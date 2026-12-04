@@ -13,22 +13,21 @@ import java.util.Iterator;
 import java.util.Map;
 
 /**
- * Who's waiting for a reply, for the side panel's handle (it shows their faces in place of
- * bubbles): chats a new text arrived in, until you read them or reply; and chats you asked to be
- * reminded about from the panel, until you reply, from now or from a time you picked. Kept so they
- * survive a restart; a timed one is woken by an alarm. Any thread.
+ * What the side panel's Missed tab keeps: reminders you set by holding a chat (until you reply,
+ * from now or from a time you picked; a timed one is woken by an alarm), and chats you dismissed
+ * (hidden until a newer message comes). Kept so they survive a restart. Any thread.
  */
 final class EdgeReminders {
     private EdgeReminders() {}
 
-    /** Settings: faces on the handle (on unless turned off), and a peek at each new text (off unless turned on). */
-    static final String FACES = "edge_faces", PEEK = "edge_peek";
-    private static final String PREFS = "edge_reminders", WAITING = "waiting", REMIND = "remind";
+    /** Settings: a green handle and a Missed tab (on unless turned off), and a peek at each new text (off unless turned on). */
+    static final String MISSED = "edge_missed", PEEK = "edge_peek";
+    private static final String PREFS = "edge_reminders", REMIND = "remind", DISMISSED = "dismissed";
     private static final int ALARM = 0x4875;
 
     private static SharedPreferences paired(Context c) { return c.getSharedPreferences("paired", Context.MODE_PRIVATE); }
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
-    static boolean faces(Context c) { return paired(c).getBoolean(FACES, true); }
+    static boolean missed(Context c) { return paired(c).getBoolean(MISSED, true); }
     static boolean peek(Context c) { return paired(c).getBoolean(PEEK, false); }
 
     private static Map<String, Long> read(Context c, String key) {
@@ -39,22 +38,20 @@ final class EdgeReminders {
     }
     private static void write(Context c, String key, Map<String, Long> m) { prefs(c).edit().putString(key, new JSONObject(m).toString()).apply(); }
 
-    /** A new text in this chat (not a muted or snoozed one). */
-    static synchronized void arrived(Context c, String chat, long at) {
-        if (chat == null || chat.isEmpty()) return;
-        Map<String, Long> w = read(c, WAITING); w.put(chat, at); write(c, WAITING, w);
-    }
-    /** Read (in the app, on the phone, in the reply window): no longer waiting, though a reminder you set stays. */
-    static synchronized void seen(Context c, String chat) {
-        Map<String, Long> w = read(c, WAITING); if (w.remove(chat) != null) write(c, WAITING, w);
-    }
     /** You replied: nothing to remind you about in this chat. */
     static synchronized void replied(Context c, String chat) {
-        Map<String, Long> w = read(c, WAITING), r = read(c, REMIND);
-        boolean a = w.remove(chat) != null, b = r.remove(chat) != null;
-        if (a) write(c, WAITING, w);
-        if (b) { write(c, REMIND, r); schedule(c); }
+        Map<String, Long> r = read(c, REMIND);
+        if (r.remove(chat) != null) { write(c, REMIND, r); schedule(c); }
     }
+    /** Dismissed from the Missed tab: hidden until a newer message comes (and a reminder on it stops). */
+    static synchronized void dismiss(Context c, String chat, long at) {
+        Map<String, Long> d = read(c, DISMISSED); d.put(chat, at);
+        // Only the last few hundred matter (anything older is past the week the tab looks back over).
+        if (d.size() > 400) { long cut = at - EdgePanelPlan.MISSED_DAYS_MS; d.values().removeIf(t -> t < cut); }
+        write(c, DISMISSED, d);
+        Map<String, Long> r = read(c, REMIND); if (r.remove(chat) != null) { write(c, REMIND, r); schedule(c); }
+    }
+    static synchronized Map<String, Long> dismissed(Context c) { return read(c, DISMISSED); }
     /** Keep this chat's face on the handle until you reply: from now (at 0) or from a time. */
     static synchronized void remind(Context c, String chat, long at, long now) {
         Map<String, Long> r = read(c, REMIND); r.put(chat, at <= 0 ? now : at); write(c, REMIND, r); schedule(c);
@@ -63,14 +60,7 @@ final class EdgeReminders {
         Map<String, Long> r = read(c, REMIND); if (r.remove(chat) != null) { write(c, REMIND, r); schedule(c); }
     }
     static synchronized boolean reminding(Context c, String chat) { return read(c, REMIND).containsKey(chat); }
-    static synchronized Map<String, Long> waiting(Context c) { return read(c, WAITING); }
     static synchronized Map<String, Long> reminders(Context c) { return read(c, REMIND); }
-    /** Lets go of waiting chats that have since been read. */
-    static synchronized void keepOnly(Context c, java.util.Set<String> stillUnread) {
-        Map<String, Long> w = read(c, WAITING);
-        if (w.keySet().removeIf(id -> !stillUnread.contains(id))) write(c, WAITING, w);
-    }
-
     /** Wakes the handle for the next reminder still to come (or cancels the wake-up when there's none). */
     static synchronized void schedule(Context c) {
         long now = System.currentTimeMillis(), next = Long.MAX_VALUE;

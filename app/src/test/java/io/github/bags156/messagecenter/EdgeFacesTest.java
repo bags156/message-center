@@ -4,36 +4,46 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.TimeZone;
 
 import org.junit.Test;
 
+/** The side panel's Missed tab and its reminders. */
 public class EdgeFacesTest {
-    @Test public void facesAreUnreadArrivalsAndDueRemindersNewestFirst() {
-        Map<String, Long> waiting = new HashMap<>(), reminders = new HashMap<>();
-        waiting.put("mom", 100L); waiting.put("sam", 300L); waiting.put("readNow", 400L);
-        reminders.put("daniel", 200L);   // due
-        reminders.put("later", 9000L);   // not yet
-        reminders.put("sam", 50L);       // waiting too: shown once, at its latest
-        long[] newest = new long[1];
-        List<String> faces = EdgePanelPlan.faces(waiting, reminders, new HashSet<>(Arrays.asList("mom", "sam")), 1000L, newest);
-        assertEquals(Arrays.asList("sam", "daniel", "mom"), faces);
-        assertEquals(300L, newest[0]);
-        assertTrue(EdgePanelPlan.faces(new HashMap<>(), new HashMap<>(), new HashSet<>(), 0, newest).isEmpty());
+    private static final long HOUR = 60L * 60 * 1000, DAY = 24 * HOUR, NOW = 100 * DAY;
+
+    private static List<String> ids(List<EdgePanelPlan.Missed> m) { List<String> out = new ArrayList<>(); for (EdgePanelPlan.Missed x : m) out.add(x.id); return out; }
+
+    @Test public void whatCountsAsMissed() {
+        List<EdgePanelPlan.Facts> chats = Arrays.asList(
+            new EdgePanelPlan.Facts("unread", true, false, true, NOW - HOUR, "hey", 0, 0),
+            new EdgePanelPlan.Facts("muted", true, true, true, NOW - HOUR, "hey", 0, 0),                     // muted or snoozed: never
+            new EdgePanelPlan.Facts("old", true, false, true, NOW - 8 * DAY, "hey", 0, 0),                   // over a week ago
+            new EdgePanelPlan.Facts("asked", false, false, true, NOW - 4 * HOUR, "Are you coming tonight?", 0, 0),
+            new EdgePanelPlan.Facts("askedJustNow", false, false, true, NOW - HOUR, "Are you coming?", 0, 0), // give it a few hours
+            new EdgePanelPlan.Facts("answered", false, false, false, NOW - 4 * HOUR, "Yes I'll be there?", 0, 0), // your message is newest
+            new EdgePanelPlan.Facts("statement", false, false, true, NOW - 5 * HOUR, "See you then.", 0, 0),
+            new EdgePanelPlan.Facts("dismissed", true, false, true, NOW - 2 * HOUR, "hey", NOW - HOUR, 0),
+            new EdgePanelPlan.Facts("dismissedThenNew", true, false, true, NOW - 30 * 60_000L, "again", NOW - HOUR, 0),
+            new EdgePanelPlan.Facts("reminder", false, true, false, NOW - 20 * DAY, "", 0, NOW - 10 * 60_000L), // due, even muted or old
+            new EdgePanelPlan.Facts("reminderLater", false, false, false, NOW - DAY, "", 0, NOW + HOUR));
+        List<EdgePanelPlan.Missed> missed = EdgePanelPlan.missed(chats, NOW);
+        assertEquals(Arrays.asList("reminder", "dismissedThenNew", "unread", "asked"), ids(missed));
+        assertEquals(EdgePanelPlan.REMINDER, missed.get(0).why);
+        assertEquals(EdgePanelPlan.QUESTION, missed.get(3).why);
     }
 
-    @Test public void facesFadeInChatHeadSteps() {
-        assertEquals(0, EdgePanelPlan.stage(0, 5000, 120000));
-        assertEquals(1, EdgePanelPlan.stage(5000, 5000, 120000));
-        assertEquals(2, EdgePanelPlan.stage(125000, 5000, 120000));
-        assertEquals(5000, EdgePanelPlan.untilNextStage(0, 5000, 120000));
-        assertEquals(120000, EdgePanelPlan.untilNextStage(5000, 5000, 120000));
-        assertEquals(-1, EdgePanelPlan.untilNextStage(200000, 5000, 120000));
+    @Test public void questions() {
+        assertTrue(EdgePanelPlan.question("Are you coming tonight?"));
+        assertTrue(EdgePanelPlan.question("Dinner? 😊"));
+        assertTrue(EdgePanelPlan.question("¿Dónde estás"));
+        assertTrue(EdgePanelPlan.question("Free tomorrow?!?"));
+        assertFalse(EdgePanelPlan.question("See you then."));
+        assertFalse(EdgePanelPlan.question("What? No way!"));
+        assertFalse(EdgePanelPlan.question(""));
     }
 
     @Test public void thisEveningOrTomorrowMorning() {
