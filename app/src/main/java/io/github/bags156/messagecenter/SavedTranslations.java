@@ -54,6 +54,15 @@ final class SavedTranslations extends SQLiteOpenHelper {
         try { ContentValues v = new ContentValues(); v.put("original", original ? 1 : 0); db(c).getWritableDatabase().update("translations", v, "message=?", new String[]{message}); } catch (Exception ignored) {}
     }
 
+    /** One message's saved translation, or null. */
+    static Saved one(Context c, String message) {
+        if (message == null || message.isEmpty()) return null;
+        try (Cursor q = db(c).getReadableDatabase().rawQuery("SELECT text,source,target,words,original,automatic,engine FROM translations WHERE message=?", new String[]{message})) {
+            if (q.moveToNext()) return new Saved(q.getString(0), q.getString(1), q.getString(2), q.getString(3), q.getInt(4) == 1, q.getInt(5) == 1, q.getString(6));
+        } catch (Exception ignored) {}
+        return null;
+    }
+
     /** A chat's saved translations, by message. */
     static Map<String, Saved> forChat(Context c, String chat) {
         Map<String, Saved> out = new LinkedHashMap<>();

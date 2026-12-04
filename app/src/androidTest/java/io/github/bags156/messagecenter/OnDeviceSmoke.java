@@ -1837,6 +1837,21 @@ public final class OnDeviceSmoke extends Instrumentation {
         try(PairedStore store=new PairedStore(ctx)){
             store.chat(new JSONObject().put("conversationID","hourly-unread").put("name","Hourly Waiting").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000));
             store.chat(new JSONObject().put("conversationID","hourly-read").put("name","Hourly Already Read").put("status","ACTIVE").put("unread",false).put("lastMessageTimestamp",(now-1_800_000L)*1000));
+            // A contact with a photo, a message in Spanish, and one you sent translated (what you wrote is kept).
+            store.chat(new JSONObject("{conversationID:'edge-face',name:'Edge Face',status:'ACTIVE',unread:false,participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'edge-face-person',number:'+15550109999'},fullName:'Edge Face'}]}").put("lastMessageTimestamp",(now-120_000L)*1000));
+            android.graphics.Bitmap edgeGreen=android.graphics.Bitmap.createBitmap(96,96,android.graphics.Bitmap.Config.ARGB_8888);edgeGreen.eraseColor(0xff20c040);
+            java.io.ByteArrayOutputStream edgePng=new java.io.ByteArrayOutputStream();edgeGreen.compress(android.graphics.Bitmap.CompressFormat.PNG,100,edgePng);Avatars.save(ctx,"edge-face-person",edgePng.toByteArray());
+            String edgeSpanishText="¿Dónde estás? Te espero en la puerta del cine.";
+            store.chat(new JSONObject().put("conversationID","edge-spanish").put("name","Edge Spanish").put("status","ACTIVE").put("unread",false).put("lastMessageTimestamp",(now+1000)*1000)
+                .put("latestMessage",new JSONObject().put("displayContent",edgeSpanishText)));
+            store.message(new JSONObject().put("messageID","edge-es-1").put("conversationID","edge-spanish").put("participantID","edge-es-person").put("timestamp",(now+1000)*1000)
+                .put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",edgeSpanishText)))),0,true);
+            store.chat(new JSONObject().put("conversationID","edge-sent").put("name","Edge Sent").put("status","ACTIVE").put("unread",false).put("lastMessageTimestamp",(now-90_000L)*1000)
+                .put("latestMessage",new JSONObject().put("displayContent","Nos vemos mañana en el parque.")));
+            store.message(new JSONObject().put("messageID","edge-sent-1").put("conversationID","edge-sent").put("participantID","me").put("timestamp",(now-90_000L)*1000)
+                .put("messageStatus",new JSONObject().put("status","OUTGOING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","Nos vemos mañana en el parque.")))),0,true);
+            SentOriginals.remember(ctx,"edge-sent","Nos vemos mañana en el parque.","See you at the park tomorrow.","en","es");
+            String reading=settings.readLanguage();settings.setReadLanguage("en");installTranslationFixtures();
             store.chat(new JSONObject().put("conversationID","edge-older").put("name","Edge Older Chat").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",(now-3_600_000L)*1000));
             store.chat(new JSONObject().put("conversationID","edge-private").put("name","Edge Private Visitor").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000));
             store.chat(new JSONObject().put("conversationID","edge-hidden").put("name","Edge Hidden Name").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000)
@@ -1877,6 +1892,19 @@ public final class OnDeviceSmoke extends Instrumentation {
                 check(placed(pinnedOne).top<placed(newer).top,"The side panel doesn't put pinned chats first");
                 check(placed(newer).top<placed(read).top,"The side panel doesn't list newer chats above older ones");
                 check(newer.getTypeface()!=null&&newer.getTypeface().isBold()&&(read.getTypeface()==null||!read.getTypeface().isBold()),"Unread chats don't stand out from read ones in the side panel");
+                // Contact photos, not just initials.
+                android.view.ViewGroup faceRow=(android.view.ViewGroup)labelled(panel,"Edge Face").getParent().getParent();android.view.View faceView=faceRow.getChildAt(0);
+                check(faceView instanceof android.widget.ImageView&&((android.widget.ImageView)faceView).getDrawable() instanceof android.graphics.drawable.BitmapDrawable,"The side panel doesn't show the contact's photo");
+                android.graphics.Bitmap drawnFace=((android.graphics.drawable.BitmapDrawable)((android.widget.ImageView)faceView).getDrawable()).getBitmap();int faceMiddle=drawnFace.getPixel(drawnFace.getWidth()/2,drawnFace.getHeight()/2);
+                check(android.graphics.Color.green(faceMiddle)>150&&android.graphics.Color.red(faceMiddle)<90,"The side panel's photo isn't the contact's (center "+Integer.toHexString(faceMiddle)+")");
+                // Previews in the language you read in: one you sent shows what you wrote; one in Spanish is translated while the panel's open (and saved for the chat).
+                java.util.function.Function<String,android.widget.TextView> previewOf=name->{try{android.widget.TextView who=labelled((android.view.View)field(EdgePanel.class,"panel").get(null),name);
+                    return who==null?null:(android.widget.TextView)((android.view.ViewGroup)who.getParent()).getChildAt(1);}catch(Exception e){throw new RuntimeException(e);}};
+                check("See you at the park tomorrow.".contentEquals(previewOf.apply("Edge Sent").getText()),"A message you sent translated doesn't show what you wrote in the side panel");
+                check(waitUntil(()->{android.widget.TextView line=previewOf.apply("Edge Spanish");return line!=null&&!line.getText().toString().contains("¿")&&line.getCompoundDrawablesRelative()[0]!=null;},60000),
+                    "The Spanish preview wasn't translated in the side panel ("+previewOf.apply("Edge Spanish").getText()+")");
+                check(SavedTranslations.one(ctx,"edge-es-1")!=null,"The side panel's translation wasn't saved for the chat");
+                check(EdgePanel.panelOpen()&&field(EdgePanel.class,"panel").get(null)==panel,"Translating a preview reopened the side panel instead of updating it");shoot("shot-edge-translated");
                 check(labelled(panel,"Edge Private Visitor")==null,"The side panel shows a chat snoozed privately");
                 check(labelled(panel,"Edge Hidden Name")==null&&labelled(panel,"Edge secret words")==null,"The side panel shows the name or words of a chat whose notifications hide them");
                 // Closed by touching outside; opened again by a tap on the handle.
@@ -1910,7 +1938,9 @@ public final class OnDeviceSmoke extends Instrumentation {
                 check(waitUntil(()->!EdgePanel.showing(),3000),"Turning off the side panel left its handle up");
             }finally{
                 EdgePanel.hide();
-                for(String id:new String[]{"hourly-unread","edge-private","edge-hidden","edge-older"}){settings.setMarkedUnread(id,false);store.deleteChat(id);}settings.setPinned("edge-older",false);store.deleteChat("hourly-read");
+                for(String id:new String[]{"hourly-unread","edge-private","edge-hidden","edge-older"}){settings.setMarkedUnread(id,false);store.deleteChat(id);}settings.setPinned("edge-older",false);
+                for(String id:new String[]{"edge-face","edge-spanish","edge-sent"}){store.deleteChat(id);SavedTranslations.removeChat(ctx,id);}settings.setReadLanguage(reading);
+                Avatars.file(ctx,"edge-face-person").delete();Avatars.phoneFile(ctx,"edge-face-person").delete();store.deleteChat("hourly-read");
                 settings.setSnooze("edge-private",0,false);NotificationPrivacy.setOwn(ctx,"edge-hidden","");
                 String[] keys={EdgePanel.KEY,EdgePanel.SIDE,EdgePanel.SPOT,EdgePanel.IN,EdgePanel.COUNT};
                 android.content.SharedPreferences.Editor back=prefs.edit();for(String k:keys)back.remove(k);

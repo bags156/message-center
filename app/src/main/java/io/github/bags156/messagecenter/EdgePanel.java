@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
@@ -30,14 +31,19 @@ import android.widget.Toast;
 import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
  * The side panel: a slim handle on the screen, over any app. Swipe in from it (or tap it) and a
  * panel slides out with your conversations, pinned ones first and the rest newest first, unread
- * ones highlighted; tap one to reply in a small floating window, or open the app. The handle can show how many are unread, and you can
+ * ones highlighted, with contact photos and previews in the language you read in; tap one to reply
+ * in a small floating window, or open the app. The handle can show how many are unread, and you can
  * drag it anywhere: let go near an edge and it sits flush with it. Off until turned on; needs
  * "display over other apps" (as chat heads do). Its short stretch of the edge is kept from Android's
  * Back gesture, which works as usual everywhere else.
@@ -63,6 +69,23 @@ final class EdgePanel {
     private static int count, unread;
     /** Conversations listed besides the pinned ones. */
     static final int LIMIT = 50;
+    /** Previews in another language are translated for this many rows from the top, while the panel's open. */
+    static final int TRANSLATE_ROWS = 12;
+    /** Worked out off the main thread for the listed chats: photos (or initials) and preview lines. */
+    private static Map<String, Bitmap> faces = new HashMap<>();
+    private static Map<String, Preview> lines = new HashMap<>();
+    private static String drawn = "";
+    private static LinearLayout items;
+    private static TextView title;
+    /** Whether the panel is open (read by background translations, which stop when it closes). */
+    private static volatile boolean shown;
+    private static final Set<String> tried = Collections.synchronizedSet(new HashSet<>());
+
+    /** A row's second line, and whether it's a translation (or, for one you sent translated, what you wrote). */
+    static final class Preview {
+        final String text; final boolean translated;
+        Preview(String text, boolean translated) { this.text = text; this.translated = translated; }
+    }
 
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("paired", Context.MODE_PRIVATE); }
     static boolean enabled(Context c) { return prefs(c).getBoolean(KEY, false); }
@@ -132,42 +155,127 @@ final class EdgePanel {
         if (handle == null && panel == null) return;
         reads.execute(() -> {
             List<JSONObject> chats = new ArrayList<>(); int loud = 0, all = 0;
+            Map<String, Bitmap> f = new HashMap<>(); Map<String, Preview> l = new HashMap<>(); List<String[]> todo = new ArrayList<>();
+            ChatSettings settings = new ChatSettings(c); String target = settings.readLanguage();
+            PairedStore shared = PairedService.sharedStore(), own = shared == null ? new PairedStore(c) : null;
+            PairedStore store = shared == null ? own : shared;
             try {
-                ChatSettings settings = new ChatSettings(c); int others = 0;
-                for (JSONObject chat : panelChats(c, settings)) {
+                int others = 0;
+                for (JSONObject chat : panelChats(store, settings)) {
                     boolean pinned = settings.pinned(chat);
                     if (settings.unread(chat)) { all++; if (!quietChat(c, chat)) loud++; }
                     if (pinned || others++ < LIMIT) chats.add(chat);
                 }
+                int px = dp(c, 36);
+                for (int i = 0; i < chats.size(); i++) {
+                    JSONObject chat = chats.get(i); String id = chat.optString("conversationID");
+                    if (NotificationPrivacy.showName(c, id)) { Bitmap b = face(c, chat, px); if (b != null) f.put(id, b); }
+                    if (NotificationPrivacy.showText(c, id)) l.put(id, preview(c, store, settings, chat, target, i < TRANSLATE_ROWS ? todo : null));
+                }
             } catch (Exception e) { Diagnostics.note("Side panel couldn't list chats: " + e.getClass().getSimpleName()); return; }
-            int counted = loud, total = all; String drawn = key(c, chats);
+            finally { if (own != null) own.close(); }
+            if (shown && !todo.isEmpty()) translate(c, todo, target);
+            int counted = loud, total = all; String next = key(c, chats, l, f);
             main.post(() -> {
-                boolean changed = !drawn.equals(key(c, conversations));
-                conversations = chats; count = counted; unread = total; showCount();
-                if (panel != null && changed) { closePanel(); openPanel(c, onRight(c), false); }
+                boolean changed = !next.equals(drawn);
+                conversations = chats; faces = f; lines = l; count = counted; unread = total; showCount();
+                if (panel != null && changed) redraw(c);
             });
         });
     }
 
-    private static String key(Context c, List<JSONObject> chats) {
+    private static String key(Context c, List<JSONObject> chats, Map<String, Preview> l, Map<String, Bitmap> f) {
         ChatSettings settings = new ChatSettings(c);
         StringBuilder k = new StringBuilder();
-        for (JSONObject chat : chats) k.append(chat.optString("conversationID")).append('@').append(PairedProtocol.time(chat))
-            .append(settings.unread(chat) ? 'u' : '-').append(settings.pinned(chat) ? 'p' : '-').append('\n');
+        for (JSONObject chat : chats) {
+            String id = chat.optString("conversationID"); Preview p = l.get(id); Bitmap b = f.get(id);
+            k.append(id).append('@').append(PairedProtocol.time(chat)).append(settings.unread(chat) ? 'u' : '-').append(settings.pinned(chat) ? 'p' : '-')
+                .append(p == null ? "" : p.text).append('|').append(b == null ? 0 : b.getGenerationId()).append('\n');
+        }
         return k.toString();
     }
     /**
      * Your conversations, as the inbox has them: pinned first, then the rest newest first. A chat
      * snoozed privately (visitors around, say) is left out entirely.
      */
-    private static List<JSONObject> panelChats(Context c, ChatSettings settings) {
-        PairedStore shared = PairedService.sharedStore(), own = shared == null ? new PairedStore(c) : null;
-        PairedStore store = shared == null ? own : shared;
+    private static List<JSONObject> panelChats(PairedStore store, ChatSettings settings) {
+        List<JSONObject> result = new ArrayList<>();
+        for (JSONObject chat : store.chats("", 1)) if (!settings.snoozedPrivately(chat.optString("conversationID"))) result.add(chat);
+        return InboxOrder.sort(result, settings::pinned);
+    }
+
+    /** Round photos already made, by what they were made from (so the same photo isn't redrawn, or the panel redrawn for it). */
+    private static final android.util.LruCache<String, Bitmap> round = new android.util.LruCache<>(90);
+    /** The chat's photo as the inbox shows it (a group's own photo or its members'), or a colored initial; round. */
+    private static Bitmap face(Context c, JSONObject chat, int px) {
         try {
-            List<JSONObject> result = new ArrayList<>();
-            for (JSONObject chat : store.chats("", 1)) if (!settings.snoozedPrivately(chat.optString("conversationID"))) result.add(chat);
-            return InboxOrder.sort(result, settings::pinned);
-        } finally { if (own != null) own.close(); }
+            Bitmap source; String key;
+            JSONObject other = PairedProtocol.other(chat);
+            if (Avatars.isGroup(chat)) source = Avatars.group(c, chat, px);
+            else source = Avatars.face(c, PairedProtocol.participantID(other), px);
+            if (source != null) key = "p" + System.identityHashCode(source) + ":" + source.getGenerationId() + ":" + px;
+            else {
+                String title = PairedProtocol.title(chat), hex = other != null ? other.optString("avatarHexColor", "") : "";
+                if (hex.isEmpty()) hex = chat.optString("avatarHexColor", "");
+                String letter = PairedProtocol.initial(title); int color = PairedProtocol.color(hex, Avatars.fallbackColor(title));
+                key = "i" + letter + ":" + color + ":" + px;
+                Bitmap hit = round.get(key); if (hit != null) return hit;
+                Bitmap made = Avatars.initial(letter, color, px); round.put(key, made); return made;
+            }
+            Bitmap hit = round.get(key); if (hit != null) return hit;
+            Bitmap made = Avatars.circle(source, px); round.put(key, made); return made;
+        } catch (Exception e) { return null; }
+    }
+
+    /**
+     * What a row's second line says: the newest message, in the language you read in when it's been
+     * translated (and, for one you sent translated, what you wrote). One that hasn't been translated
+     * yet is added to todo (chat, message, words, the chat's language) when todo isn't null.
+     */
+    private static Preview preview(Context c, PairedStore store, ChatSettings settings, JSONObject chat, String target, List<String[]> todo) {
+        String id = chat.optString("conversationID");
+        String said = ChatText.withoutMediaEmoji(PairedProtocol.string(chat.optJSONObject("latestMessage"), "displayContent"));
+        Preview plain = new Preview(said, false);
+        if (target.isEmpty() || said.isEmpty()) return plain;
+        List<JSONObject> last = store.messages(id, 1);
+        if (last.isEmpty()) return plain;
+        JSONObject m = last.get(0);
+        String words = CarReading.words(m), core = words.trim();
+        if (core.isEmpty() || PairedProtocol.notice(m) || !said.contains(core)) return plain; // the preview is about something else (a reaction, say)
+        if (PairedProtocol.outgoing(m, chat)) {
+            SentOriginals.Original o = SentOriginals.find(c, id, PairedProtocol.text(m));
+            return o == null || o.text.trim().isEmpty() ? plain : new Preview(said.replace(core, o.text.trim()), true);
+        }
+        String mid = m.optString("messageID");
+        SavedTranslations.Saved saved = SavedTranslations.one(c, mid);
+        if (saved != null && SavedTranslations.applies(saved, words, target, Translation.engineKey(c)))
+            return saved.original ? plain : new Preview(said.replace(core, saved.text.trim()), true);
+        if (todo != null && !mid.isEmpty() && TranslationPlan.automatic(words, false, false)) todo.add(new String[]{id, mid, words, settings.sendLanguage(id)});
+        return plain;
+    }
+
+    /**
+     * Translates previews in another language, a message at a time behind anything you're waiting on,
+     * while the panel's open. Each is saved with the chat's other translations, so the chat shows it too.
+     */
+    private static void translate(Context c, List<String[]> todo, String target) {
+        String engine = Translation.engineKey(c);
+        for (String[] t : todo) {
+            String key = t[1] + '\u0000' + target + '\u0000' + engine;
+            if (!tried.add(key)) continue;
+            Translation.worker.execute(() -> {
+                if (!shown) { tried.remove(key); return; }
+                try {
+                    String from = Translation.readFrom(c, t[2], t[3], target);
+                    if (from.isEmpty() || from.equals(target)) return;
+                    Translation.Result r = Translation.translate(c, t[2], from, target, step -> {}, () -> !shown || Translation.worker.urgentWaiting());
+                    if (TranslationPlan.unchanged(t[2], r.text)) return;
+                    SavedTranslations.save(c, t[0], t[1], target, engine, true, t[2], r.text, Translation.label(from));
+                    refresh(c);
+                } catch (java.util.concurrent.CancellationException | Translation.NeedsData e) { tried.remove(key); }
+                catch (Exception e) { Diagnostics.note("Side panel preview left untranslated: " + e.getClass().getSimpleName()); }
+            });
+        }
     }
     /** Muted or snoozed: listed in the panel, but not counted on the handle (it shouldn't nag about them). */
     private static boolean quietChat(Context c, JSONObject chat) {
@@ -298,15 +406,12 @@ final class EdgePanel {
         LinearLayout card = new LinearLayout(c); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(c, 6), dp(c, 4), dp(c, 6), dp(c, 6));
         GradientDrawable bg = new GradientDrawable(); bg.setColor(0xff171b22); bg.setCornerRadius(dp(c, 22)); bg.setStroke(1, 0x18ffffff); card.setBackground(bg); card.setElevation(dp(c, 8));
         LinearLayout top = new LinearLayout(c); top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text(c, unread == 0 ? "Messages" : "Messages · " + unread + " unread", 16, Color.WHITE, true); title.setPadding(dp(c, 12), 0, 0, 0);
+        title = text(c, heading(), 16, Color.WHITE, true); title.setPadding(dp(c, 12), 0, 0, 0);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         top.addView(control(c, R.drawable.ic_close, "Close side panel", EdgePanel::closePanel), new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48)));
         card.addView(top);
-        ScrollView list = new ScrollView(c); LinearLayout items = new LinearLayout(c); items.setOrientation(LinearLayout.VERTICAL); list.addView(items);
-        if (conversations.isEmpty()) {
-            TextView empty = text(c, "No conversations yet.", 14, 0xffaeb8c9, false); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(c, 12), dp(c, 20), dp(c, 12), dp(c, 20)); items.addView(empty);
-        }
-        for (JSONObject chat : conversations) items.addView(chatRow(c, chat));
+        ScrollView list = new ScrollView(c); items = new LinearLayout(c); items.setOrientation(LinearLayout.VERTICAL); list.addView(items);
+        fill(c);
         card.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         boolean anyUnread = unread > 0;
         TextView inbox = text(c, anyUnread ? "Open unread inbox" : "Open Message Center", 14, 0xff8eb8ff, true); inbox.setGravity(Gravity.CENTER); inbox.setMinimumHeight(dp(c, 48)); inbox.setBackground(selectable(c));
@@ -322,7 +427,7 @@ final class EdgePanel {
         p.y = EdgePanelPlan.panelTop(screenH, safe.top + dp(c, 8), safe.bottom + dp(c, 8), height, handleY + dp(c, EdgePanelPlan.HEIGHT_DP) / 2);
         p.setTitle("Message Center side panel");
         try {
-            windows.addView(card, p); panel = card;
+            windows.addView(card, p); panel = card; shown = true; drawnRows = rows; refresh(c);
             if (slide && ValueAnimator.areAnimatorsEnabled()) { card.setTranslationX(right ? width : -width); card.setAlpha(0f); card.animate().translationX(0).alpha(1f).setDuration(180).start(); }
             if (handle != null) handle.setVisibility(View.INVISIBLE);
         } catch (RuntimeException e) { panel = null; Diagnostics.note("Side panel unavailable: " + e.getClass().getSimpleName()); }
@@ -330,8 +435,28 @@ final class EdgePanel {
 
     private static void closePanel() {
         if (panel != null && windows != null) try { windows.removeView(panel); } catch (RuntimeException ignored) { /* already gone */ }
-        panel = null;
+        panel = null; items = null; title = null; shown = false;
         if (handle != null) handle.setVisibility(View.VISIBLE);
+    }
+
+    private static int drawnRows;
+    private static String heading() { return unread == 0 ? "Messages" : "Messages · " + unread + " unread"; }
+    /** The rows, from what refresh last worked out. */
+    private static void fill(Context c) {
+        if (items == null) return;
+        items.removeAllViews();
+        if (conversations.isEmpty()) {
+            TextView empty = text(c, "No conversations yet.", 14, 0xffaeb8c9, false); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(c, 12), dp(c, 20), dp(c, 12), dp(c, 20)); items.addView(empty);
+        }
+        for (JSONObject chat : conversations) items.addView(chatRow(c, chat));
+        drawn = key(c, conversations, lines, faces);
+    }
+    /** Shows what changed: in place (keeping your place in the list) unless the panel needs to be a different size. */
+    private static void redraw(Context c) {
+        if (panel == null) return;
+        if (Math.max(1, Math.min(7, conversations.size())) != drawnRows) { closePanel(); openPanel(c, onRight(c), false); return; }
+        if (title != null) title.setText(heading());
+        fill(c);
     }
 
     /** One chat: its name and newest words, as much as that chat's notification privacy allows; bold with a dot if unread. */
@@ -342,21 +467,33 @@ final class EdgePanel {
         ChatSettings settings = new ChatSettings(c); boolean isUnread = settings.unread(chat), pinned = settings.pinned(chat);
         LinearLayout row = new LinearLayout(c); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(dp(c, 56));
         row.setPadding(dp(c, 10), dp(c, 7), dp(c, 10), dp(c, 7)); row.setBackground(selectable(c));
-        String initial = !showName ? "•" : name.isEmpty() ? "?" : name.substring(0, name.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT);
-        TextView face = text(c, initial, 14, Color.WHITE, true); face.setGravity(Gravity.CENTER);
-        GradientDrawable round = new GradientDrawable(); round.setShape(GradientDrawable.OVAL); round.setColor(0xff32466c); face.setBackground(round);
-        row.addView(face, new LinearLayout.LayoutParams(dp(c, 32), dp(c, 32)));
+        Bitmap photo = showName ? faces.get(id) : null;
+        if (photo != null) { ImageView face = new ImageView(c); face.setImageBitmap(photo); face.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); row.addView(face, new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36))); }
+        else {
+            String initial = !showName ? "•" : name.isEmpty() ? "?" : name.substring(0, name.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT);
+            TextView face = text(c, initial, 14, Color.WHITE, true); face.setGravity(Gravity.CENTER);
+            GradientDrawable round = new GradientDrawable(); round.setShape(GradientDrawable.OVAL); round.setColor(0xff32466c); face.setBackground(round);
+            row.addView(face, new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36)));
+        }
         LinearLayout words = new LinearLayout(c); words.setOrientation(LinearLayout.VERTICAL); words.setPadding(dp(c, 10), 0, 0, 0);
         TextView who = text(c, name, 14, isUnread ? Color.WHITE : 0xffdbe2ec, isUnread); who.setSingleLine(true); who.setEllipsize(android.text.TextUtils.TruncateAt.END); words.addView(who);
-        String preview = showText ? ChatText.withoutMediaEmoji(PairedProtocol.string(chat.optJSONObject("latestMessage"), "displayContent")) : isUnread ? "New message" : "Message hidden";
+        Preview worked = showText ? lines.get(id) : null;
+        String preview = !showText ? (isUnread ? "New message" : "Message hidden")
+            : worked != null ? worked.text : ChatText.withoutMediaEmoji(PairedProtocol.string(chat.optJSONObject("latestMessage"), "displayContent"));
+        boolean translated = worked != null && worked.translated;
         TextView line = text(c, preview.isEmpty() ? "Open conversation" : preview, 12, isUnread ? 0xffd5deeb : 0xff8d97a8, false); line.setSingleLine(true); line.setEllipsize(android.text.TextUtils.TruncateAt.END); words.addView(line);
+        if (translated) {
+            // A small mark that this is a translation (it may not be word for word what they said).
+            android.graphics.drawable.Drawable mark = c.getDrawable(R.drawable.ic_translate);
+            if (mark != null) { mark = mark.mutate(); mark.setTint(0xff8d97a8); mark.setBounds(0, 0, dp(c, 13), dp(c, 13)); line.setCompoundDrawablesRelative(mark, null, null, null); line.setCompoundDrawablePadding(dp(c, 4)); }
+        }
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         if (quietChat(c, chat)) { TextView q = text(c, "🔕", 12, 0xffaeb8c9, false); q.setContentDescription("Muted or snoozed"); row.addView(q); }
         if (pinned) { ImageView pin = new ImageView(c); pin.setImageResource(R.drawable.ic_pin); pin.setColorFilter(0xff8d97a8); pin.setContentDescription("Pinned");
             LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(c, 14), dp(c, 14)); at.setMarginStart(dp(c, 6)); row.addView(pin, at); }
         if (isUnread) { View dot = new View(c); GradientDrawable d = new GradientDrawable(); d.setShape(GradientDrawable.OVAL); d.setColor(0xff3b82f6); dot.setBackground(d);
             LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(c, 9), dp(c, 9)); at.setMarginStart(dp(c, 8)); row.addView(dot, at); }
-        row.setContentDescription(name + (pinned ? ", pinned" : "") + (isUnread ? ", unread" : "") + ". " + preview + ". Tap to reply.");
+        row.setContentDescription(name + (pinned ? ", pinned" : "") + (isUnread ? ", unread" : "") + ". " + preview + (translated ? " (translated)" : "") + ". Tap to reply.");
         row.setOnClickListener(v -> {
             closePanel();
             try { c.startActivity(FloatingChatActivity.quickIntent(c, id)); }
