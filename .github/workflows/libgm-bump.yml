@@ -1,0 +1,36 @@
+name: libgm bump
+
+# Prints the bridge's go.mod and go.sum after moving libgm to a given upstream commit, so the
+# update can be committed as plain files (the sandbox the app is developed in can't reach the
+# Go module proxy). Runs only when this file changes on a branch.
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['.github/workflows/libgm-bump.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      LIBGM_COMMIT: fd59202d5b5cfbd6e6433cabe85fbf775edaf340
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.3'
+      - name: Move libgm and check the bridge
+        working-directory: bridge
+        run: |
+          go get "go.mau.fi/mautrix-gmessages@${LIBGM_COMMIT}"
+          go mod tidy
+          go build ./...
+          go vet ./... || true
+          go test ./... 2>&1 | tail -40 || true
+      - name: Print the new module files
+        working-directory: bridge
+        run: |
+          echo "=====GO.MOD====="; cat go.mod; echo "=====GO.SUM====="; cat go.sum; echo "=====END====="

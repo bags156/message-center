@@ -139,7 +139,8 @@ public final class HourlyUnread extends BroadcastReceiver {
         PairedStore store = shared == null ? own : shared;
         try {
             List<JSONObject> result = new ArrayList<>();
-            for (JSONObject chat : store.chats("", 1)) if (settings.unread(chat)) result.add(chat);
+            // A chat snoozed privately (visitors around, say) stays out of the count and the panel entirely.
+            for (JSONObject chat : store.chats("", 1)) if (settings.unread(chat) && !settings.snoozedPrivately(chat.optString("conversationID"))) result.add(chat);
             return result;
         } finally { if (own != null) own.close(); }
     }
@@ -227,7 +228,8 @@ public final class HourlyUnread extends BroadcastReceiver {
     private static void render(Context c) {
         app = c;
         long left = HourlyUnreadPlan.remaining(state(c).getLong("expires", 0), System.currentTimeMillis());
-        if (!enabled(c) || left == 0 || !notificationsAllowed(c)) { dismiss(c); return; }
+        // The pill over other apps doesn't need notifications; only the fallback notification does.
+        if (!enabled(c) || left == 0) { dismiss(c); return; }
         main.removeCallbacks(timeout); main.postDelayed(timeout, left);
         if (!overlayAllowed(c) || !unlocked(c)) { expanded=false; detach(); fallback(c); return; }
         if(expanded){
@@ -245,7 +247,9 @@ public final class HourlyUnread extends BroadcastReceiver {
 
     private static void fallback(Context c) {
         long left = HourlyUnreadPlan.remaining(state(c).getLong("expires", 0), System.currentTimeMillis());
-        if (left == 0 || !notificationsAllowed(c)) { dismiss(c); return; }
+        if (left == 0) { dismiss(c); return; }
+        // No notification allowed: nothing shows while locked, and the pill comes back on unlock if it can.
+        if (!notificationsAllowed(c)) { if (!overlayAllowed(c)) dismiss(c); return; }
         PendingIntent tap = PendingIntent.getActivity(c, NOTICE, openIntent(c), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent close = PendingIntent.getBroadcast(c, NOTICE, new Intent(c, HourlyUnread.class).setAction(DISMISS), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_notification)
@@ -359,13 +363,15 @@ public final class HourlyUnread extends BroadcastReceiver {
         ScrollView list=new ScrollView(c);list.setFillViewport(true);LinearLayout rows=new LinearLayout(c);rows.setOrientation(LinearLayout.VERTICAL);list.addView(rows);
         if(conversations.isEmpty()){TextView empty=copy(c,"All caught up",14,0xffaeb8c9,false);empty.setGravity(Gravity.CENTER);empty.setPadding(dp(c,12),dp(c,24),dp(c,12),dp(c,24));rows.addView(empty);}
         for(JSONObject chat:conversations){
-            String id=chat.optString("conversationID"),name=PairedProtocol.title(chat);
+            // The chat's own notification privacy decides what shows here too: its name, its words, or neither.
+            String id=chat.optString("conversationID");boolean showName=NotificationPrivacy.showName(c,id),showText=NotificationPrivacy.showText(c,id);
+            String name=showName?PairedProtocol.title(chat):"Conversation";
             LinearLayout row=new LinearLayout(c);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(c,56));row.setPadding(dp(c,10),dp(c,7),dp(c,10),dp(c,7));row.setBackground(selectable(c));
-            TextView avatar=copy(c,name.isEmpty()?"?":name.substring(0,name.offsetByCodePoints(0,1)).toUpperCase(java.util.Locale.ROOT),14,Color.WHITE,true);
+            TextView avatar=copy(c,!showName?"\u2022":name.isEmpty()?"?":name.substring(0,name.offsetByCodePoints(0,1)).toUpperCase(java.util.Locale.ROOT),14,Color.WHITE,true);
             avatar.setGravity(Gravity.CENTER);GradientDrawable face=new GradientDrawable();face.setColor(0xff32466c);face.setShape(GradientDrawable.OVAL);avatar.setBackground(face);row.addView(avatar,new LinearLayout.LayoutParams(dp(c,32),dp(c,32)));
             LinearLayout words=new LinearLayout(c);words.setOrientation(LinearLayout.VERTICAL);words.setPadding(dp(c,10),0,0,0);
             TextView who=copy(c,name,14,Color.WHITE,true);who.setSingleLine(true);who.setEllipsize(android.text.TextUtils.TruncateAt.END);words.addView(who);
-            String preview=ChatText.withoutMediaEmoji(PairedProtocol.string(chat.optJSONObject("latestMessage"),"displayContent"));
+            String preview=showText?ChatText.withoutMediaEmoji(PairedProtocol.string(chat.optJSONObject("latestMessage"),"displayContent")):"New message";
             TextView snippet=copy(c,preview.isEmpty()?"Open conversation":preview,12,0xffaeb8c9,false);snippet.setSingleLine(true);snippet.setEllipsize(android.text.TextUtils.TruncateAt.END);words.addView(snippet);
             row.addView(words,new LinearLayout.LayoutParams(0,-2,1));row.setOnClickListener(v->{
                 if(!unlocked(c)){expanded=false;detach();fallback(c);return;}

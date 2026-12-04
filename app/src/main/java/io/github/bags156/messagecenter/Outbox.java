@@ -73,7 +73,8 @@ final class Outbox {
     synchronized List<JSONObject> all() {
         List<JSONObject> out = new ArrayList<>();
         try { JSONArray a = new JSONArray(prefs.getString("items", "[]")); for (int i = 0; i < a.length(); i++) out.add(a.getJSONObject(i)); }
-        catch (Exception ignored) {}
+        // Texts waiting to send couldn't be read back: worth knowing, since they'd otherwise vanish without a trace.
+        catch (Exception e) { Diagnostics.note("Outbox couldn't be read: " + e.getClass().getSimpleName()); }
         return out;
     }
 

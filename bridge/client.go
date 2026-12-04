@@ -173,7 +173,12 @@ func (c *Client) handle(evt any) {
 	case *events.GaiaLoggedOut:
 		c.emit("AUTH_REQUIRED", "{}")
 	case *events.ListenFatalError:
-		c.emit("DISCONNECTED", "{}")
+		// The phone keeps refusing this pairing (its keys or its permission): reconnecting won't help.
+		if errors.Is(e.Error, libgm.ErrPairingKeysRejected) || errors.Is(e.Error, libgm.ErrPairingPermissionDenied) {
+			c.emit("RELINK", "{}")
+		} else {
+			c.emit("DISCONNECTED", "{}")
+		}
 	case *events.ListenTemporaryError, *events.PingFailed:
 		// This phone can't reach Google right now (weak signal, a network change, a captive Wi-Fi):
 		// the app should try a fresh connection as soon as the network looks better.
@@ -649,9 +654,10 @@ func (c *Client) createConversation(numbers []string, name string) (string, erro
 
 // Contacts returns {"top":[...],"all":[...]} from the phone's contacts.
 func (c *Client) Contacts() (string, error) {
-	ctx, cancel := c.requestContext()
+	// Several pages now, so more time than one request gets.
+	ctx, cancel := context.WithTimeout(c.ctx, 2*time.Minute)
 	defer cancel()
-	all, e := c.gm.ListContacts(ctx)
+	all, e := c.allContacts(ctx)
 	if e != nil {
 		return "", errors.New("Contacts could not be loaded from your phone.")
 	}
@@ -665,11 +671,37 @@ func (c *Client) Contacts() (string, error) {
 		}
 		return out
 	}
-	b, e := json.Marshal(map[string]any{"top": marshalList(top.GetContacts()), "all": marshalList(all.GetContacts())})
+	b, e := json.Marshal(map[string]any{"top": marshalList(top.GetContacts()), "all": marshalList(all)})
 	if e != nil {
 		return "", errors.New("Contacts could not be read.")
 	}
 	return string(b), nil
+}
+
+// Google now sends the contact list a page at a time; a repeated page token or too many pages
+// stops the paging (as upstream does), keeping what arrived.
+const maxContactPages = 40
+
+func (c *Client) allContacts(ctx context.Context) ([]*gmproto.Contact, error) {
+	var all []*gmproto.Contact
+	seen := map[string]bool{}
+	token := ""
+	for page := 0; page < maxContactPages; page++ {
+		resp, err := c.gm.ListContacts(ctx, token)
+		if err != nil {
+			if page == 0 {
+				return nil, err
+			}
+			break // Keep the pages already loaded.
+		}
+		all = append(all, resp.GetContacts()...)
+		token = resp.GetNextPageToken()
+		if token == "" || seen[token] {
+			break
+		}
+		seen[token] = true
+	}
+	return all, nil
 }
 
 // ArchiveChat moves a conversation into Archived, or back to the inbox.
@@ -927,7 +959,7 @@ func (c *Client) SetTyping(chatJSON string) error {
 	}
 	ctx, cancel := c.requestContext()
 	defer cancel()
-	if e := c.gm.SetTyping(ctx, conv.GetConversationID(), sim); e != nil {
+	if e := c.gm.SetTyping(ctx, conv.GetConversationID(), true, sim); e != nil {
 		return errors.New("Could not send typing status.")
 	}
 	return nil
