@@ -1977,6 +1977,8 @@ public class PairedActivity extends Activity {
     /** A language pack that's waiting for Wi-Fi, for the status line's "tap to download now". */
     private Translation.NeedsData waitingForData;
     private final java.util.Set<String> autoTranslationAttempts=new java.util.LinkedHashSet<>();
+    /** Automatic translations that failed once and were tried again (so a second failure waits for a tap). */
+    private final java.util.Set<String> autoTranslationRetried=new java.util.LinkedHashSet<>();
     private final java.util.concurrent.atomic.AtomicInteger translationEpoch=new java.util.concurrent.atomic.AtomicInteger();
     private TextView translationStatus,outgoingTranslateStatus;
     private final java.util.concurrent.atomic.AtomicInteger outgoingTranslationRequest=new java.util.concurrent.atomic.AtomicInteger();
@@ -2193,12 +2195,14 @@ public class PairedActivity extends Activity {
             String[] existing=translations.get(mid);if(existing!=null&&existing[2].equals(target)&&existing[3].equals(words))continue;
             String key=id+":"+mid+":"+target+":"+words;if(autoTranslationAttempts.contains(key))continue;
             if(submitted++>=(QualityTranslation.enabled(this)?1:12))break;autoTranslationAttempts.add(key);if(autoTranslationAttempts.size()>256)autoTranslationAttempts.remove(autoTranslationAttempts.iterator().next());
+            // With the stronger translator one message goes at a time, so one that turns out not to need it hands its turn on.
+            Runnable next=()->{if(resumed&&translationEpoch.get()==epoch&&screen.equals("chat"))queueAutoTranslation();};
             Translation.worker.execute(()->{try{
-                String from=Translation.readFrom(getApplicationContext(),words,chatSettings.sendLanguage(id),target);if(from.isEmpty()||from.equals(target))return;
+                String from=Translation.readFrom(getApplicationContext(),words,chatSettings.sendLanguage(id),target);if(from.isEmpty()||from.equals(target)){ui.post(next);return;}
                 Translation.Result answer=Translation.translate(getApplicationContext(),words,from,target,step->ui.post(()->{if(resumed&&translationEpoch.get()==epoch&&chatSettings.readLanguage().equals(target)&&translationStatus!=null){translationStatus.setText(step);translationStatus.setVisibility(View.VISIBLE);}}),
                     ()->!resumed||translationEpoch.get()!=epoch||!chatSettings.readLanguage().equals(target)||Translation.worker.urgentWaiting());
                 ui.post(()->{if(translationEpoch.get()!=epoch||!chatId.equals(id)||!chatSettings.readLanguage().equals(target)||isDestroyed())return;
-                    if(translationStatus!=null)translationStatus.setVisibility(View.GONE);if(TranslationPlan.unchanged(words,answer.text))return; // nothing new to show
+                    if(translationStatus!=null)translationStatus.setVisibility(View.GONE);if(TranslationPlan.unchanged(words,answer.text)){next.run();return;} // nothing new to show
                     keepTranslation(id,mid,target,true,words,answer.text,Translation.label(answer.from));waitingForData=null;if(translationStatus!=null)translationStatus.setVisibility(View.GONE);
                     ui.removeCallbacks(translationRedraw);ui.postDelayed(translationRedraw,400);});
             }catch(java.util.concurrent.CancellationException ignored){
@@ -2206,7 +2210,10 @@ public class PairedActivity extends Activity {
                 ui.post(()->{autoTranslationAttempts.remove(key);if(resumed&&translationEpoch.get()==epoch)ui.postDelayed(autoVisibleTranslations,1500);});}
             catch(Translation.NeedsData e){ui.post(()->{autoTranslationAttempts.remove(key);waitingForData=e;
                 if(resumed&&translationEpoch.get()==epoch&&chatSettings.readLanguage().equals(target)&&translationStatus!=null){translationStatus.setText("Waiting for Wi-Fi to download the "+Translation.label(e.pairs.split("-")[0])+" language pack · tap to download now");translationStatus.setVisibility(View.VISIBLE);}});}
-            catch(Exception e){ui.post(()->{if(resumed&&translationEpoch.get()==epoch&&chatSettings.readLanguage().equals(target)&&translationStatus!=null){translationStatus.setText(QualityTranslation.enabled(this)?"Translation paused · tap to retry. "+(e.getMessage()==null?"":e.getMessage()):"Translation paused · tap to retry language pack download");translationStatus.setVisibility(View.VISIBLE);}});}});
+            catch(Exception e){ui.post(()->{
+                // A failure is often passing (the translator still loading, the phone short of memory): tried once more by itself first.
+                if(autoTranslationRetried.add(key)){if(autoTranslationRetried.size()>256)autoTranslationRetried.remove(autoTranslationRetried.iterator().next());autoTranslationAttempts.remove(key);if(resumed&&translationEpoch.get()==epoch)ui.postDelayed(autoVisibleTranslations,3000);return;}
+                if(resumed&&translationEpoch.get()==epoch&&chatSettings.readLanguage().equals(target)&&translationStatus!=null){translationStatus.setText(QualityTranslation.enabled(this)?"Translation paused · tap to retry. "+(e.getMessage()==null?"":e.getMessage()):"Translation paused · tap to retry language pack download");translationStatus.setVisibility(View.VISIBLE);}});}});
         }}
     /** "Hannah turns 30 today · Say happy birthday": from their contact, in a one-to-one chat; ✕ hides it until next year. */
     private void renderBirthday(){if(birthdayBar==null)return;birthdayBar.removeAllViews();birthdayBar.setVisibility(View.GONE);

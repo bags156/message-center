@@ -8,7 +8,8 @@ public class EdgePanelPlanTest {
         // 2400 px tall, 100 px status bar, 60 px navigation bar, 300 px handle.
         assertEquals(570, EdgePanelPlan.top(2400, 100, 60, 300, 30));
         assertEquals(100, EdgePanelPlan.top(2400, 100, 60, 300, 0));      // clamped to 5%, then under the status bar
-        assertEquals(2040, EdgePanelPlan.top(2400, 100, 60, 300, 100));   // clamped to 85%, then above the navigation bar
+        assertEquals(1890, EdgePanelPlan.top(2400, 100, 60, 300, 100));   // clamped to 85% down
+        assertEquals(1700, EdgePanelPlan.top(2400, 100, 400, 300, 85));   // kept above a tall bottom inset
         assertEquals(30, EdgePanelPlan.spotFor(570, 300, 2400));
         assertEquals(85, EdgePanelPlan.spotFor(2300, 300, 2400));
         assertEquals(5, EdgePanelPlan.spotFor(-200, 300, 2400));

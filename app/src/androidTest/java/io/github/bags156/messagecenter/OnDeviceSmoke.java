@@ -1109,10 +1109,33 @@ public final class OnDeviceSmoke extends Instrumentation {
         }
     }
     /** Real native inference and one-tap sending, with duplicate and stale-draft protection. */
+    /** Android Auto: a Spanish message is translated before it's read out, saved for the chat too; out of the car nothing waits. */
+    private void checkCarReadOut(android.content.Context ctx)throws Exception{
+        ChatSettings settings=new ChatSettings(ctx);String reading=settings.readLanguage();settings.setReadLanguage("en");CarLink.connectedForTests=true;
+        android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());String words="¿Dónde estás? Te espero en la puerta del cine.";
+        JSONObject heard=new JSONObject().put("messageID","car-es").put("conversationID","car-chat").put("participantID","cp")
+            .put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",words))));
+        JSONObject english=new JSONObject(heard.toString()).put("messageID","car-en");english.getJSONArray("messageInfo").getJSONObject(0).getJSONObject("messageContent").put("content","Running a few minutes late, see you at the theater soon.");
+        try{java.util.concurrent.CountDownLatch read=new java.util.concurrent.CountDownLatch(1);boolean[] translatedFirst={false};
+            check(CarReading.start(ctx,"car-chat",heard,null,main,()->{translatedFirst[0]=CarReading.text(heard)!=null;read.countDown();},()->{}),"In the car, a Spanish message wasn't translated before being read out");
+            check(read.await(CarReading.WAIT_MS+5000,java.util.concurrent.TimeUnit.MILLISECONDS),"In the car, the message was never read out");
+            check(waitUntil(()->CarReading.text(heard)!=null,45000),"In the car, the Spanish message was read out untranslated");
+            String said=CarReading.text(heard);check(!said.equals(words)&&said.codePoints().noneMatch(ch->ch=='¿'||ch=='á'),"The car's translation is still in Spanish");
+            note("car read-out translated "+(translatedFirst[0]?"before":"after")+" it went out");
+            check(SavedTranslations.forChat(ctx,"car-chat").containsKey("car-es"),"The car's translation wasn't saved, so the chat would translate it again");
+            check(CarReading.readOut("↩ "+words,said).equals("↩ "+said),"A translated reply lost its ↩");
+            java.util.concurrent.CountDownLatch plain=new java.util.concurrent.CountDownLatch(1);
+            check(CarReading.start(ctx,"car-chat",english,null,main,plain::countDown,()->{}),"An English message in the car wasn't checked");
+            check(plain.await(CarReading.WAIT_MS+5000,java.util.concurrent.TimeUnit.MILLISECONDS)&&CarReading.text(english)==null,"An English message in the car was held back or changed");
+            CarLink.connectedForTests=false;check(!CarReading.start(ctx,"car-chat",heard,null,main,()->{},()->{}),"Out of the car, a message was held back to translate");
+            CarLink.connectedForTests=true;settings.setHiddenFromCar("car-chat",true);check(!CarReading.start(ctx,"car-chat",heard,null,main,()->{},()->{}),"A chat kept off the car was translated for it");}
+        finally{CarLink.connectedForTests=null;settings.setHiddenFromCar("car-chat",false);settings.setReadLanguage(reading);SavedTranslations.removeChat(ctx,"car-chat");CarReading.clear();}
+    }
     private void checkTranslationSending(PairedActivity a)throws Exception{
         android.content.Context ctx=getTargetContext();String original="Hello, how are you? I hope you are having a wonderful day today.";
         String detected=Translation.worker.submit(()->Translation.detect(ctx,"¿Dónde estás? Te espero en la puerta del cine.")).get(30,java.util.concurrent.TimeUnit.SECONDS);
         check("es".equals(detected),"Bundled language detection did not recognize Spanish ("+detected+")");
+        checkCarReadOut(ctx);
         // From scratch: the earlier step's translation (switched to the original) is saved, and would otherwise come back as it was left.
         onMainCall(()->{SavedTranslations.removeChat(ctx,"sr-chat");field("savedTranslationsFor").set(a,"");
             ((java.util.Map<?,?>)field("translations").get(a)).clear();((java.util.Set<?>)field("showingOriginal").get(a)).clear();

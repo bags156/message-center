@@ -755,7 +755,18 @@ public final class PairedService extends Service {
         if(!autoCopied.add(m.optString("messageID")))return;
         copiedCode=code;main.post(()->{try{NotificationActions.copyCode(this,code);}catch(Exception e){copiedCode="";}});}
     /** A conversation-style notification: who sent it, the chat (for groups), the text, and their photo when one is cached. */
-    private void notifyMessage(JSONObject m) {String id=m.optString("conversationID");if(quiet(id,m))return;postConversation(id,m,false,false);}
+    private void notifyMessage(JSONObject m) {String id=m.optString("conversationID");if(quiet(id,m))return;if(!translateForCar(id,m))postConversation(id,m,false,false);}
+    /**
+     * In the car, a message in another language is translated before Android Auto reads it out, into the
+     * language you read in. If that takes too long it's read as written, and the notification switches to
+     * the translation (without alerting again) when it's ready. False when there's nothing to translate.
+     */
+    private boolean translateForCar(String id,JSONObject m) {
+        try{return CarReading.start(this,id,m,store.chat(id),main,()->postConversation(id,m,false,false),()->{if(chatShowing(id))postConversation(id,null,true,false);});}
+        catch(Exception e){Diagnostics.note("Car read-out kept as written: "+e.getClass().getSimpleName());return false;}
+    }
+    /** Whether this chat's notification is still up. */
+    private boolean chatShowing(String id){for(StatusBarNotification n:getSystemService(NotificationManager.class).getActiveNotifications())if(("chat:"+id).equals(n.getTag()))return true;return false;}
     /** Names that count as an @mention of you: Settings → Mention alerts, plus your name as Google lists it. */
     static List<String> mentionNames(Context context,JSONObject chat) {
         List<String> out=new ArrayList<>();
@@ -832,7 +843,7 @@ public final class PairedService extends Service {
         else for(JSONObject r:recent){boolean mine=PairedProtocol.outgoing(r,chat);
             String pid=r.optString("participantID"),sender=PairedProtocol.person(chat,pid,r.optJSONObject("senderParticipant"));
             if(mine){style.addMessage(new Notification.MessagingStyle.Message(notificationText("You",r),PairedProtocol.time(r),(Person)null));lastText="You: "+notificationText("You",r);continue;}
-            String text=notificationText(sender,r);Bitmap photo=photo(chat,pid,sender);
+            String text=CarReading.readOut(notificationText(sender,r),CarReading.text(r));Bitmap photo=photo(chat,pid,sender);
             Person.Builder who=new Person.Builder().setName(sender).setKey(pid.isEmpty()?sender:pid);if(photo!=null)who.setIcon(Icon.createWithBitmap(photo));
             style.addMessage(new Notification.MessagingStyle.Message(text,PairedProtocol.time(r),who.build()));lastPhoto=photo;lastText=group?sender+": "+text:text;
         }
