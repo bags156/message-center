@@ -1,9 +1,7 @@
-Message Center 1.5.105.
+Message Center 1.5.106.
 
-- Newer Google Messages library. The connection code is updated to the upstream version from December 3. It brings Google's latest fixes: contacts load a page at a time (the way Google now sends them), a failed connection retries once before giving up, and media download errors are reported properly. If your phone keeps rejecting this pairing, the app now asks you to pair again instead of reconnecting forever.
-- The unread pill and its panel keep private chats private. Chats you snoozed privately aren't counted or listed. A chat whose notifications hide the sender or the message hides them in the panel too.
-- After Android closes the app in the background, coming back puts you where you were, not on the Unread list (when you'd opened the app from the pill).
-- The pill can appear over other apps even if its notification category is turned off. That notification is only the fallback for when the screen is locked.
-- Behind the scenes: settings moved into their own file, problems saving or sending that used to be ignored are now noted in diagnostics (never with message text), and a test that failed now and then is now reliable.
+- The hourly unread pill is gone. In its place is an unread side panel: a slim handle on the edge of the screen. Swipe in from it, or tap it, to see your unread chats over any app. Tap one to answer in the small reply window, or tap Open unread inbox. A number on the handle counts unread chats (muted and snoozed ones are listed but not counted; chats snoozed privately aren't shown at all). Hold the handle and slide to move it. Turn it on in Settings → Notifications → Unread side panel, where you can also put it on the left edge. If you had the pill on, the panel is on for you. The pill's accessibility service is removed, so you can drop that permission.
+- In Android Auto, messages in another language are translated before they're read out, into the language you read in. If a translation takes longer than 20 seconds, the message is read as written and the notification switches to English when the translation is ready. The chat shows the same translation without translating it again.
+- Automatic translation in a chat no longer stops partway. With the stronger translator, a message that turned out not to need translating could leave the next one waiting until you scrolled. A translation that fails is now tried once more by itself before asking you to tap.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.

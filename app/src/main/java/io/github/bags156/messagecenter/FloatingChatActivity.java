@@ -27,18 +27,18 @@ public final class FloatingChatActivity extends PairedActivity {
     /** The one on screen: an older one closing late (when another replaced it) doesn't bring the heads back. */
     private static FloatingChatActivity current;
 
-    private static final String HOURLY_REPLY = "hourly_reply";
+    private static final String QUICK_REPLY = "quick_reply";
 
     /** Same conversation, draft and sending path as chat heads, in a smaller reply window. */
-    static Intent hourlyIntent(Context c, String chat) {
+    static Intent quickIntent(Context c, String chat) {
         return new Intent(c, FloatingChatActivity.class).setAction(Intent.ACTION_VIEW)
             .setData(new Uri.Builder().scheme("messagecenter").authority("chat").appendPath(chat).build())
-            .putExtra("chat", chat).putExtra(HOURLY_REPLY, true)
+            .putExtra("chat", chat).putExtra(QUICK_REPLY, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
     }
 
     @Override protected boolean bubble() { return true; }
-    @Override protected boolean quickReply() { return getIntent().getBooleanExtra(HOURLY_REPLY, false); }
+    @Override protected boolean quickReply() { return getIntent().getBooleanExtra(QUICK_REPLY, false); }
 
     private int width, fullHeight, height, margin;
 
