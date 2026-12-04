@@ -580,8 +580,8 @@ final class EdgePanel {
         seenMissed = missedNow;
         LinearLayout tabs = new LinearLayout(c); tabs.setPadding(dp(c, 10), dp(c, 8), dp(c, 10), dp(c, 2));
         missedChip = tabChip(c, "missed"); allChip = tabChip(c, "all");
-        LinearLayout.LayoutParams chipAt = new LinearLayout.LayoutParams(-2, dp(c, 36)); tabs.addView(missedChip, chipAt);
-        LinearLayout.LayoutParams chipAt2 = new LinearLayout.LayoutParams(-2, dp(c, 36)); chipAt2.setMarginStart(dp(c, 8)); tabs.addView(allChip, chipAt2);
+        LinearLayout.LayoutParams missedAt = new LinearLayout.LayoutParams(-2, dp(c, 36)); tabs.addView(missedChip, missedAt);
+        LinearLayout.LayoutParams allAt = new LinearLayout.LayoutParams(-2, dp(c, 36)); allAt.setMarginStart(dp(c, 8)); tabs.addView(allChip, allAt);
         card.addView(tabs);
         showTabs(c);
         ScrollView list = new ScrollView(c); list.setVerticalScrollBarEnabled(false); items = new LinearLayout(c); items.setOrientation(LinearLayout.VERTICAL); list.addView(items);
