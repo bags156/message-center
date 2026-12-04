@@ -19,9 +19,10 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Downloaded attachments, kept in the app's cache folder (Android may clear it when space
- * runs low; they download again when needed). Each attachment downloads once even if
- * several screens ask for it at the same time.
+ * Downloaded attachments, kept in the app's own storage (which Android doesn't clear by itself)
+ * for 30 days after they're downloaded; then a small preview is kept in a photo's place and it
+ * downloads again with a tap (see KeepPlan). Each attachment downloads once even if several
+ * screens ask for it at the same time.
  */
 final class MediaCache {
     private MediaCache() {}
@@ -53,11 +54,22 @@ final class MediaCache {
         return clear >= total * 0.6f;
     }
 
+    /** Passing files (reports, copies for the clipboard), in the cache folder. Downloads used to be here too. */
     static File dir(Context context) {
         File dir = new File(context.getCacheDir(), "media");
         if (!dir.isDirectory()) dir.mkdirs();
         return dir;
     }
+    /** Where downloads are kept. */
+    static File kept(Context context) {
+        File dir = new File(context.getFilesDir(), "media");
+        if (!dir.isDirectory()) dir.mkdirs();
+        return dir;
+    }
+    /** The small preview kept in place of a download that's been let go of (empty if none could be made). */
+    static File preview(File full) { return new File(full.getPath() + ".kept.jpg"); }
+    /** A download let go of after 30 days (or for room): it downloads again when asked for. */
+    static boolean offloaded(File full) { return !full.isFile() && preview(full).exists(); }
 
     /** The cached file for an attachment, or for its small preview when thumb is true. */
     static File file(Context context, JSONObject media, boolean thumb) {
@@ -66,7 +78,64 @@ final class MediaCache {
         // ("preview2:" — earlier versions saved Google's in-message placeholder as if it were the photo.)
         if (id.isEmpty()) id = "preview2:" + media.optString("_message") + ":" + media.optString("_index") + (thumb ? ":thumb" : ":full");
         String ext = thumb ? "jpg" : extension(media);
-        return new File(dir(context), hash(id) + (thumb ? "-thumb." : ".") + ext);
+        String name = hash(id) + (thumb ? "-thumb." : ".") + ext;
+        File file = new File(kept(context), name);
+        // Downloaded before 1.5.110, into the cache folder: moved over when first wanted (and the rest by tidy).
+        if (!file.exists()) { File old = new File(dir(context), name); if (old.isFile() && !old.renameTo(file)) return old; }
+        return file;
+    }
+
+    /** Waiting for a let-go download to come back, by file name (a tile showing its preview). */
+    private static final Map<String, List<Runnable>> comingBack = new HashMap<>();
+    /** Runs (on the main thread) when this download is back. Only the newest few are kept for a file. */
+    static void whenBack(File full, Runnable r) {
+        synchronized (comingBack) {
+            List<Runnable> list = comingBack.computeIfAbsent(full.getName(), k -> new ArrayList<>());
+            list.add(r); while (list.size() > 3) list.remove(0);
+        }
+    }
+    /** A full download just finished: it's no longer let go of, and whatever showed its preview shows it. */
+    static void arrived(File full) {
+        File small = preview(full); if (small.exists()) small.delete();
+        List<Runnable> list; synchronized (comingBack) { list = comingBack.remove(full.getName()); }
+        if (list != null) mainThread.post(() -> { for (Runnable r : list) r.run(); });
+    }
+
+    private static final String TIDIED = "media_tidied";
+    /** Lets go of downloads past KeepPlan's limits, at most twice a day. Off the main thread. */
+    static void tidy(Context c) { tidy(c, System.currentTimeMillis(), KeepPlan.KEEP_MS, KeepPlan.SMALL_BYTES, false); }
+    /** How many it let go of. A small preview of each is kept in its place. */
+    static int tidy(Context c, long now, long keepMs, long smallBytes, boolean force) {
+        android.content.SharedPreferences p = c.getSharedPreferences("paired", Context.MODE_PRIVATE);
+        if (!force && Math.abs(now - p.getLong(TIDIED, 0)) < 12L * 60 * 60 * 1000) return 0;
+        p.edit().putLong(TIDIED, now).apply();
+        File keep = kept(c);
+        File[] old = dir(c).listFiles();
+        if (old != null) for (File f : old) if (f.isFile() && KeepPlan.download(f.getName())) f.renameTo(new File(keep, f.getName()));
+        File[] files = keep.listFiles(); if (files == null) return 0;
+        List<KeepPlan.Item> items = new ArrayList<>();
+        for (File f : files) {
+            String name = f.getName();
+            if (name.endsWith(".part") && f.lastModified() < now - 24L * 60 * 60 * 1000) { f.delete(); continue; } // a download that never finished
+            if (KeepPlan.download(name)) items.add(new KeepPlan.Item(name, f.length(), f.lastModified()));
+        }
+        int let = 0;
+        for (String name : KeepPlan.toOffload(items, now, keepMs, KeepPlan.CAP_BYTES, KeepPlan.DOWN_TO_BYTES, smallBytes)) {
+            File full = new File(keep, name), small = preview(full), part = new File(small.getPath() + ".part");
+            try {
+                Bitmap b = decode(full, 480, video(name));
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(part)) { if (b != null) b.compress(Bitmap.CompressFormat.JPEG, 82, out); }
+                if (!part.renameTo(small)) continue;
+            } catch (Exception | OutOfMemoryError e) { part.delete(); continue; }
+            if (full.delete()) let++;
+            synchronized (memory) { for (String k : new ArrayList<>(memory.snapshot().keySet())) if (k.startsWith(name + "@")) memory.remove(k); }
+        }
+        if (let > 0) Diagnostics.note("Let go of " + let + " downloads older than 30 days (previews kept)");
+        return let;
+    }
+    private static boolean video(String name) {
+        String n = name.toLowerCase(Locale.ROOT);
+        return n.endsWith(".mp4") || n.endsWith(".3gp") || n.endsWith(".webm") || n.endsWith(".mov") || n.endsWith(".mkv") || n.endsWith(".m4v");
     }
 
     /**
@@ -141,7 +210,7 @@ final class MediaCache {
             List<Done> list;
             synchronized (waiting) { list = waiting.remove(key); queued.remove(key); }
             if (list == null) return;
-            if(error.isEmpty()&&!thumb)PhotoText.downloaded(context,media,target);
+            if(error.isEmpty()&&!thumb){PhotoText.downloaded(context,media,target);arrived(target);}
             for (Done d : list) d.done(error.isEmpty() ? target : null, error);
         }, priority);
         if (task != null) synchronized (waiting) { if (waiting.containsKey(key)) queued.put(key, task); }

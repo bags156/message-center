@@ -2193,6 +2193,9 @@ public class PairedActivity extends Activity {
             JSONObject message=store.message(entry.getKey());if(message==null)continue;String words=translationWords(message),mid=entry.getKey();
             if(!TranslationPlan.automatic(words,PairedProtocol.outgoing(message,chat),PairedProtocol.notice(message)))continue;
             String[] existing=translations.get(mid);if(existing!=null&&existing[2].equals(target)&&existing[3].equals(words))continue;
+            // Translated in the background when it arrived (or by the car): shown, not translated again.
+            SavedTranslations.Saved ahead=SavedTranslations.one(this,mid);
+            if(ahead!=null&&!ahead.original&&SavedTranslations.applies(ahead,words,target,Translation.engineKey(this))){translations.put(mid,new String[]{ahead.text,ahead.fromLabel,ahead.target,ahead.words});ui.removeCallbacks(translationRedraw);ui.postDelayed(translationRedraw,400);continue;}
             String key=id+":"+mid+":"+target+":"+words;if(autoTranslationAttempts.contains(key))continue;
             if(submitted++>=(QualityTranslation.enabled(this)?1:12))break;autoTranslationAttempts.add(key);if(autoTranslationAttempts.size()>256)autoTranslationAttempts.remove(autoTranslationAttempts.iterator().next());
             // With the stronger translator one message goes at a time, so one that turns out not to need it hands its turn on.
@@ -2610,12 +2613,24 @@ public class PairedActivity extends Activity {
      * Google's small preview appears first, then the full photo replaces it so it's sharp at
      * chat size (unless "previews only" is chosen in Settings). Videos keep their preview frame.
      */
+    /** A photo or video let go of after 30 days: the small preview kept in its place (or Google's), and a tap downloads it again. */
+    private void showKept(JSONObject media,ImageView img,File full,boolean video,int width,int height){
+        tileState(img,media,video?"Tap to download the video again":"Tap to download again",null);
+        File small=MediaCache.preview(full),google=MediaCache.file(this,media,true);
+        decoder.execute(()->{Bitmap kept=small.length()>0?MediaCache.decodeToCover(small,width,height,false):null;
+            Bitmap shown=kept!=null?kept:google.isFile()?MediaCache.decodeToCover(google,width,height,false):null;
+            if(shown!=null)img.post(()->{if(img.getTag()==null)img.setImageBitmap(shown);});});
+        java.lang.ref.WeakReference<ImageView> tile=new java.lang.ref.WeakReference<>(img);
+        MediaCache.whenBack(full,()->{ImageView v=tile.get();if(v!=null&&v.isAttachedToWindow())loadPreview(media,v,video,width,height);});
+    }
     /** Automatic tries so far for photos that didn't load, by attachment (a redraw doesn't start the count over). */
     private final java.util.Map<String,Integer> tileTries=new java.util.HashMap<>();
     private void loadPreview(JSONObject media,ImageView img,boolean video,int width,int height){
         // A GIF already playing from before the chat redrew is put straight back: nothing else to load.
         if(!video&&MediaCache.maybeAnimated(media)&&playAnimated(media,img,width,height))return;
         boolean thumb=MediaCache.hasThumbnail(media);long size=media.optLong("size");File full=MediaCache.file(this,media,false);
+        // Downloaded over 30 days ago and let go of: its preview, and a tap downloads it again (it doesn't download on its own).
+        if(MediaCache.offloaded(full)){showKept(media,img,full,video,width,height);return;}
         boolean stickerFile=!video&&full.isFile()&&MediaCache.isSticker(full);
         // A full copy already on the phone (a photo you sent, or one opened before) is shown as it is: it costs no download.
         boolean wantFull=stickerFile||(video?full.isFile()||MediaCache.hasFull(media)&&(!thumb||fullPhotos()&&size>0&&size<=(20L<<20)):full.isFile()||MediaCache.hasFull(media)&&(!thumb||(fullPhotos()&&size<=(25L<<20))));

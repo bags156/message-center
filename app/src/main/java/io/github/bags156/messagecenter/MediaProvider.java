@@ -64,9 +64,10 @@ public final class MediaProvider extends ContentProvider {
     private File resolve(Uri uri) throws FileNotFoundException {
         Context context = getContext();
         String name = uri.getLastPathSegment();
-        // Only plain file names directly inside the cache folder; never a path.
+        // Only plain file names directly inside the downloads or cache folder; never a path.
         if (context == null || name == null || name.contains("/") || name.contains("..") || uri.getPathSegments().size() != 1) throw new FileNotFoundException();
-        File file = new File(MediaCache.dir(context), name);
+        File file = new File(MediaCache.kept(context), name);
+        if (!file.isFile()) file = new File(MediaCache.dir(context), name);
         if (!file.isFile()) throw new FileNotFoundException();
         return file;
     }
