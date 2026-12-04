@@ -234,7 +234,7 @@ final class EdgePanel {
      */
     private static Preview preview(Context c, PairedStore store, ChatSettings settings, JSONObject chat, String target, List<String[]> todo) {
         String id = chat.optString("conversationID");
-        String said = ChatText.withoutMediaEmoji(PairedProtocol.string(chat.optJSONObject("latestMessage"), "displayContent"));
+        String said = Effects.preview(ChatText.withoutMediaEmoji(PairedProtocol.string(chat.optJSONObject("latestMessage"), "displayContent")));
         Preview plain = new Preview(said, false);
         if (target.isEmpty() || said.isEmpty()) return plain;
         List<JSONObject> last = store.messages(id, 1);
@@ -399,26 +399,38 @@ final class EdgePanel {
         android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
         android.graphics.Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
         int screenW = metrics.getBounds().width(), screenH = metrics.getBounds().height();
-        int width = Math.min(dp(c, 320), screenW - safe.left - safe.right - dp(c, 32));
+        int width = Math.min(dp(c, 336), screenW - safe.left - safe.right - dp(c, 32));
         int rows = Math.max(1, Math.min(7, conversations.size()));
-        int height = Math.min(dp(c, 104 + rows * 56), screenH - safe.top - safe.bottom - dp(c, 32));
+        int height = Math.min(dp(c, 150 + rows * 62), screenH - safe.top - safe.bottom - dp(c, 32));
         if (width < dp(c, 180) || height < dp(c, 150)) return;
-        LinearLayout card = new LinearLayout(c); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(c, 6), dp(c, 4), dp(c, 6), dp(c, 6));
-        GradientDrawable bg = new GradientDrawable(); bg.setColor(0xff171b22); bg.setCornerRadius(dp(c, 22)); bg.setStroke(1, 0x18ffffff); card.setBackground(bg); card.setElevation(dp(c, 8));
-        LinearLayout top = new LinearLayout(c); top.setGravity(Gravity.CENTER_VERTICAL);
-        title = text(c, heading(), 16, Color.WHITE, true); title.setPadding(dp(c, 12), 0, 0, 0);
-        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout card = new LinearLayout(c); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(c, 6), dp(c, 6), dp(c, 6), dp(c, 8));
+        GradientDrawable bg = new GradientDrawable(); bg.setColor(0xff161a21); bg.setCornerRadius(dp(c, 24)); bg.setStroke(1, 0x1affffff); card.setBackground(bg); card.setElevation(dp(c, 10));
+        // Header: the title, a chip with how many are unread, and close.
+        LinearLayout top = new LinearLayout(c); top.setGravity(Gravity.CENTER_VERTICAL); top.setPadding(dp(c, 14), dp(c, 4), 0, dp(c, 2));
+        title = text(c, "Messages", 20, Color.WHITE, true); title.setAccessibilityHeading(true); Fonts.area(title, "titles");
+        top.addView(title, new LinearLayout.LayoutParams(-2, -2));
+        chip = text(c, "", 12, 0xff9cc2ff, true); chip.setPadding(dp(c, 9), dp(c, 3), dp(c, 9), dp(c, 3));
+        GradientDrawable pill = new GradientDrawable(); pill.setColor(0x2e3b82f6); pill.setCornerRadius(dp(c, 12)); chip.setBackground(pill);
+        LinearLayout.LayoutParams chipAt = new LinearLayout.LayoutParams(-2, -2); chipAt.setMarginStart(dp(c, 10)); top.addView(chip, chipAt);
+        top.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1));
         top.addView(control(c, R.drawable.ic_close, "Close side panel", EdgePanel::closePanel), new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48)));
         card.addView(top);
-        ScrollView list = new ScrollView(c); items = new LinearLayout(c); items.setOrientation(LinearLayout.VERTICAL); list.addView(items);
+        View rule = new View(c); rule.setBackgroundColor(0x14ffffff);
+        LinearLayout.LayoutParams ruleAt = new LinearLayout.LayoutParams(-1, Math.max(1, dp(c, 1) / 2)); ruleAt.setMargins(dp(c, 14), dp(c, 2), dp(c, 14), 0); card.addView(rule, ruleAt);
+        showHeading();
+        ScrollView list = new ScrollView(c); list.setVerticalScrollBarEnabled(false); items = new LinearLayout(c); items.setOrientation(LinearLayout.VERTICAL); list.addView(items);
         fill(c);
         card.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         boolean anyUnread = unread > 0;
-        TextView inbox = text(c, anyUnread ? "Open unread inbox" : "Open Message Center", 14, 0xff8eb8ff, true); inbox.setGravity(Gravity.CENTER); inbox.setMinimumHeight(dp(c, 48)); inbox.setBackground(selectable(c));
+        TextView inbox = text(c, anyUnread ? "Open unread inbox" : "Open Message Center", 14, 0xff9cc2ff, true); inbox.setGravity(Gravity.CENTER);
+        GradientDrawable button = new GradientDrawable(); button.setColor(0x1f3b82f6); button.setCornerRadius(dp(c, 22));
+        inbox.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x333b82f6), button, null));
         inbox.setOnClickListener(v -> { closePanel(); try { c.startActivity(anyUnread ? openIntent(c) : appIntent(c)); } catch (Exception e) { Toast.makeText(c, "Message Center couldn't be opened.", Toast.LENGTH_SHORT).show(); } });
-        card.addView(inbox);
+        LinearLayout.LayoutParams inboxAt = new LinearLayout.LayoutParams(-1, dp(c, 44)); inboxAt.setMargins(dp(c, 8), dp(c, 6), dp(c, 8), 0); card.addView(inbox, inboxAt);
         // A tap anywhere else closes it; so does the screen turning off.
         card.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { closePanel(); return true; } return false; });
+        // Your fonts: titles for the header, the chat list's for the rest.
+        Fonts.follow(c, card, "list");
         WindowManager.LayoutParams p = overlay(width, height);
         p.flags |= WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
         int handleInset = handle == null ? 0 : ((WindowManager.LayoutParams) handle.getLayoutParams()).x;
@@ -435,65 +447,110 @@ final class EdgePanel {
 
     private static void closePanel() {
         if (panel != null && windows != null) try { windows.removeView(panel); } catch (RuntimeException ignored) { /* already gone */ }
-        panel = null; items = null; title = null; shown = false;
+        panel = null; items = null; title = null; chip = null; shown = false;
         if (handle != null) handle.setVisibility(View.VISIBLE);
     }
 
     private static int drawnRows;
-    private static String heading() { return unread == 0 ? "Messages" : "Messages · " + unread + " unread"; }
-    /** The rows, from what refresh last worked out. */
+    private static TextView chip;
+    /** The header's chip: how many are unread, or that everything's read. */
+    private static void showHeading() {
+        if (chip == null) return;
+        chip.setText(unread == 0 ? "All read" : unread > 999 ? "999+ unread" : unread + " unread");
+        chip.setContentDescription(unread == 0 ? "No unread conversations" : unread + (unread == 1 ? " unread conversation" : " unread conversations"));
+    }
+    /** A section's label, like the app's settings headings. */
+    private static TextView section(Context c, String label) {
+        TextView t = text(c, label.toUpperCase(java.util.Locale.getDefault()), 11, 0xff8d97a8, true);
+        t.setLetterSpacing(0.08f); t.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 4)); t.setAccessibilityHeading(true);
+        return t;
+    }
+    /** The rows, from what refresh last worked out: pinned chats under their own heading, then the rest. */
     private static void fill(Context c) {
         if (items == null) return;
         items.removeAllViews();
         if (conversations.isEmpty()) {
-            TextView empty = text(c, "No conversations yet.", 14, 0xffaeb8c9, false); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(c, 12), dp(c, 20), dp(c, 12), dp(c, 20)); items.addView(empty);
+            TextView empty = text(c, "No conversations yet.", 14, 0xffaeb8c9, false); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(c, 12), dp(c, 24), dp(c, 12), dp(c, 24)); items.addView(empty);
         }
-        for (JSONObject chat : conversations) items.addView(chatRow(c, chat));
+        ChatSettings settings = new ChatSettings(c); Stamps stamps = new Stamps(c);
+        boolean anyPinned = false, others = false;
+        for (JSONObject chat : conversations) {
+            boolean pinned = settings.pinned(chat);
+            if (pinned && !anyPinned) { items.addView(section(c, "Pinned")); anyPinned = true; }
+            if (!pinned && anyPinned && !others) items.addView(section(c, "Recent"));
+            if (!pinned) others = true;
+            items.addView(chatRow(c, chat, settings, stamps));
+        }
         drawn = key(c, conversations, lines, faces);
     }
     /** Shows what changed: in place (keeping your place in the list) unless the panel needs to be a different size. */
     private static void redraw(Context c) {
         if (panel == null) return;
         if (Math.max(1, Math.min(7, conversations.size())) != drawnRows) { closePanel(); openPanel(c, onRight(c), false); return; }
-        if (title != null) title.setText(heading());
+        showHeading();
         fill(c);
     }
 
-    /** One chat: its name and newest words, as much as that chat's notification privacy allows; bold with a dot if unread. */
-    private static View chatRow(Context c, JSONObject chat) {
+    /** When a chat's newest message came, as the inbox shows it: a time today, then a weekday, a date. Formats made once per redraw. */
+    private static final class Stamps {
+        final Context c; java.text.DateFormat time, weekday, monthDay, date;
+        Stamps(Context c) { this.c = c; }
+        String of(long t) {
+            if (t <= 0) return "";
+            java.util.Locale here = java.util.Locale.getDefault(); java.util.Date at = new java.util.Date(t);
+            switch (InboxOrder.stamp(t, System.currentTimeMillis(), java.util.TimeZone.getDefault())) {
+                case TIME: if (time == null) time = android.text.format.DateFormat.getTimeFormat(c); return time.format(at);
+                case WEEKDAY: if (weekday == null) weekday = new java.text.SimpleDateFormat("EEE", here); return weekday.format(at);
+                case MONTH_DAY: if (monthDay == null) monthDay = new java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(here, "MMMd"), here); return monthDay.format(at);
+                default: if (date == null) date = android.text.format.DateFormat.getDateFormat(c); return date.format(at);
+            }
+        }
+    }
+
+    /** One chat: photo, name and when, then its newest words as far as its notification privacy allows; bold with a dot if unread. */
+    private static View chatRow(Context c, JSONObject chat, ChatSettings settings, Stamps stamps) {
         String id = chat.optString("conversationID");
         boolean showName = NotificationPrivacy.showName(c, id), showText = NotificationPrivacy.showText(c, id);
         String name = showName ? PairedProtocol.title(chat) : "Conversation";
-        ChatSettings settings = new ChatSettings(c); boolean isUnread = settings.unread(chat), pinned = settings.pinned(chat);
-        LinearLayout row = new LinearLayout(c); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(dp(c, 56));
-        row.setPadding(dp(c, 10), dp(c, 7), dp(c, 10), dp(c, 7)); row.setBackground(selectable(c));
+        boolean isUnread = settings.unread(chat), pinned = settings.pinned(chat);
+        LinearLayout row = new LinearLayout(c); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(dp(c, 62)); row.setTag("chat:" + id);
+        row.setPadding(dp(c, 12), dp(c, 8), dp(c, 12), dp(c, 8)); row.setBackground(selectable(c));
         Bitmap photo = showName ? faces.get(id) : null;
-        if (photo != null) { ImageView face = new ImageView(c); face.setImageBitmap(photo); face.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); row.addView(face, new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36))); }
+        View face;
+        if (photo != null) { ImageView pic = new ImageView(c); pic.setImageBitmap(photo); face = pic; }
         else {
             String initial = !showName ? "•" : name.isEmpty() ? "?" : name.substring(0, name.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT);
-            TextView face = text(c, initial, 14, Color.WHITE, true); face.setGravity(Gravity.CENTER);
-            GradientDrawable round = new GradientDrawable(); round.setShape(GradientDrawable.OVAL); round.setColor(0xff32466c); face.setBackground(round);
-            row.addView(face, new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36)));
+            TextView letter = text(c, initial, 15, Color.WHITE, true); letter.setGravity(Gravity.CENTER);
+            GradientDrawable round = new GradientDrawable(); round.setShape(GradientDrawable.OVAL); round.setColor(0xff32466c); letter.setBackground(round); face = letter;
         }
-        LinearLayout words = new LinearLayout(c); words.setOrientation(LinearLayout.VERTICAL); words.setPadding(dp(c, 10), 0, 0, 0);
-        TextView who = text(c, name, 14, isUnread ? Color.WHITE : 0xffdbe2ec, isUnread); who.setSingleLine(true); who.setEllipsize(android.text.TextUtils.TruncateAt.END); words.addView(who);
+        face.setTag("face"); face.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(face, new LinearLayout.LayoutParams(dp(c, 40), dp(c, 40)));
+        LinearLayout words = new LinearLayout(c); words.setOrientation(LinearLayout.VERTICAL); words.setPadding(dp(c, 12), 0, 0, 0);
+        LinearLayout first = new LinearLayout(c); first.setGravity(Gravity.CENTER_VERTICAL);
+        TextView who = text(c, name, 15, isUnread ? Color.WHITE : 0xffe3e8ef, isUnread); who.setSingleLine(true); who.setEllipsize(android.text.TextUtils.TruncateAt.END); who.setTag("name");
+        first.addView(who, new LinearLayout.LayoutParams(0, -2, 1));
+        if (quietChat(c, chat)) { TextView q = text(c, "🔕", 11, 0xffaeb8c9, false); q.setContentDescription("Muted or snoozed"); q.setPadding(dp(c, 4), 0, 0, 0); first.addView(q); }
+        String when = stamps.of(PairedProtocol.time(chat));
+        TextView at = text(c, when, 12, isUnread ? 0xff9cc2ff : 0xff8d97a8, isUnread); at.setTag("time"); at.setPadding(dp(c, 8), 0, 0, 0); first.addView(at);
+        words.addView(first);
         Preview worked = showText ? lines.get(id) : null;
         String preview = !showText ? (isUnread ? "New message" : "Message hidden")
-            : worked != null ? worked.text : ChatText.withoutMediaEmoji(PairedProtocol.string(chat.optJSONObject("latestMessage"), "displayContent"));
+            : worked != null ? worked.text : Effects.preview(ChatText.withoutMediaEmoji(PairedProtocol.string(chat.optJSONObject("latestMessage"), "displayContent")));
         boolean translated = worked != null && worked.translated;
-        TextView line = text(c, preview.isEmpty() ? "Open conversation" : preview, 12, isUnread ? 0xffd5deeb : 0xff8d97a8, false); line.setSingleLine(true); line.setEllipsize(android.text.TextUtils.TruncateAt.END); words.addView(line);
+        LinearLayout second = new LinearLayout(c); second.setGravity(Gravity.CENTER_VERTICAL); second.setPadding(0, dp(c, 2), 0, 0);
+        TextView line = text(c, preview.isEmpty() ? "Open to load messages" : preview, 13, isUnread ? 0xffd5deeb : 0xff8d97a8, false); line.setTag("preview");
+        line.setSingleLine(true); line.setEllipsize(android.text.TextUtils.TruncateAt.END);
         if (translated) {
             // A small mark that this is a translation (it may not be word for word what they said).
             android.graphics.drawable.Drawable mark = c.getDrawable(R.drawable.ic_translate);
             if (mark != null) { mark = mark.mutate(); mark.setTint(0xff8d97a8); mark.setBounds(0, 0, dp(c, 13), dp(c, 13)); line.setCompoundDrawablesRelative(mark, null, null, null); line.setCompoundDrawablePadding(dp(c, 4)); }
         }
-        row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
-        if (quietChat(c, chat)) { TextView q = text(c, "🔕", 12, 0xffaeb8c9, false); q.setContentDescription("Muted or snoozed"); row.addView(q); }
-        if (pinned) { ImageView pin = new ImageView(c); pin.setImageResource(R.drawable.ic_pin); pin.setColorFilter(0xff8d97a8); pin.setContentDescription("Pinned");
-            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(c, 14), dp(c, 14)); at.setMarginStart(dp(c, 6)); row.addView(pin, at); }
+        second.addView(line, new LinearLayout.LayoutParams(0, -2, 1));
         if (isUnread) { View dot = new View(c); GradientDrawable d = new GradientDrawable(); d.setShape(GradientDrawable.OVAL); d.setColor(0xff3b82f6); dot.setBackground(d);
-            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(c, 9), dp(c, 9)); at.setMarginStart(dp(c, 8)); row.addView(dot, at); }
-        row.setContentDescription(name + (pinned ? ", pinned" : "") + (isUnread ? ", unread" : "") + ". " + preview + (translated ? " (translated)" : "") + ". Tap to reply.");
+            LinearLayout.LayoutParams dotAt = new LinearLayout.LayoutParams(dp(c, 9), dp(c, 9)); dotAt.setMarginStart(dp(c, 8)); second.addView(dot, dotAt); }
+        words.addView(second);
+        row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        row.setContentDescription(name + (pinned ? ", pinned" : "") + (isUnread ? ", unread" : "") + (when.isEmpty() ? "" : ", " + when) + ". " + preview + (translated ? " (translated)" : "") + ". Tap to reply.");
         row.setOnClickListener(v -> {
             closePanel();
             try { c.startActivity(FloatingChatActivity.quickIntent(c, id)); }

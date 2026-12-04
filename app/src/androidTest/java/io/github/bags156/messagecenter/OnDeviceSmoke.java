@@ -1893,18 +1893,34 @@ public final class OnDeviceSmoke extends Instrumentation {
                 check(placed(newer).top<placed(read).top,"The side panel doesn't list newer chats above older ones");
                 check(newer.getTypeface()!=null&&newer.getTypeface().isBold()&&(read.getTypeface()==null||!read.getTypeface().isBold()),"Unread chats don't stand out from read ones in the side panel");
                 // Contact photos, not just initials.
-                android.view.ViewGroup faceRow=(android.view.ViewGroup)labelled(panel,"Edge Face").getParent().getParent();android.view.View faceView=faceRow.getChildAt(0);
+                android.view.View faceView=panel.findViewWithTag("chat:edge-face").findViewWithTag("face");
                 check(faceView instanceof android.widget.ImageView&&((android.widget.ImageView)faceView).getDrawable() instanceof android.graphics.drawable.BitmapDrawable,"The side panel doesn't show the contact's photo");
                 android.graphics.Bitmap drawnFace=((android.graphics.drawable.BitmapDrawable)((android.widget.ImageView)faceView).getDrawable()).getBitmap();int faceMiddle=drawnFace.getPixel(drawnFace.getWidth()/2,drawnFace.getHeight()/2);
                 check(android.graphics.Color.green(faceMiddle)>150&&android.graphics.Color.red(faceMiddle)<90,"The side panel's photo isn't the contact's (center "+Integer.toHexString(faceMiddle)+")");
                 // Previews in the language you read in: one you sent shows what you wrote; one in Spanish is translated while the panel's open (and saved for the chat).
-                java.util.function.Function<String,android.widget.TextView> previewOf=name->{try{android.widget.TextView who=labelled((android.view.View)field(EdgePanel.class,"panel").get(null),name);
-                    return who==null?null:(android.widget.TextView)((android.view.ViewGroup)who.getParent()).getChildAt(1);}catch(Exception e){throw new RuntimeException(e);}};
-                check("See you at the park tomorrow.".contentEquals(previewOf.apply("Edge Sent").getText()),"A message you sent translated doesn't show what you wrote in the side panel");
-                check(waitUntil(()->{android.widget.TextView line=previewOf.apply("Edge Spanish");return line!=null&&!line.getText().toString().contains("¿")&&line.getCompoundDrawablesRelative()[0]!=null;},60000),
-                    "The Spanish preview wasn't translated in the side panel ("+previewOf.apply("Edge Spanish").getText()+")");
+                java.util.function.Function<String,android.widget.TextView> previewOf=id->{try{android.view.View row=((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("chat:"+id);
+                    return row==null?null:(android.widget.TextView)row.findViewWithTag("preview");}catch(Exception e){throw new RuntimeException(e);}};
+                check("See you at the park tomorrow.".contentEquals(previewOf.apply("edge-sent").getText()),"A message you sent translated doesn't show what you wrote in the side panel");
+                check(waitUntil(()->{android.widget.TextView line=previewOf.apply("edge-spanish");return line!=null&&!line.getText().toString().contains("¿")&&line.getCompoundDrawablesRelative()[0]!=null;},60000),
+                    "The Spanish preview wasn't translated in the side panel ("+previewOf.apply("edge-spanish").getText()+")");
                 check(SavedTranslations.one(ctx,"edge-es-1")!=null,"The side panel's translation wasn't saved for the chat");
                 check(EdgePanel.panelOpen()&&field(EdgePanel.class,"panel").get(null)==panel,"Translating a preview reopened the side panel instead of updating it");shoot("shot-edge-translated");
+                // Headings: pinned chats under their own, the rest under another; the time of the newest message on each row.
+                check(labelled(panel,"PINNED")!=null&&labelled(panel,"RECENT")!=null,"The side panel doesn't head its pinned and other chats");
+                android.widget.TextView when=(android.widget.TextView)panel.findViewWithTag("chat:hourly-unread").findViewWithTag("time");check(when!=null&&when.length()>0,"The side panel's rows don't say when");
+                // Your fonts: the chat list's on the rows, the titles' on the header.
+                java.util.List<java.io.File> fontFiles=new java.util.ArrayList<>();for(String n:new String[]{"ComingSoon.ttf","DancingScript-Regular.ttf","NotoSerif-Regular.ttf","CutiveMono.ttf"}){java.io.File ff=new java.io.File("/system/fonts",n);if(ff.canRead())fontFiles.add(ff);}
+                if(fontFiles.size()>=2){
+                    java.util.Set<String> hadFonts=new java.util.HashSet<>();for(Fonts.Entry e:Fonts.library(ctx))hadFonts.add(e.id);
+                    String listWas=Fonts.fontFor(ctx,"list"),titlesWas=Fonts.fontFor(ctx,"titles");
+                    Fonts.Entry rowsFont=Fonts.install(ctx,android.net.Uri.fromFile(fontFiles.get(0)),fontFiles.get(0).getName()),headFont=Fonts.install(ctx,android.net.Uri.fromFile(fontFiles.get(1)),fontFiles.get(1).getName());
+                    try{runOnMainSync(()->{Fonts.setFontFor(ctx,"list",rowsFont.id);Fonts.setFontFor(ctx,"titles",headFont.id);});
+                        android.graphics.Typeface[] want=new android.graphics.Typeface[2];runOnMainSync(()->{want[0]=Fonts.typeface(ctx,"list");want[1]=Fonts.typeface(ctx,"titles");panel.requestLayout();});
+                        check(waitUntil(()->{android.view.View now=(android.view.View)field(EdgePanel.class,"panel").get(null);if(now==null)return false;
+                            android.widget.TextView rowName=(android.widget.TextView)now.findViewWithTag("chat:hourly-unread").findViewWithTag("name"),head=(android.widget.TextView)field(EdgePanel.class,"title").get(null);
+                            return Fonts.fontOf(rowName)==want[0]&&head!=null&&Fonts.fontOf(head)==want[1];},5000),"The side panel doesn't use your fonts (chat list for rows, titles for the header)");shoot("shot-edge-fonts");}
+                    finally{runOnMainSync(()->{Fonts.setFontFor(ctx,"list",listWas);Fonts.setFontFor(ctx,"titles",titlesWas);for(Fonts.Entry e:Fonts.library(ctx))if(!hadFonts.contains(e.id))Fonts.delete(ctx,e.id);panel.requestLayout();});}
+                }else note("side panel fonts not checked: fewer than two fonts on this phone");
                 check(labelled(panel,"Edge Private Visitor")==null,"The side panel shows a chat snoozed privately");
                 check(labelled(panel,"Edge Hidden Name")==null&&labelled(panel,"Edge secret words")==null,"The side panel shows the name or words of a chat whose notifications hide them");
                 // Closed by touching outside; opened again by a tap on the handle.
