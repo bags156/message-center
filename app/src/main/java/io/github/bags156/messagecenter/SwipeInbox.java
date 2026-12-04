@@ -227,7 +227,7 @@ final class SwipeInbox {
         @Override protected void onDetachedFromWindow(){if(back!=null){back.unregisterOnBackInvokedCallback(backAction);back=null;}super.onDetachedFromWindow();}
         @Override public boolean onInterceptTouchEvent(MotionEvent e) {
             if(e.getActionMasked()==MotionEvent.ACTION_DOWN){x=e.getRawX();y=e.getRawY();dragging=false;}
-            else if(e.getActionMasked()==MotionEvent.ACTION_MOVE&&SwipePanelGesture.closes(right(getContext()),e.getRawX()-x,e.getRawY()-y,ViewConfiguration.get(getContext()).getScaledTouchSlop())){dragging=true;return true;}
+            else if(e.getActionMasked()==MotionEvent.ACTION_MOVE&&Math.abs(e.getRawX()-x)>ViewConfiguration.get(getContext()).getScaledTouchSlop()&&Math.abs(e.getRawX()-x)>Math.abs(e.getRawY()-y)*1.5f){dragging=true;return true;}
             return super.onInterceptTouchEvent(e);
         }
         @Override public boolean onTouchEvent(MotionEvent e) {
