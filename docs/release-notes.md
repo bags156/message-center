@@ -1,9 +1,9 @@
-Message Center 1.5.104.
+Message Center 1.5.105.
 
-- Tap the hourly pill to see the small unread menu, then tap a conversation for a second floating popup with the full message history and a box to type and reply. Your current app stays underneath.
-- A compact chat header keeps the name, Open in Message Center, and Close controls. Tap outside or press Back to dismiss the popup. Unsent drafts carry between the popup and the main app.
-- The reply window fits above the keyboard and sends through the existing messaging connection and outbox, including queuing when disconnected. Opening it dismisses the hourly reminder; the reply window stays until you close it so the five-minute reminder timer cannot interrupt typing.
-- Fixed a close/reopen crash caused by draft updates reaching an already closed chat window.
-- The hourly reminder stays off by default, only appears for unread conversations, and retains its existing pill appearance and notch controls.
+- Newer Google Messages library. The connection code is updated to the upstream version from December 3. It brings Google's latest fixes: contacts load a page at a time (the way Google now sends them), a failed connection retries once before giving up, and media download errors are reported properly. If your phone keeps rejecting this pairing, the app now asks you to pair again instead of reconnecting forever.
+- The unread pill and its panel keep private chats private. Chats you snoozed privately aren't counted or listed. A chat whose notifications hide the sender or the message hides them in the panel too.
+- After Android closes the app in the background, coming back puts you where you were, not on the Unread list (when you'd opened the app from the pill).
+- The pill can appear over other apps even if its notification category is turned off. That notification is only the fallback for when the screen is locked.
+- Behind the scenes: settings moved into their own file, problems saving or sending that used to be ignored are now noted in diagnostics (never with message text), and a test that failed now and then is now reliable.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.
