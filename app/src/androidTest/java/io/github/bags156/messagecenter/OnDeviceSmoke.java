@@ -1916,8 +1916,8 @@ public final class OnDeviceSmoke extends Instrumentation {
                     Fonts.Entry rowsFont=Fonts.install(ctx,android.net.Uri.fromFile(fontFiles.get(0)),fontFiles.get(0).getName()),headFont=Fonts.install(ctx,android.net.Uri.fromFile(fontFiles.get(1)),fontFiles.get(1).getName());
                     try{runOnMainSync(()->{Fonts.setFontFor(ctx,"list",rowsFont.id);Fonts.setFontFor(ctx,"titles",headFont.id);});
                         android.graphics.Typeface[] want=new android.graphics.Typeface[2];runOnMainSync(()->{want[0]=Fonts.typeface(ctx,"list");want[1]=Fonts.typeface(ctx,"titles");panel.requestLayout();});
-                        check(waitUntil(()->{android.view.View now=(android.view.View)field(EdgePanel.class,"panel").get(null);if(now==null)return false;
-                            android.widget.TextView rowName=(android.widget.TextView)now.findViewWithTag("chat:hourly-unread").findViewWithTag("name"),head=(android.widget.TextView)field(EdgePanel.class,"title").get(null);
+                        check(waitUntil(()->{android.view.View open=(android.view.View)field(EdgePanel.class,"panel").get(null);if(open==null)return false;
+                            android.widget.TextView rowName=(android.widget.TextView)open.findViewWithTag("chat:hourly-unread").findViewWithTag("name"),head=(android.widget.TextView)field(EdgePanel.class,"title").get(null);
                             return Fonts.fontOf(rowName)==want[0]&&head!=null&&Fonts.fontOf(head)==want[1];},5000),"The side panel doesn't use your fonts (chat list for rows, titles for the header)");shoot("shot-edge-fonts");}
                     finally{runOnMainSync(()->{Fonts.setFontFor(ctx,"list",listWas);Fonts.setFontFor(ctx,"titles",titlesWas);for(Fonts.Entry e:Fonts.library(ctx))if(!hadFonts.contains(e.id))Fonts.delete(ctx,e.id);panel.requestLayout();});}
                 }else note("side panel fonts not checked: fewer than two fonts on this phone");
