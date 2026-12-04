@@ -61,31 +61,57 @@ final class EdgePanelPlan {
         return in >= threshold && in > Math.abs(dy);
     }
 
-    /**
-     * The faces for the handle, newest first: chats a text arrived in that are still unread, and
-     * reminders that are due. Each with when it became due; newest[0] gets the latest of those.
-     */
-    static java.util.List<String> faces(java.util.Map<String, Long> waiting, java.util.Map<String, Long> reminders, java.util.Set<String> unread, long now, long[] newest) {
-        java.util.Map<String, Long> due = new java.util.HashMap<>();
-        for (java.util.Map.Entry<String, Long> e : waiting.entrySet()) if (unread.contains(e.getKey())) due.merge(e.getKey(), e.getValue(), Math::max);
-        for (java.util.Map.Entry<String, Long> e : reminders.entrySet()) if (e.getValue() <= now) due.merge(e.getKey(), e.getValue(), Math::max);
-        java.util.List<String> out = new java.util.ArrayList<>(due.keySet());
-        out.sort((a, b) -> Long.compare(due.get(b), due.get(a)));
-        long latest = 0; for (long t : due.values()) latest = Math.max(latest, t);
-        if (newest != null && newest.length > 0) newest[0] = latest;
-        return out;
-    }
+    /** What the panel's Missed tab looks back over, and how long a question waits for a reply before it counts. */
+    static final long MISSED_DAYS_MS = 7L * 24 * 60 * 60 * 1000, QUESTION_WAIT_MS = 3L * 60 * 60 * 1000;
+    /** Why a chat is under Missed: unread; asked you something hours ago; a reminder you set; or read since, but not answered. */
+    static final int UNREAD = 0, QUESTION = 1, REMINDER = 2, UNANSWERED = 3;
 
-    /** Which step the faces are at, this long after they came up (or were last touched): 0 new, 1 settled, 2 faded. */
-    static int stage(long elapsed, long newMs, long settledMs) {
-        if (elapsed < newMs) return 0;
-        return elapsed < newMs + settledMs ? 1 : 2;
+    /** What's known about a chat to tell whether it was missed. */
+    static final class Facts {
+        final String id; final boolean unread, quiet, newestIncoming; final long newestAt, dismissedAt, reminderAt, missedAt; final String newestText;
+        Facts(String id, boolean unread, boolean quiet, boolean newestIncoming, long newestAt, String newestText, long dismissedAt, long reminderAt) {
+            this(id, unread, quiet, newestIncoming, newestAt, newestText, dismissedAt, reminderAt, 0);
+        }
+        /** missedAt: the newest message's time when it was last under Missed (it stays there once read, until you answer). */
+        Facts(String id, boolean unread, boolean quiet, boolean newestIncoming, long newestAt, String newestText, long dismissedAt, long reminderAt, long missedAt) {
+            this.id = id; this.unread = unread; this.quiet = quiet; this.newestIncoming = newestIncoming; this.newestAt = newestAt;
+            this.newestText = newestText == null ? "" : newestText; this.dismissedAt = dismissedAt; this.reminderAt = reminderAt; this.missedAt = missedAt;
+        }
     }
-    /** How long until the next step, or -1 once faded. */
-    static long untilNextStage(long elapsed, long newMs, long settledMs) {
-        if (elapsed < newMs) return newMs - elapsed;
-        if (elapsed < newMs + settledMs) return newMs + settledMs - elapsed;
-        return -1;
+    static final class Missed {
+        final String id; final int why; final long at;
+        Missed(String id, int why, long at) { this.id = id; this.why = why; this.at = at; }
+    }
+    /** A message that asks you something: it ends in a question mark, after any emoji (or opens with an inverted one). */
+    static boolean question(String text) {
+        String t = text == null ? "" : text.trim();
+        if (t.startsWith("\u00BF")) return true;
+        while (!t.isEmpty()) {
+            int last = t.codePointBefore(t.length());
+            if (last == '?' || last == 0xFF1F) return true;
+            if (Character.isLetterOrDigit(last) || last == '.' || last == '!') return false;
+            t = t.substring(0, t.length() - Character.charCount(last)).trim();
+        }
+        return false;
+    }
+    /**
+     * Missed, newest first: a reminder you set that's due; else, from the past week and not muted or
+     * snoozed (nor an automated sender, nor a group that isn't talking to you), a chat that's still
+     * unread or was and hasn't been answered, or one whose newest message asks you something you
+     * haven't answered for a few hours. Replying clears it; dismissing hides it until a newer message comes.
+     */
+    static java.util.List<Missed> missed(java.util.List<Facts> chats, long now) {
+        java.util.List<Missed> out = new java.util.ArrayList<>();
+        for (Facts f : chats) {
+            if (f.reminderAt > 0 && f.reminderAt <= now) { out.add(new Missed(f.id, REMINDER, f.reminderAt)); continue; }
+            if (f.quiet || f.newestAt < now - MISSED_DAYS_MS || f.dismissedAt >= f.newestAt) continue;
+            if (f.unread) out.add(new Missed(f.id, UNREAD, f.newestAt));
+            // Read since it was under Missed, but not answered: it stays until you reply or dismiss it.
+            else if (f.newestIncoming && f.missedAt > 0 && f.missedAt >= f.newestAt) out.add(new Missed(f.id, UNANSWERED, f.newestAt));
+            else if (f.newestIncoming && question(f.newestText) && now - f.newestAt >= QUESTION_WAIT_MS) out.add(new Missed(f.id, QUESTION, f.newestAt));
+        }
+        out.sort((a, b) -> Long.compare(b.at, a.at));
+        return out;
     }
 
     /** "This evening" is 6 PM today; from 5:30 PM on, it's 8 AM tomorrow ("tomorrow morning"). */

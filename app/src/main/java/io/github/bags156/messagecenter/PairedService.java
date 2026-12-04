@@ -403,10 +403,13 @@ public final class PairedService extends Service {
                 JSONArray ms=new JSONObject(source.messages(id,"")).optJSONArray("messages");if(ms==null)continue;caughtUp.put(id,times.get(id));
                 int fresh=0;
                 for(int j=0;j<ms.length();j++){JSONObject m=ms.getJSONObject(j);boolean existed=store.message(m,version,false);
-                    if(!existed&&!PairedProtocol.outgoing(m,chat)){fresh++;Nudges.arrived(this,m);}
+                    if(!existed&&!PairedProtocol.outgoing(m,chat)){fresh++;Nudges.arrived(this,m);translateAhead(m);}
                     // Only the last half hour is notified, so a long outage doesn't bring a flood of old alerts.
-                    if(!existed&&!PairedProtocol.outgoing(m,chat)&&PairedProtocol.time(m)>recent&&chat!=null&&chat.optBoolean("unread")&&!quiet(id,m)){autoCopy(m);main.post(()->postConversation(id,m,false,false));}}
+                    if(!existed&&!PairedProtocol.outgoing(m,chat)&&PairedProtocol.time(m)>recent&&chat!=null&&chat.optBoolean("unread")&&!quiet(id,m)){autoCopy(m);main.post(()->postConversation(id,m,false,false));}
+                    // Older ones from the past week aren't alerted one by one, but they're counted for one note saying they came.
+                    else if(!existed&&!PairedProtocol.outgoing(m,chat)&&PairedProtocol.time(m)>System.currentTimeMillis()-EdgePanelPlan.MISSED_DAYS_MS&&chat!=null&&chat.optBoolean("unread")&&!settings.muted(id)&&!settings.snoozed(id))lateArrivals.merge(id,1,Integer::sum);}
                 if(fresh>0)Diagnostics.note("Caught up "+fresh+" missed message"+(fresh==1?"":"s")+" in a chat");}
+            if(!lateArrivals.isEmpty())main.post(this::lateArrivalsNote);EdgePanel.refresh(this);
             try{source.reactivate();}catch(Exception e){Diagnostics.note("Taking the connection back after catching up failed: "+e.getClass().getSimpleName());}
             changed("MESSAGE");
         }
@@ -617,7 +620,7 @@ public final class PairedService extends Service {
             sm.removeLongLivedShortcuts(ids);sm.removeDynamicShortcuts(ids);}catch(Exception ignored){}
     }
     static void clearNotification(Context context,String id) {
-        ChatHeads.read(context,id);EdgeReminders.seen(context,id);EdgePanel.refresh(context);PairedService s=current;if(s!=null)synchronized(s.notified){s.notified.remove(id);}
+        ChatHeads.read(context,id);EdgePanel.refresh(context);PairedService s=current;if(s!=null)synchronized(s.notified){s.notified.remove(id);}
         NotificationManager nm=context.getSystemService(NotificationManager.class);Nudges.cancel(context,id);
         // Cancelling a bubbled chat's notification would also close its bubble; quiet it instead (no dot, out of the shade).
         for(StatusBarNotification n:nm.getActiveNotifications())if(("chat:"+id).equals(n.getTag())&&(n.getNotification().flags&Notification.FLAG_BUBBLE)!=0){
@@ -784,6 +787,30 @@ public final class PairedService extends Service {
     private void translateAhead(JSONObject m){String id=m.optString("conversationID");if(id.equals(ChatBubbles.onScreen()))return;
         try{ArrivalTranslation.start(this,id,m,store.chat(id),()->main.post(()->{if(store!=null&&chatShowing(id))postConversation(id,null,true,false);EdgePanel.refresh(this);}));}
         catch(Exception e){Diagnostics.note("Arriving message left untranslated: "+e.getClass().getSimpleName());}}
+    /** Texts from more than half an hour ago that came in while the connection was down, by chat, for one note about them. */
+    private final java.util.Map<String,Integer> lateArrivals=new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * After the connection was down a while, older texts that came in meanwhile aren't alerted one by
+     * one (a long outage would bring a flood), but they shouldn't arrive silently either: one note says
+     * how many and from whom (as far as notification privacy allows), and opens the unread inbox. They
+     * are under Missed in the side panel too.
+     */
+    private void lateArrivalsNote(){
+        if(lateArrivals.isEmpty()||store==null)return;
+        java.util.Map<String,Integer> late=new java.util.HashMap<>(lateArrivals);lateArrivals.clear();
+        int n=0;java.util.List<String> names=new java.util.ArrayList<>();boolean hidden=false;
+        for(java.util.Map.Entry<String,Integer> e:late.entrySet()){n+=e.getValue();JSONObject chat=store.chat(e.getKey());
+            if(chat!=null&&NotificationPrivacy.showName(this,e.getKey()))names.add(PairedProtocol.title(chat));else hidden=true;}
+        String title=n+(n==1?" text":" texts")+" came in while Message Center was disconnected";
+        String who=names.isEmpty()?"Tap to see them.":String.join(", ",names.subList(0,Math.min(3,names.size())))+(names.size()>3||hidden?" and others":"");
+        try{NotificationManager nm=getSystemService(NotificationManager.class);
+            PendingIntent open=PendingIntent.getActivity(this,0x4876,EdgePanel.openIntent(this),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+            Notification hide=new Notification.Builder(this,MESSAGES).setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentIntent(open).setAutoCancel(true).build();
+            nm.notify("caught-up",1,new Notification.Builder(this,MESSAGES).setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(who)
+                .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(hide).build());
+            Diagnostics.note("Told of "+n+" texts that came in while disconnected");
+        }catch(Exception e){Diagnostics.note("Couldn't post the note about texts that came in while disconnected: "+e.getClass().getSimpleName());}
+    }
     /** Whether this chat's notification is still up. */
     private boolean chatShowing(String id){for(StatusBarNotification n:getSystemService(NotificationManager.class).getActiveNotifications())if(("chat:"+id).equals(n.getTag()))return true;return false;}
     /** Names that count as an @mention of you: Settings → Mention alerts, plus your name as Google lists it. */
