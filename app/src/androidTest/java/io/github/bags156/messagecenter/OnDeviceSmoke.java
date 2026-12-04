@@ -1919,6 +1919,15 @@ public final class OnDeviceSmoke extends Instrumentation {
             for(String id:new String[]{"hourly-unread","edge-hidden","hourly-read"})EdgeReminders.replied(ctx,id);EdgePanel.refresh(ctx);}
     }
 
+    /** A send held for undo says when it's due, so the connection can send it then on its own (the reply window that sent it may be gone). */
+    private void checkHeldSend()throws Exception{android.content.Context ctx=getTargetContext();Outbox box=new Outbox(ctx);long before=System.currentTimeMillis();
+        long already=box.nextHeldAt();JSONObject held=box.add("held-chat","Held for undo","",1500);String id=held.optString("id");
+        try{long at=box.nextHeldAt(),due=box.get(id).optLong("due");
+            check(Outbox.HOLD.equals(box.get(id).optString("state"))&&due>=before+1400,"A send wasn't held for undo");
+            check(at==(already==0?due:Math.min(already,due)),"A held send doesn't say when it's due ("+(at-before)+" ms)");
+        }finally{box.remove(id);}
+        check(box.nextHeldAt()==already,"A removed held send still counts as held");}
+
     private void checkCallButton(PairedActivity a)throws Exception{
         // The chat's Call button: allowed to place calls, it rings them straight away; not allowed (once asked), it opens the phone app with their number in.
         android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
@@ -3198,6 +3207,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkBubbleStepsAside((PairedActivity)activity);
         checkEdgePanel((PairedActivity)activity);
         checkCallButton((PairedActivity)activity);
+        checkHeldSend();
         result.putString("stream","MESSAGE_CENTER_SMOKE_PASS: hourly unread pill, five-minute expiry, unread-only inbox; SPEED "+openAndBack+" END_SPEED (voice off screen: "+voiceOffScreen+"), sent text stays put, contact as text, contacts listed once, pins and who's this, emoji picker tabs and search, notes, chat menu sheet, inbox menu sheet, dialog look, settings pages, send while loading, lock screen previews, hold a link, gifs keep playing, sent photos kept, snooze until quiet, bubble steps aside in its open chat, notification privacy, "+speed+", JNI, Keystore, history conflict, ID deduplication, activity launch, bubble chat render with attachments, failed retry, outbox, link, voice transcript, search, code chip, starred, scheduled, preview-only media, location, group events, photo fetch state, placeholder previews, screenshots allowed, backup, addresses, chat background, smart taps, scroll anchoring (chat + inbox), message effects and invisible ink, shared photos/links/files, contact search, voice message cards, sending photos (sized to fit), sending videos (compressed, upright, mono for MMS), iPhone stickers and Genmoji (4:4:4 + monochrome, sandboxed)\n");finish(Activity.RESULT_OK,result);
     }catch(Throwable e){StringBuilder where=new StringBuilder();for(StackTraceElement f:e.getStackTrace())if(f.getClassName().contains("OnDeviceSmoke")&&where.length()<200)where.append(" at ").append(f.getMethodName()).append(':').append(f.getLineNumber());
         result.putString("stream","MESSAGE_CENTER_SMOKE_FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+where+"\n");finish(Activity.RESULT_CANCELED,result);}}

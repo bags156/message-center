@@ -261,6 +261,13 @@ final class Outbox {
      * The next message to send automatically, or null. Unsure and failed items wait for the person.
      * Anything after a text that's still translating in the same chat waits for it, so they arrive in order.
      */
+    /** When the first message held for undo is due to go, or 0 if none is held. */
+    synchronized long nextHeldAt() {
+        long at = 0;
+        for (JSONObject o : all()) { long due = o.optLong("due"); if (HOLD.equals(o.optString("state")) && due > 0 && (at == 0 || due < at)) at = due; }
+        return at;
+    }
+
     synchronized JSONObject next() {
         long now = System.currentTimeMillis(); java.util.Set<String> translating = new java.util.HashSet<>();
         for (JSONObject o : all()) { String state = o.optString("state");

@@ -1086,8 +1086,15 @@ public final class PairedService extends Service {
             flushMediaOutbox();}});}});
     }
     /** Sends saved messages one at a time, oldest first, while connected. */
+    /**
+     * A message held for undo goes when its time is up, from here, whether or not the window it was
+     * sent from is still open (the side panel's reply window closes after you send; a translated
+     * message can finish translating after you've left). It used to wait for the app to be opened.
+     */
+    private final Runnable releaseHeld=this::flushOutbox;
+    private void scheduleHeld(){long at=outbox.nextHeldAt();main.removeCallbacks(releaseHeld);if(at>0)main.postDelayed(releaseHeld,Math.max(0,at-System.currentTimeMillis())+100);}
     private void flushOutbox() {
-        if(flushing||!ready)return;JSONObject o=outbox.next();if(o==null)return;
+        if(flushing||!ready)return;JSONObject o=outbox.next();if(o==null){scheduleHeld();return;}
         String id=o.optString("id");JSONObject chat=store.chat(o.optString("chat"));
         if(chat==null){outbox.setState(id,Outbox.FAILED,"This conversation isn't synced yet. Open it, then retry.");changed("OUTBOX");main.post(this::flushOutbox);return;}
         flushing=true;outbox.setState(id,Outbox.SENDING,"");changed("OUTBOX");
