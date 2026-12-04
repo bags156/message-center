@@ -2,7 +2,7 @@ name: libgm bump
 
 # Prints the bridge's go.mod and go.sum after moving libgm to a given upstream commit, so the
 # update can be committed as plain files (the sandbox the app is developed in can't reach the
-# Go module proxy). Runs only when this file changes on a branch.
+# Go module proxy). Runs only when this file changes on a branch (run 2).
 on:
   push:
     branches-ignore: [main]

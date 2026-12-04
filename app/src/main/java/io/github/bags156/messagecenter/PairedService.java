@@ -300,6 +300,7 @@ public final class PairedService extends Service {
                     changed(kind);
                 }
                 case "AUTH_REQUIRED" -> {ready=false;stopAutoReconnect();getSharedPreferences("paired",MODE_PRIVATE).edit().putBoolean("enabled",false).apply();update("Google session expired. Sign in again.");}
+                case "RELINK" -> {ready=false;stopAutoReconnect();getSharedPreferences("paired",MODE_PRIVATE).edit().putBoolean("enabled",false).apply();Diagnostics.note("Phone refused this pairing; needs pairing again");update("Your phone stopped accepting this pairing. Sign in again to pair.");}
                 case "DISCONNECTED" -> {ready=false;update("Connection ended • reconnecting on its own");main.post(()->scheduleAutoReconnect("connection ended"));}
                 // This phone can't reach Google (weak signal, a network change): a fresh connection is tried soon, and
                 // again as soon as the network looks better (see the network watcher).

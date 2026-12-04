@@ -1646,13 +1646,25 @@ public final class OnDeviceSmoke extends Instrumentation {
             java.util.List<TaskApps.App> taskApps=TaskApps.installed(ctx),anyApps=TaskApps.anyApp(ctx);note("PROBE task apps: "+taskApps.size()+" of "+anyApps.size()+" that take text");
             check(TaskApps.task("Bring chairs","Message","Riley","")[1].contains("— Riley"),"A task doesn't say who sent the message");
             // The second row: the ones used most, under the first row, most used first.
-            java.util.List<android.view.accessibility.AccessibilityNodeInfo> heart=root.findAccessibilityNodeInfosByText("❤️"),fire=root.findAccessibilityNodeInfosByText("🔥"),pray=root.findAccessibilityNodeInfosByText("🙏");
-            check(!fire.isEmpty()&&!pray.isEmpty(),"The menu has no row of your most-used reactions");
-            android.graphics.Rect h=new android.graphics.Rect(),f=new android.graphics.Rect(),p=new android.graphics.Rect();heart.get(0).getBoundsInScreen(h);fire.get(0).getBoundsInScreen(f);pray.get(0).getBoundsInScreen(p);
-            check(f.top>=h.bottom-2&&f.left<p.left,"Your most-used reactions aren't a second row, most used first");
+            // Read where they are only once the sheet has stopped sliding in: positions read mid-animation came from
+            // different frames and made this check fail now and then.
+            android.graphics.Rect[] at=settledBounds(new String[]{"❤️","🔥","🙏"},4000);
+            check(at!=null,"The menu has no row of your most-used reactions");
+            android.graphics.Rect h=at[0],f=at[1],p=at[2];
+            check(f.top>=h.bottom-2&&f.left<p.left,"Your most-used reactions aren't a second row, most used first ("+h+" "+f+" "+p+")");
             shoot("shot-message-menu");
             getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);Thread.sleep(400);}
         finally{used.edit().clear().commit();onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("menu-check");}}}
+    /** Screen bounds of the first node showing each text, once two reads 150 ms apart agree (nothing still moving); null if one is missing. */
+    private android.graphics.Rect[] settledBounds(String[] texts,long timeoutMs)throws Exception{
+        long end=System.currentTimeMillis()+timeoutMs;android.graphics.Rect[] last=null;
+        while(System.currentTimeMillis()<end){
+            android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();android.graphics.Rect[] now=new android.graphics.Rect[texts.length];boolean all=root!=null;
+            for(int i=0;all&&i<texts.length;i++){java.util.List<android.view.accessibility.AccessibilityNodeInfo> hits=root.findAccessibilityNodeInfosByText(texts[i]);
+                if(hits.isEmpty()){all=false;break;}now[i]=new android.graphics.Rect();hits.get(0).getBoundsInScreen(now[i]);}
+            if(all&&last!=null&&java.util.Arrays.equals(now,last))return now;
+            last=all?now:null;Thread.sleep(150);}
+        return last;}
     private static android.view.View described(android.view.View v,String what){if(what.contentEquals(String.valueOf(v.getContentDescription())))return v;
         if(v instanceof android.view.ViewGroup)for(int i=0;i<((android.view.ViewGroup)v).getChildCount();i++){android.view.View hit=described(((android.view.ViewGroup)v).getChildAt(i),what);if(hit!=null)return hit;}return null;}
     /** Drags a chat head onto the × with real touches, to wherever the × shows up on screen. */

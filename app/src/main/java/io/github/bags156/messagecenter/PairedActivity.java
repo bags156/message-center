@@ -173,7 +173,8 @@ public class PairedActivity extends Activity {
         if(state==null&&!bubble())receiveShare(getIntent());
         if(state==null&&!bubble()&&"settings".equals(getIntent().getStringExtra("open")))openSettings();
         if(state==null&&MessagesWidget.NEW_CHAT.equals(getIntent().getAction()))newMessage();
-        if(HourlyUnread.OPEN.equals(getIntent().getAction()))openUnread();
+        // Only a fresh launch from the pill opens Unread; when Android restores the app, you're put back where you were.
+        if(state==null&&HourlyUnread.OPEN.equals(getIntent().getAction()))openUnread();
         HourlyUnread.schedule(this);
         if(new SessionVault(this).exists() && getSharedPreferences("paired",MODE_PRIVATE).getBoolean("enabled",true))PairedService.start(this);
     }
