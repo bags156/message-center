@@ -1818,6 +1818,28 @@ public final class OnDeviceSmoke extends Instrumentation {
      * A chat's bubble steps aside while that chat is open in the full app and comes back, quiet
      * and collapsed, once you've left it; leaving a chat that had no bubble doesn't make one.
      */
+    private void checkCallButton(PairedActivity a)throws Exception{
+        // The chat's Call button: allowed to place calls, it rings them straight away; not allowed (once asked), it opens the phone app with their number in.
+        android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
+        try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'ring-chat',name:'Pat Ringer',status:'ACTIVE',participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'ring-person',number:'+15550142222'},fullName:'Pat Ringer'}]}").put("lastMessageTimestamp",now*1000));}
+        Intent[] rang={null};ActivityMonitor watch=new ActivityMonitor(){@Override public ActivityResult onStartActivity(Intent intent){
+            if(Intent.ACTION_CALL.equals(intent.getAction())||Intent.ACTION_DIAL.equals(intent.getAction())){rang[0]=intent;return new ActivityResult(Activity.RESULT_CANCELED,null);}return null;}};
+        addMonitor(watch);
+        android.content.SharedPreferences prefs=ctx.getSharedPreferences("paired",0);boolean asked=prefs.getBoolean(CallPlan.ASKED,false);
+        try{runOnMainSync(()->{try{method("thread",String.class).invoke(a,"ring-chat");}catch(Exception e){throw new RuntimeException(e);}});Thread.sleep(600);waitForIdleSync();
+            if(ctx.checkSelfPermission(android.Manifest.permission.CALL_PHONE)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+                prefs.edit().putBoolean(CallPlan.ASKED,true).commit();
+                android.view.View button=described(a,"Call");check(button!=null,"The chat has no Call button");android.graphics.Rect r=placed(button);press(r.exactCenterX(),r.exactCenterY());
+                check(waitUntil(()->rang[0]!=null,3000),"Not allowed to place calls, the Call button did nothing");
+                check(Intent.ACTION_DIAL.equals(rang[0].getAction())&&"+15550142222".equals(rang[0].getData().getSchemeSpecificPart()),"Not allowed to place calls, the Call button didn't open the phone app with their number ("+rang[0]+")");
+                rang[0]=null;shell("pm grant "+ctx.getPackageName()+" android.permission.CALL_PHONE");
+                check(waitUntil(()->ctx.checkSelfPermission(android.Manifest.permission.CALL_PHONE)==android.content.pm.PackageManager.PERMISSION_GRANTED,3000),"Couldn't allow placing calls on the test phone");}
+            android.view.View button=described(a,"Call");check(button!=null,"The chat has no Call button");android.graphics.Rect r=placed(button);press(r.exactCenterX(),r.exactCenterY());
+            check(waitUntil(()->rang[0]!=null,3000),"Allowed to place calls, the Call button did nothing");
+            check(Intent.ACTION_CALL.equals(rang[0].getAction())&&"+15550142222".equals(rang[0].getData().getSchemeSpecificPart()),"The Call button didn't ring them straight away ("+rang[0]+")");
+        }finally{removeMonitor(watch);prefs.edit().putBoolean(CallPlan.ASKED,asked).commit();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("ring-chat");}onMainCall(()->method("inbox").invoke(a));waitForIdleSync();}
+    }
+
     /**
      * The side panel: off until turned on (and turned off once for people 1.5.106 turned it on for); the
      * count on the handle (unread, not private) can be turned off; a real swipe in from its handle (through
@@ -3073,6 +3095,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkSentTextStays((PairedActivity)activity);
         checkBubbleStepsAside((PairedActivity)activity);
         checkEdgePanel((PairedActivity)activity);
+        checkCallButton((PairedActivity)activity);
         result.putString("stream","MESSAGE_CENTER_SMOKE_PASS: hourly unread pill, five-minute expiry, unread-only inbox; SPEED "+openAndBack+" END_SPEED (voice off screen: "+voiceOffScreen+"), sent text stays put, contact as text, contacts listed once, pins and who's this, emoji picker tabs and search, notes, chat menu sheet, inbox menu sheet, dialog look, settings pages, send while loading, lock screen previews, hold a link, gifs keep playing, sent photos kept, snooze until quiet, bubble steps aside in its open chat, notification privacy, "+speed+", JNI, Keystore, history conflict, ID deduplication, activity launch, bubble chat render with attachments, failed retry, outbox, link, voice transcript, search, code chip, starred, scheduled, preview-only media, location, group events, photo fetch state, placeholder previews, screenshots allowed, backup, addresses, chat background, smart taps, scroll anchoring (chat + inbox), message effects and invisible ink, shared photos/links/files, contact search, voice message cards, sending photos (sized to fit), sending videos (compressed, upright, mono for MMS), iPhone stickers and Genmoji (4:4:4 + monochrome, sandboxed)\n");finish(Activity.RESULT_OK,result);
     }catch(Throwable e){StringBuilder where=new StringBuilder();for(StackTraceElement f:e.getStackTrace())if(f.getClassName().contains("OnDeviceSmoke")&&where.length()<200)where.append(" at ").append(f.getMethodName()).append(':').append(f.getLineNumber());
         result.putString("stream","MESSAGE_CENTER_SMOKE_FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+where+"\n");finish(Activity.RESULT_CANCELED,result);}}

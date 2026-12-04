@@ -23,6 +23,9 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Calls in chats (off until you allow it): calls with the person show as quiet lines in their chat. -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <!-- The Call button rings them straight away (asked for the first time it's pressed). -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Text on arrival: noticing you've arrived somewhere while the phone is in your pocket (only places you set up). -->
