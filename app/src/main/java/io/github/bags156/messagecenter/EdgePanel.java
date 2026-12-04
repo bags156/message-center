@@ -329,8 +329,8 @@ final class EdgePanel {
         if (inset == 0) { barAt.setMarginEnd(right ? dp(c, 2) : 0); barAt.setMarginStart(right ? 0 : dp(c, 2)); }
         root.addView(bar, barAt);
         tab = new LinearLayout(c); tab.setOrientation(LinearLayout.VERTICAL); tab.setGravity(Gravity.CENTER_HORIZONTAL); tab.setVisibility(View.GONE);
-        float r = dp(c, 28); GradientDrawable tabLook = new GradientDrawable(); tabLook.setColor(0xff161a21);
-        tabLook.setCornerRadii(inset > 0 ? new float[]{r, r, r, r, r, r, r, r} : right ? new float[]{r, r, 0, 0, 0, 0, r, r} : new float[]{0, 0, r, r, r, r, 0, 0});
+        float curve = dp(c, 28); GradientDrawable tabLook = new GradientDrawable(); tabLook.setColor(0xff161a21);
+        tabLook.setCornerRadii(inset > 0 ? new float[]{curve, curve, curve, curve, curve, curve, curve, curve} : right ? new float[]{curve, curve, 0, 0, 0, 0, curve, curve} : new float[]{0, 0, curve, curve, curve, curve, 0, 0});
         tab.setBackground(tabLook); tab.setElevation(dp(c, 6));
         root.addView(tab, new FrameLayout.LayoutParams(-1, -1));
         badge = new TextView(c); badge.setTextColor(Color.WHITE); badge.setTextSize(10); badge.setTypeface(Typeface.DEFAULT, Typeface.BOLD); badge.setGravity(Gravity.CENTER);
