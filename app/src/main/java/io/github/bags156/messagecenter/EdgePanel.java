@@ -35,18 +35,20 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The unread side panel: a slim handle on one edge of the screen, over any app. Swipe in from it
- * (or tap it) and a panel slides out with your unread conversations; tap one to reply in a small
- * floating window, or open them all in the app. The handle shows how many are unread, and you can
- * hold it and slide it up or down. Off until turned on; needs "display over other apps" (as chat
- * heads do). Its short stretch of the edge is kept from Android's Back gesture, which works as
- * usual everywhere else.
+ * The side panel: a slim handle on the screen, over any app. Swipe in from it (or tap it) and a
+ * panel slides out with your conversations, pinned ones first and the rest newest first, unread
+ * ones highlighted; tap one to reply in a small floating window, or open the app. The handle can show how many are unread, and you can
+ * drag it anywhere: let go near an edge and it sits flush with it. Off until turned on; needs
+ * "display over other apps" (as chat heads do). Its short stretch of the edge is kept from Android's
+ * Back gesture, which works as usual everywhere else.
  */
 final class EdgePanel {
     private EdgePanel() {}
     /** Opens the inbox showing unread conversations only (PairedActivity). */
     static final String OPEN = "io.github.bags156.messagecenter.OPEN_UNREAD";
-    static final String KEY = "edge_panel", SIDE = "edge_side", SPOT = "edge_y";
+    static final String KEY = "edge_panel", SIDE = "edge_side", SPOT = "edge_y", IN = "edge_in", COUNT = "edge_count";
+    /** Set once the panel has been put back to off (1.5.106 turned it on for people who'd had the pill). */
+    private static final String DEFAULT_OFF = "edge_default_off";
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final ExecutorService reads = Executors.newSingleThreadExecutor();
     private static Context app;
@@ -57,30 +59,39 @@ final class EdgePanel {
     private static LinearLayout panel;
     private static BroadcastReceiver watcher;
     private static List<JSONObject> conversations = new ArrayList<>();
-    private static int count;
+    /** Unread chats on the handle (not muted or snoozed ones), and all unread for the panel's title. */
+    private static int count, unread;
+    /** Conversations listed besides the pinned ones. */
+    static final int LIMIT = 50;
 
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("paired", Context.MODE_PRIVATE); }
     static boolean enabled(Context c) { return prefs(c).getBoolean(KEY, false); }
     static boolean onRight(Context c) { return !"left".equals(prefs(c).getString(SIDE, "right")); }
     /** How far down the edge the handle sits, as a percent of the screen's height. */
     static int spot(Context c) { return EdgePanelPlan.clampSpot(prefs(c).getInt(SPOT, EdgePanelPlan.DEFAULT_SPOT)); }
+    /** How far in from its edge, in thousandths of the screen's width; 0 is flush with the edge. */
+    static int insetShare(Context c) { return Math.max(0, Math.min(500, prefs(c).getInt(IN, 0))); }
+    /** Whether the handle shows the number of unread chats. */
+    static boolean showsCount(Context c) { return prefs(c).getBoolean(COUNT, true); }
     static boolean overlayAllowed(Context c) { return Settings.canDrawOverlays(c); }
     static boolean showing() { return handle != null; }
     static boolean panelOpen() { return panel != null; }
 
     static void setEnabled(Context c, boolean on) { prefs(c).edit().putBoolean(KEY, on).apply(); show(c); }
-    static void setSide(Context c, boolean right) { prefs(c).edit().putString(SIDE, right ? "right" : "left").apply(); show(c); }
-    static void resetSpot(Context c) { prefs(c).edit().remove(SPOT).apply(); show(c); }
+    static void setSide(Context c, boolean right) { prefs(c).edit().putString(SIDE, right ? "right" : "left").remove(IN).apply(); show(c); }
+    static void resetSpot(Context c) { prefs(c).edit().remove(SPOT).remove(IN).remove(SIDE).apply(); show(c); }
+    static void setShowsCount(Context c, boolean on) { prefs(c).edit().putBoolean(COUNT, on).apply(); main.post(EdgePanel::showCount); }
 
     /**
-     * People who had the hourly unread pill (now gone) get this instead, and what the pill left
-     * behind is cleared: its settings, its notification category and any alarm still set.
+     * The panel is off until you turn it on: once, it's put back to off for people 1.5.106 turned it
+     * on for because they'd had the hourly unread pill. What the pill left behind is cleared: its
+     * settings, its notification category and any alarm still set.
      */
     static void migrate(Context context) {
         Context c = context.getApplicationContext(); SharedPreferences p = prefs(c);
+        if (!p.getBoolean(DEFAULT_OFF, false)) { p.edit().putBoolean(KEY, false).putBoolean(DEFAULT_OFF, true).apply(); hide(); }
         if (!p.contains("hourly_unread") && !p.contains("hourly_width")) return;
         SharedPreferences.Editor edit = p.edit();
-        if (p.getBoolean("hourly_unread", false) && !p.contains(KEY)) edit.putBoolean(KEY, true);
         for (String k : new String[]{"hourly_unread", "hourly_camera", "hourly_width", "hourly_height", "hourly_x", "hourly_y", "hourly_radius", "hourly_opacity"}) edit.remove(k);
         edit.apply();
         c.getSharedPreferences("hourly-unread", Context.MODE_PRIVATE).edit().clear().apply();
@@ -93,7 +104,7 @@ final class EdgePanel {
                 android.app.PendingIntent.FLAG_NO_CREATE | android.app.PendingIntent.FLAG_IMMUTABLE);
             if (old != null) { alarms.cancel(old); old.cancel(); }
         }
-        Diagnostics.note("Hourly unread pill replaced by the side panel");
+        Diagnostics.note("Hourly unread pill removed");
     }
 
     /** Puts the handle up, or takes it down, to match the setting and permission. Any thread. */
@@ -120,33 +131,42 @@ final class EdgePanel {
         Context c = context.getApplicationContext();
         if (handle == null && panel == null) return;
         reads.execute(() -> {
-            List<JSONObject> chats; int quiet;
-            try { chats = unreadChats(c); quiet = 0; for (JSONObject chat : chats) if (quietChat(c, chat)) quiet++; }
-            catch (Exception e) { Diagnostics.note("Side panel couldn't count unread chats: " + e.getClass().getSimpleName()); return; }
-            int loud = chats.size() - quiet;
+            List<JSONObject> chats = new ArrayList<>(); int loud = 0, all = 0;
+            try {
+                ChatSettings settings = new ChatSettings(c); int others = 0;
+                for (JSONObject chat : panelChats(c, settings)) {
+                    boolean pinned = settings.pinned(chat);
+                    if (settings.unread(chat)) { all++; if (!quietChat(c, chat)) loud++; }
+                    if (pinned || others++ < LIMIT) chats.add(chat);
+                }
+            } catch (Exception e) { Diagnostics.note("Side panel couldn't list chats: " + e.getClass().getSimpleName()); return; }
+            int counted = loud, total = all; String drawn = key(c, chats);
             main.post(() -> {
-                boolean changed = !key(chats).equals(key(conversations));
-                conversations = chats; count = loud; showCount();
+                boolean changed = !drawn.equals(key(c, conversations));
+                conversations = chats; count = counted; unread = total; showCount();
                 if (panel != null && changed) { closePanel(); openPanel(c, onRight(c), false); }
             });
         });
     }
 
-    private static String key(List<JSONObject> chats) {
+    private static String key(Context c, List<JSONObject> chats) {
+        ChatSettings settings = new ChatSettings(c);
         StringBuilder k = new StringBuilder();
-        for (JSONObject chat : chats) k.append(chat.optString("conversationID")).append('@').append(PairedProtocol.time(chat)).append('\n');
+        for (JSONObject chat : chats) k.append(chat.optString("conversationID")).append('@').append(PairedProtocol.time(chat))
+            .append(settings.unread(chat) ? 'u' : '-').append(settings.pinned(chat) ? 'p' : '-').append('\n');
         return k.toString();
     }
-    /** Unread chats, newest first; a chat snoozed privately (visitors around, say) is left out entirely. */
-    private static List<JSONObject> unreadChats(Context c) {
-        ChatSettings settings = new ChatSettings(c);
+    /**
+     * Your conversations, as the inbox has them: pinned first, then the rest newest first. A chat
+     * snoozed privately (visitors around, say) is left out entirely.
+     */
+    private static List<JSONObject> panelChats(Context c, ChatSettings settings) {
         PairedStore shared = PairedService.sharedStore(), own = shared == null ? new PairedStore(c) : null;
         PairedStore store = shared == null ? own : shared;
         try {
             List<JSONObject> result = new ArrayList<>();
-            for (JSONObject chat : store.chats("", 1))
-                if (settings.unread(chat) && !settings.snoozedPrivately(chat.optString("conversationID"))) result.add(chat);
-            return result;
+            for (JSONObject chat : store.chats("", 1)) if (!settings.snoozedPrivately(chat.optString("conversationID"))) result.add(chat);
+            return InboxOrder.sort(result, settings::pinned);
         } finally { if (own != null) own.close(); }
     }
     /** Muted or snoozed: listed in the panel, but not counted on the handle (it shouldn't nag about them). */
@@ -162,22 +182,24 @@ final class EdgePanel {
         boolean right = onRight(c);
         android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
         android.graphics.Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-        int screenH = metrics.getBounds().height(), w = dp(c, EdgePanelPlan.TOUCH_DP), h = dp(c, EdgePanelPlan.HEIGHT_DP);
+        int screenW = metrics.getBounds().width(), screenH = metrics.getBounds().height(), w = dp(c, EdgePanelPlan.TOUCH_DP), h = dp(c, EdgePanelPlan.HEIGHT_DP);
+        int inset = EdgePanelPlan.inset(insetShare(c), w, screenW);
         FrameLayout root = new FrameLayout(c);
         bar = new View(c);
-        FrameLayout.LayoutParams barAt = new FrameLayout.LayoutParams(dp(c, 5), dp(c, 64), Gravity.CENTER_VERTICAL | (right ? Gravity.END : Gravity.START));
-        barAt.setMarginEnd(right ? dp(c, 2) : 0); barAt.setMarginStart(right ? 0 : dp(c, 2));
+        // On the edge, the bar hugs it; placed elsewhere, it's in the middle of its touch area.
+        FrameLayout.LayoutParams barAt = new FrameLayout.LayoutParams(dp(c, 5), dp(c, 64), Gravity.CENTER_VERTICAL | (inset > 0 ? Gravity.CENTER_HORIZONTAL : right ? Gravity.END : Gravity.START));
+        if (inset == 0) { barAt.setMarginEnd(right ? dp(c, 2) : 0); barAt.setMarginStart(right ? 0 : dp(c, 2)); }
         root.addView(bar, barAt);
         badge = new TextView(c); badge.setTextColor(Color.WHITE); badge.setTextSize(10); badge.setTypeface(Typeface.DEFAULT, Typeface.BOLD); badge.setGravity(Gravity.CENTER);
         GradientDrawable dot = new GradientDrawable(); dot.setShape(GradientDrawable.OVAL); dot.setColor(0xff3b82f6); badge.setBackground(dot);
         FrameLayout.LayoutParams badgeAt = new FrameLayout.LayoutParams(dp(c, 18), dp(c, 18), Gravity.TOP | (right ? Gravity.END : Gravity.START));
         badgeAt.topMargin = dp(c, 10); root.addView(badge, badgeAt);
-        root.setContentDescription("Unread side panel. Swipe in or tap to open; hold and slide to move it.");
+        root.setContentDescription("Side panel. Swipe in or tap to open; drag to move it.");
         root.setOnTouchListener(new Gesture(c, right));
         // Keep this stretch of the edge for the panel, not Android's Back swipe.
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.setSystemGestureExclusionRects(Collections.singletonList(new Rect(0, 0, r - l, b - t))));
         WindowManager.LayoutParams p = overlay(w, h);
-        p.gravity = Gravity.TOP | (right ? Gravity.RIGHT : Gravity.LEFT);
+        p.gravity = Gravity.TOP | (right ? Gravity.RIGHT : Gravity.LEFT); p.x = inset;
         p.y = EdgePanelPlan.top(screenH, safe.top, safe.bottom, h, spot(c));
         p.setTitle("Message Center unread side panel handle");
         try { windows.addView(root, p); handle = root; showCount(); }
@@ -194,41 +216,58 @@ final class EdgePanel {
         if (handle == null || app == null) return;
         GradientDrawable look = new GradientDrawable(); look.setCornerRadius(dp(app, 3));
         look.setColor(count > 0 ? 0xcc8eb8ff : 0x66a8b0bc); bar.setBackground(look);
-        badge.setVisibility(count > 0 ? View.VISIBLE : View.GONE); badge.setText(count > 99 ? "99+" : String.valueOf(count));
+        badge.setVisibility(count > 0 && showsCount(app) ? View.VISIBLE : View.GONE); badge.setText(count > 99 ? "99+" : String.valueOf(count));
         handle.setContentDescription((count == 0 ? "No unread conversations" : count + (count == 1 ? " unread conversation" : " unread conversations"))
-            + ". Unread side panel: swipe in or tap to open.");
+            + ". Side panel: swipe in or tap to open.");
     }
 
-    /** Swipe inward or tap: open. Hold, then slide: move it up or down the edge. */
+    /**
+     * Swipe inward or tap: open. Drag any other way (or hold, then drag): move it anywhere. Let go near
+     * an edge and it sits flush with it; anywhere else, it stays where it was dropped.
+     */
     private static final class Gesture implements View.OnTouchListener {
         private final Context c; private final boolean right;
-        private float downX, downY; private int startY; private boolean opened, moving;
-        private final Runnable hold = () -> { moving = true; if (handle != null) handle.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); };
+        private float downX, downY; private int startX, startY; private boolean opened, moving;
+        private final Runnable hold = () -> startMoving();
         Gesture(Context c, boolean right) { this.c = c; this.right = right; }
+        private void startMoving() {
+            if (moving || opened) return;
+            moving = true; main.removeCallbacks(hold);
+            if (handle != null) handle.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        }
         @Override public boolean onTouch(View v, MotionEvent e) {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN -> {
                     downX = e.getRawX(); downY = e.getRawY(); opened = false; moving = false;
-                    startY = ((WindowManager.LayoutParams) v.getLayoutParams()).y;
+                    WindowManager.LayoutParams p = (WindowManager.LayoutParams) v.getLayoutParams(); startX = p.x; startY = p.y;
                     main.postDelayed(hold, android.view.ViewConfiguration.getLongPressTimeout());
                 }
                 case MotionEvent.ACTION_MOVE -> {
                     float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                    if (!moving && !opened) {
+                        int what = EdgePanelPlan.drag(right, dx, dy, dp(c, 16), dp(c, 12));
+                        if (what == EdgePanelPlan.OPEN) { opened = true; main.removeCallbacks(hold); openPanel(c, right, true); }
+                        else if (what == EdgePanelPlan.MOVE) startMoving();
+                    }
                     if (moving) {
                         WindowManager.LayoutParams p = (WindowManager.LayoutParams) v.getLayoutParams();
-                        p.y = Math.max(0, startY + Math.round(dy));
+                        android.graphics.Rect screen = windows.getCurrentWindowMetrics().getBounds();
+                        // x counts in from the handle's own edge, so a drag toward the middle adds to it on either side.
+                        p.x = Math.max(0, Math.min(screen.width() - v.getWidth(), startX + Math.round(right ? -dx : dx)));
+                        p.y = Math.max(0, Math.min(screen.height() - v.getHeight(), startY + Math.round(dy)));
                         try { windows.updateViewLayout(v, p); } catch (RuntimeException ignored) { /* detached */ }
-                    } else if (!opened && EdgePanelPlan.inward(right, dx, dy, dp(c, 16))) {
-                        opened = true; main.removeCallbacks(hold); openPanel(c, right, true);
-                    } else if (Math.abs(dy) > dp(c, 12) || Math.abs(dx) > dp(c, 12)) main.removeCallbacks(hold);
+                    }
                 }
                 case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     main.removeCallbacks(hold);
                     if (moving) {
                         moving = false;
-                        android.view.WindowMetrics m = windows.getCurrentWindowMetrics();
-                        int y = ((WindowManager.LayoutParams) v.getLayoutParams()).y;
-                        prefs(c).edit().putInt(SPOT, EdgePanelPlan.spotFor(y, v.getHeight(), m.getBounds().height())).apply();
+                        android.graphics.Rect screen = windows.getCurrentWindowMetrics().getBounds();
+                        WindowManager.LayoutParams p = (WindowManager.LayoutParams) v.getLayoutParams();
+                        int left = right ? screen.width() - v.getWidth() - p.x : p.x;
+                        EdgePanelPlan.Across at = EdgePanelPlan.across(left, v.getWidth(), screen.width(), dp(c, 28));
+                        prefs(c).edit().putString(SIDE, at.right ? "right" : "left").putInt(IN, EdgePanelPlan.insetShare(at.inset, screen.width()))
+                            .putInt(SPOT, EdgePanelPlan.spotFor(p.y, v.getHeight(), screen.height())).apply();
                         show(c);
                     } else if (!opened && e.getActionMasked() == MotionEvent.ACTION_UP
                             && Math.abs(e.getRawX() - downX) < dp(c, 12) && Math.abs(e.getRawY() - downY) < dp(c, 12)) {
@@ -253,33 +292,35 @@ final class EdgePanel {
         android.graphics.Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
         int screenW = metrics.getBounds().width(), screenH = metrics.getBounds().height();
         int width = Math.min(dp(c, 320), screenW - safe.left - safe.right - dp(c, 32));
-        int rows = Math.max(1, Math.min(6, conversations.size()));
+        int rows = Math.max(1, Math.min(7, conversations.size()));
         int height = Math.min(dp(c, 104 + rows * 56), screenH - safe.top - safe.bottom - dp(c, 32));
         if (width < dp(c, 180) || height < dp(c, 150)) return;
         LinearLayout card = new LinearLayout(c); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(c, 6), dp(c, 4), dp(c, 6), dp(c, 6));
         GradientDrawable bg = new GradientDrawable(); bg.setColor(0xff171b22); bg.setCornerRadius(dp(c, 22)); bg.setStroke(1, 0x18ffffff); card.setBackground(bg); card.setElevation(dp(c, 8));
         LinearLayout top = new LinearLayout(c); top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text(c, conversations.isEmpty() ? "All caught up" : "Unread · " + conversations.size(), 16, Color.WHITE, true); title.setPadding(dp(c, 12), 0, 0, 0);
+        TextView title = text(c, unread == 0 ? "Messages" : "Messages · " + unread + " unread", 16, Color.WHITE, true); title.setPadding(dp(c, 12), 0, 0, 0);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        top.addView(control(c, R.drawable.ic_close, "Close unread panel", EdgePanel::closePanel), new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48)));
+        top.addView(control(c, R.drawable.ic_close, "Close side panel", EdgePanel::closePanel), new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48)));
         card.addView(top);
         ScrollView list = new ScrollView(c); LinearLayout items = new LinearLayout(c); items.setOrientation(LinearLayout.VERTICAL); list.addView(items);
         if (conversations.isEmpty()) {
-            TextView empty = text(c, "Nothing unread right now.", 14, 0xffaeb8c9, false); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(c, 12), dp(c, 20), dp(c, 12), dp(c, 20)); items.addView(empty);
+            TextView empty = text(c, "No conversations yet.", 14, 0xffaeb8c9, false); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(c, 12), dp(c, 20), dp(c, 12), dp(c, 20)); items.addView(empty);
         }
         for (JSONObject chat : conversations) items.addView(chatRow(c, chat));
         card.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
-        TextView inbox = text(c, "Open unread inbox", 14, 0xff8eb8ff, true); inbox.setGravity(Gravity.CENTER); inbox.setMinimumHeight(dp(c, 48)); inbox.setBackground(selectable(c));
-        inbox.setOnClickListener(v -> { closePanel(); try { c.startActivity(openIntent(c)); } catch (Exception e) { Toast.makeText(c, "Message Center couldn't be opened.", Toast.LENGTH_SHORT).show(); } });
+        boolean anyUnread = unread > 0;
+        TextView inbox = text(c, anyUnread ? "Open unread inbox" : "Open Message Center", 14, 0xff8eb8ff, true); inbox.setGravity(Gravity.CENTER); inbox.setMinimumHeight(dp(c, 48)); inbox.setBackground(selectable(c));
+        inbox.setOnClickListener(v -> { closePanel(); try { c.startActivity(anyUnread ? openIntent(c) : appIntent(c)); } catch (Exception e) { Toast.makeText(c, "Message Center couldn't be opened.", Toast.LENGTH_SHORT).show(); } });
         card.addView(inbox);
         // A tap anywhere else closes it; so does the screen turning off.
         card.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { closePanel(); return true; } return false; });
         WindowManager.LayoutParams p = overlay(width, height);
         p.flags |= WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
-        p.gravity = Gravity.TOP | (right ? Gravity.RIGHT : Gravity.LEFT); p.x = dp(c, 10);
+        int handleInset = handle == null ? 0 : ((WindowManager.LayoutParams) handle.getLayoutParams()).x;
+        p.gravity = Gravity.TOP | (right ? Gravity.RIGHT : Gravity.LEFT); p.x = EdgePanelPlan.panelInset(handleInset, width, screenW, dp(c, 10));
         int handleY = handle == null ? screenH / 3 : ((WindowManager.LayoutParams) handle.getLayoutParams()).y;
         p.y = EdgePanelPlan.panelTop(screenH, safe.top + dp(c, 8), safe.bottom + dp(c, 8), height, handleY + dp(c, EdgePanelPlan.HEIGHT_DP) / 2);
-        p.setTitle("Message Center unread side panel");
+        p.setTitle("Message Center side panel");
         try {
             windows.addView(card, p); panel = card;
             if (slide && ValueAnimator.areAnimatorsEnabled()) { card.setTranslationX(right ? width : -width); card.setAlpha(0f); card.animate().translationX(0).alpha(1f).setDuration(180).start(); }
@@ -293,11 +334,12 @@ final class EdgePanel {
         if (handle != null) handle.setVisibility(View.VISIBLE);
     }
 
-    /** One unread chat: its name and newest words, as much as that chat's notification privacy allows. */
+    /** One chat: its name and newest words, as much as that chat's notification privacy allows; bold with a dot if unread. */
     private static View chatRow(Context c, JSONObject chat) {
         String id = chat.optString("conversationID");
         boolean showName = NotificationPrivacy.showName(c, id), showText = NotificationPrivacy.showText(c, id);
         String name = showName ? PairedProtocol.title(chat) : "Conversation";
+        ChatSettings settings = new ChatSettings(c); boolean isUnread = settings.unread(chat), pinned = settings.pinned(chat);
         LinearLayout row = new LinearLayout(c); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(dp(c, 56));
         row.setPadding(dp(c, 10), dp(c, 7), dp(c, 10), dp(c, 7)); row.setBackground(selectable(c));
         String initial = !showName ? "•" : name.isEmpty() ? "?" : name.substring(0, name.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT);
@@ -305,12 +347,16 @@ final class EdgePanel {
         GradientDrawable round = new GradientDrawable(); round.setShape(GradientDrawable.OVAL); round.setColor(0xff32466c); face.setBackground(round);
         row.addView(face, new LinearLayout.LayoutParams(dp(c, 32), dp(c, 32)));
         LinearLayout words = new LinearLayout(c); words.setOrientation(LinearLayout.VERTICAL); words.setPadding(dp(c, 10), 0, 0, 0);
-        TextView who = text(c, name, 14, Color.WHITE, true); who.setSingleLine(true); who.setEllipsize(android.text.TextUtils.TruncateAt.END); words.addView(who);
-        String preview = showText ? ChatText.withoutMediaEmoji(PairedProtocol.string(chat.optJSONObject("latestMessage"), "displayContent")) : "New message";
-        TextView line = text(c, preview.isEmpty() ? "Open conversation" : preview, 12, 0xffaeb8c9, false); line.setSingleLine(true); line.setEllipsize(android.text.TextUtils.TruncateAt.END); words.addView(line);
+        TextView who = text(c, name, 14, isUnread ? Color.WHITE : 0xffdbe2ec, isUnread); who.setSingleLine(true); who.setEllipsize(android.text.TextUtils.TruncateAt.END); words.addView(who);
+        String preview = showText ? ChatText.withoutMediaEmoji(PairedProtocol.string(chat.optJSONObject("latestMessage"), "displayContent")) : isUnread ? "New message" : "Message hidden";
+        TextView line = text(c, preview.isEmpty() ? "Open conversation" : preview, 12, isUnread ? 0xffd5deeb : 0xff8d97a8, false); line.setSingleLine(true); line.setEllipsize(android.text.TextUtils.TruncateAt.END); words.addView(line);
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         if (quietChat(c, chat)) { TextView q = text(c, "🔕", 12, 0xffaeb8c9, false); q.setContentDescription("Muted or snoozed"); row.addView(q); }
-        row.setContentDescription(name + ". " + (showText ? preview : "New message") + ". Tap to reply.");
+        if (pinned) { ImageView pin = new ImageView(c); pin.setImageResource(R.drawable.ic_pin); pin.setColorFilter(0xff8d97a8); pin.setContentDescription("Pinned");
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(c, 14), dp(c, 14)); at.setMarginStart(dp(c, 6)); row.addView(pin, at); }
+        if (isUnread) { View dot = new View(c); GradientDrawable d = new GradientDrawable(); d.setShape(GradientDrawable.OVAL); d.setColor(0xff3b82f6); dot.setBackground(d);
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(c, 9), dp(c, 9)); at.setMarginStart(dp(c, 8)); row.addView(dot, at); }
+        row.setContentDescription(name + (pinned ? ", pinned" : "") + (isUnread ? ", unread" : "") + ". " + preview + ". Tap to reply.");
         row.setOnClickListener(v -> {
             closePanel();
             try { c.startActivity(FloatingChatActivity.quickIntent(c, id)); }
@@ -319,6 +365,10 @@ final class EdgePanel {
         return row;
     }
 
+    static Intent appIntent(Context c) {
+        Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+        return (open == null ? new Intent(c, PairedActivity.class) : open).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
     static Intent openIntent(Context c) {
         return new Intent(c, PairedActivity.class).setAction(OPEN).setData(Uri.parse("messagecenter://unread"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);

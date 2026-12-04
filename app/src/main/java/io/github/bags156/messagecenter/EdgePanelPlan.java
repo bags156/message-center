@@ -7,7 +7,7 @@ final class EdgePanelPlan {
     static final int TOUCH_DP = 22, HEIGHT_DP = 120;
     /** Percent down the screen, by default about a third (clear of the status bar, in thumb reach). */
     static final int DEFAULT_SPOT = 30;
-    static int clampSpot(int spot) { return Math.max(5, Math.min(85, spot)); }
+    static int clampSpot(int spot) { return Math.max(2, Math.min(98, spot)); }
 
     /** The handle's top, for a spot (percent down), kept clear of the status and navigation bars. */
     static int top(int screenHeight, int safeTop, int safeBottom, int handleHeight, int spot) {
@@ -22,6 +22,39 @@ final class EdgePanelPlan {
     static int panelTop(int screenHeight, int minTop, int minBottom, int panelHeight, int centerY) {
         return Math.max(minTop, Math.min(screenHeight - minBottom - panelHeight, centerY - panelHeight / 2));
     }
+    /** What a finger on the handle is doing so far: nothing yet, swiping in (open), or dragging it elsewhere (move). */
+    static final int NONE = 0, OPEN = 1, MOVE = 2;
+    static int drag(boolean right, float dx, float dy, float openAt, float moveAt) {
+        if (inward(right, dx, dy, openAt)) return OPEN;
+        float in = right ? -dx : dx;
+        if (in > 0 && in > Math.abs(dy)) return NONE; // heading in: could still be a swipe
+        return Math.hypot(dx, dy) >= moveAt ? MOVE : NONE;
+    }
+
+    /** Where the handle ended up after a drag, across the screen: which half it's in, and how far in from that edge. */
+    static final class Across {
+        final boolean right; final int inset;
+        Across(boolean right, int inset) { this.right = right; this.inset = inset; }
+    }
+    /**
+     * Its left side at left: on the side of the screen its middle is on, and flush with that edge when
+     * let go within snap of it (otherwise right where it was dropped).
+     */
+    static Across across(int left, int width, int screenWidth, int snap) {
+        left = Math.max(0, Math.min(screenWidth - width, left));
+        boolean right = left + width / 2f > screenWidth / 2f;
+        int inset = right ? screenWidth - width - left : left;
+        return new Across(right, inset <= snap ? 0 : inset);
+    }
+    /** How far in from its edge, in thousandths of the screen's width (so it stays put when the phone turns). */
+    static int insetShare(int inset, int screenWidth) { return screenWidth <= 0 ? 0 : Math.max(0, Math.min(500, Math.round(inset * 1000f / screenWidth))); }
+    static int inset(int share, int width, int screenWidth) { return Math.max(0, Math.min(screenWidth - width, Math.round(share * screenWidth / 1000f))); }
+
+    /** The panel opens beside the handle, kept on screen. */
+    static int panelInset(int handleInset, int panelWidth, int screenWidth, int margin) {
+        return Math.max(margin, Math.min(screenWidth - panelWidth - margin, handleInset));
+    }
+
     /** A swipe in from the edge: far enough away from it, and more sideways than up or down. */
     static boolean inward(boolean right, float dx, float dy, float threshold) {
         float in = right ? -dx : dx;

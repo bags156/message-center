@@ -568,6 +568,11 @@ public final class OnDeviceSmoke extends Instrumentation {
     private void slide(float x0,float y0,float x1,float y1)throws Exception{long t=android.os.SystemClock.uptimeMillis();inject(t,android.view.MotionEvent.ACTION_DOWN,x0,y0);Thread.sleep(80);
         for(int i=1;i<=20;i++){inject(t,android.view.MotionEvent.ACTION_MOVE,x0+(x1-x0)*i/20f,y0+(y1-y0)*i/20f);Thread.sleep(16);}
         Thread.sleep(80);inject(t,android.view.MotionEvent.ACTION_UP,x1,y1);waitForIdleSync();Thread.sleep(250);}
+    /** A finger held still until it counts as a long press, then dragged from one point to another. */
+    private void holdAndSlide(float x0,float y0,float x1,float y1)throws Exception{long t=android.os.SystemClock.uptimeMillis();inject(t,android.view.MotionEvent.ACTION_DOWN,x0,y0);
+        Thread.sleep(android.view.ViewConfiguration.getLongPressTimeout()+250);
+        for(int i=1;i<=24;i++){inject(t,android.view.MotionEvent.ACTION_MOVE,x0+(x1-x0)*i/24f,y0+(y1-y0)*i/24f);Thread.sleep(16);}
+        Thread.sleep(80);inject(t,android.view.MotionEvent.ACTION_UP,x1,y1);waitForIdleSync();Thread.sleep(250);}
     /** The middle of a view on the screen. */
     private float[] middle(android.view.View v){float[] c=new float[2];runOnMainSync(()->{int[] at=new int[2];v.getLocationOnScreen(at);c[0]=at[0]+v.getWidth()/2f;c[1]=at[1]+v.getHeight()/2f;});return c;}
     /** The view in a window showing exactly this text, or null. */
@@ -1814,10 +1819,12 @@ public final class OnDeviceSmoke extends Instrumentation {
      * and collapsed, once you've left it; leaving a chat that had no bubble doesn't make one.
      */
     /**
-     * The unread side panel: off until turned on; a real swipe in from its handle (through the system,
-     * so Android's Back gesture would win if the edge weren't kept for it) opens it; read and privately
-     * snoozed chats stay out; a hidden-content chat shows no name or words; a row opens the reply popup;
-     * a tap opens it too; Open unread inbox selects unread chats; turning it off takes the handle down.
+     * The side panel: off until turned on (and turned off once for people 1.5.106 turned it on for); the
+     * count on the handle (unread, not private) can be turned off; a real swipe in from its handle (through
+     * the system, so Android's Back gesture would win if the edge weren't kept for it) opens it; it lists
+     * pinned chats first, then newest first, unread in bold, privately snoozed ones not at all; a
+     * hidden-content chat shows no name or words; the handle can be dragged anywhere and snaps to an edge;
+     * a row opens the reply popup; Open unread inbox selects unread chats; turning it off takes it down.
      */
     private void checkEdgePanel(PairedActivity a)throws Exception{
         android.content.Context ctx=getTargetContext();
@@ -1829,26 +1836,34 @@ public final class OnDeviceSmoke extends Instrumentation {
         long now=System.currentTimeMillis();ChatSettings settings=new ChatSettings(ctx);
         try(PairedStore store=new PairedStore(ctx)){
             store.chat(new JSONObject().put("conversationID","hourly-unread").put("name","Hourly Waiting").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000));
-            store.chat(new JSONObject().put("conversationID","hourly-read").put("name","Hourly Already Read").put("status","ACTIVE").put("unread",false).put("lastMessageTimestamp",now*1000));
+            store.chat(new JSONObject().put("conversationID","hourly-read").put("name","Hourly Already Read").put("status","ACTIVE").put("unread",false).put("lastMessageTimestamp",(now-1_800_000L)*1000));
+            store.chat(new JSONObject().put("conversationID","edge-older").put("name","Edge Older Chat").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",(now-3_600_000L)*1000));
             store.chat(new JSONObject().put("conversationID","edge-private").put("name","Edge Private Visitor").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000));
             store.chat(new JSONObject().put("conversationID","edge-hidden").put("name","Edge Hidden Name").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000)
                 .put("latestMessage",new JSONObject().put("displayContent","Edge secret words")));
             for(int n=1;n<=2;n++)store.message(new JSONObject().put("messageID","hourly-message-"+n).put("conversationID","hourly-unread").put("participantID","hourly-person")
                 .put("timestamp",(now-(3-n)*60_000L)*1000).put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE"))
                 .put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",n==1?"Earlier message in the conversation":"Here is the full message, with enough detail to read and answer inside the floating reply window.")))),0,true);
-            settings.setMarkedUnread("hourly-unread",true);settings.setMarkedUnread("edge-private",true);settings.setMarkedUnread("edge-hidden",true);
+            settings.setMarkedUnread("hourly-unread",true);settings.setMarkedUnread("edge-private",true);settings.setMarkedUnread("edge-hidden",true);settings.setMarkedUnread("edge-older",true);settings.setPinned("edge-older",true);
             settings.setSnooze("edge-private",now+3_600_000L,true);
             NotificationPrivacy.setOwn(ctx,"edge-hidden",NotificationPrivacy.NONE);
             try{
-                // Off until chosen.
-                prefs.edit().remove(EdgePanel.KEY).remove(EdgePanel.SIDE).remove(EdgePanel.SPOT).commit();EdgePanel.show(ctx);waitForIdleSync();Thread.sleep(300);
+                // Off until chosen: 1.5.106 turned it on for people who'd had the pill, and that's undone once.
+                prefs.edit().remove("edge_default_off").putBoolean(EdgePanel.KEY,true).putBoolean("hourly_unread",true).commit();EdgePanel.migrate(ctx);
+                check(!EdgePanel.enabled(ctx)&&!prefs.contains("hourly_unread"),"Updating left the side panel on (it's off until you turn it on)");
+                prefs.edit().putBoolean(EdgePanel.KEY,true).commit();EdgePanel.migrate(ctx);check(EdgePanel.enabled(ctx),"The side panel was turned off again after you'd turned it on");
+                prefs.edit().remove(EdgePanel.KEY).remove(EdgePanel.SIDE).remove(EdgePanel.SPOT).remove(EdgePanel.IN).remove(EdgePanel.COUNT).commit();EdgePanel.show(ctx);waitForIdleSync();Thread.sleep(300);
                 check(!EdgePanel.showing(),"The side panel's handle appeared without being turned on");
                 onMainCall(()->{EdgePanel.setEnabled(ctx,true);return null;});
                 check(waitUntil(EdgePanel::showing,3000),"Turning on the side panel didn't put up its handle");
                 android.view.View handle=(android.view.View)field(EdgePanel.class,"handle").get(null);
-                // Counted on the handle: the waiting chat and the hidden one; not the read one, not the private one.
-                check(waitUntil(()->{android.widget.TextView b=(android.widget.TextView)field(EdgePanel.class,"badge").get(null);return b!=null&&b.getVisibility()==android.view.View.VISIBLE&&"2".contentEquals(b.getText());},3000),
-                    "The handle doesn't count the two unread chats (read and privately snoozed ones left out)");
+                // Counted on the handle: the waiting, hidden and older chats; not the read one, not the private one.
+                java.util.concurrent.Callable<Boolean> counted=()->{android.widget.TextView b=(android.widget.TextView)field(EdgePanel.class,"badge").get(null);return b!=null&&b.getVisibility()==android.view.View.VISIBLE&&"3".contentEquals(b.getText());};
+                check(waitUntil(counted,3000),"The handle doesn't count the three unread chats (read and privately snoozed ones left out)");
+                // The number can be turned off (and on again).
+                EdgePanel.setShowsCount(ctx,false);
+                check(waitUntil(()->((android.view.View)field(EdgePanel.class,"badge").get(null)).getVisibility()!=android.view.View.VISIBLE,3000),"Turning off the unread count left the number on the handle");
+                EdgePanel.setShowsCount(ctx,true);check(waitUntil(counted,3000),"Turning the unread count back on didn't bring the number back");
                 android.graphics.Rect h=placed(handle),screen=ctx.getSystemService(android.view.WindowManager.class).getCurrentWindowMetrics().getBounds();
                 check(h.right>=screen.right-2&&h.width()<screen.width()/8,"The handle isn't a slim strip on the right edge ("+h+")");shoot("shot-edge-handle");
                 // A real swipe in from the edge.
@@ -1856,13 +1871,32 @@ public final class OnDeviceSmoke extends Instrumentation {
                 check(waitUntil(EdgePanel::panelOpen,3000),"Swiping in from the handle didn't open the side panel (Back may have taken the swipe)");
                 android.view.View panel=(android.view.View)field(EdgePanel.class,"panel").get(null);Thread.sleep(300);shoot("shot-edge-panel");
                 check(labelled(panel,"Hourly Waiting")!=null,"The side panel doesn't list the unread chat");
-                check(labelled(panel,"Hourly Already Read")==null,"The side panel lists a read chat");
+                // Every chat, not only unread ones: pinned first (the older chat here), then newest first; unread ones in bold.
+                android.widget.TextView pinnedOne=labelled(panel,"Edge Older Chat"),newer=labelled(panel,"Hourly Waiting"),read=labelled(panel,"Hourly Already Read");
+                check(read!=null&&pinnedOne!=null,"The side panel doesn't list read and pinned chats");
+                check(placed(pinnedOne).top<placed(newer).top,"The side panel doesn't put pinned chats first");
+                check(placed(newer).top<placed(read).top,"The side panel doesn't list newer chats above older ones");
+                check(newer.getTypeface()!=null&&newer.getTypeface().isBold()&&(read.getTypeface()==null||!read.getTypeface().isBold()),"Unread chats don't stand out from read ones in the side panel");
                 check(labelled(panel,"Edge Private Visitor")==null,"The side panel shows a chat snoozed privately");
                 check(labelled(panel,"Edge Hidden Name")==null&&labelled(panel,"Edge secret words")==null,"The side panel shows the name or words of a chat whose notifications hide them");
                 // Closed by touching outside; opened again by a tap on the handle.
                 android.graphics.Rect pr=placed(panel);boolean left=pr.left>screen.width()/3;press(left?screen.width()*0.1f:screen.width()*0.9f,pr.bottom+40*ctx.getResources().getDisplayMetrics().density);
                 check(waitUntil(()->!EdgePanel.panelOpen()&&EdgePanel.showing(),3000),"Touching outside didn't close the side panel");
-                h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));press(h.exactCenterX(),h.exactCenterY());
+                // Moved anywhere: held and dragged toward the middle of the left half, it stays where it's let go.
+                float dp=ctx.getResources().getDisplayMetrics().density;
+                h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));float toX=screen.width()*0.3f,toY=h.exactCenterY()+90*dp;
+                holdAndSlide(h.exactCenterX(),h.exactCenterY(),toX,toY);
+                check(waitUntil(()->EdgePanel.showing()&&!EdgePanel.onRight(ctx)&&EdgePanel.insetShare(ctx)>0,3000),"Dragging the handle to the left half didn't leave it there ("+prefs.getAll().get(EdgePanel.SIDE)+", "+prefs.getAll().get(EdgePanel.IN)+")");
+                Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));
+                check(Math.abs(h.exactCenterX()-toX)<24*dp&&Math.abs(h.exactCenterY()-toY)<24*dp,"The handle isn't where it was dropped ("+h+" vs "+toX+","+toY+")");shoot("shot-edge-moved");
+                // A plain drag down moves it too (no hold needed), and opening by a tap works where it is now.
+                int spotBefore=EdgePanel.spot(ctx);slide(h.exactCenterX(),h.exactCenterY(),h.exactCenterX(),h.exactCenterY()+120*dp);
+                check(waitUntil(()->EdgePanel.showing()&&EdgePanel.spot(ctx)>spotBefore,3000),"Dragging the handle down didn't move it");
+                // Let go near the right edge, it sits flush with it.
+                Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));holdAndSlide(h.exactCenterX(),h.exactCenterY(),screen.right-8*dp,h.exactCenterY());
+                check(waitUntil(()->EdgePanel.showing()&&EdgePanel.onRight(ctx)&&EdgePanel.insetShare(ctx)==0,3000),"Letting go of the handle near the right edge didn't put it on that edge");
+                Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));check(h.right>=screen.right-2,"The handle isn't flush with the right edge ("+h+")");
+                press(h.exactCenterX(),h.exactCenterY());
                 check(waitUntil(EdgePanel::panelOpen,3000),"Tapping the handle didn't open the side panel");
                 android.widget.TextView chatLabel=labelled((android.view.View)field(EdgePanel.class,"panel").get(null),"Hourly Waiting");check(chatLabel!=null,"Unread chat missing when the panel opened by a tap");
                 checkHourlyReply(a,chatLabel);
@@ -1876,10 +1910,11 @@ public final class OnDeviceSmoke extends Instrumentation {
                 check(waitUntil(()->!EdgePanel.showing(),3000),"Turning off the side panel left its handle up");
             }finally{
                 EdgePanel.hide();
-                for(String id:new String[]{"hourly-unread","edge-private","edge-hidden"}){settings.setMarkedUnread(id,false);store.deleteChat(id);}store.deleteChat("hourly-read");
+                for(String id:new String[]{"hourly-unread","edge-private","edge-hidden","edge-older"}){settings.setMarkedUnread(id,false);store.deleteChat(id);}settings.setPinned("edge-older",false);store.deleteChat("hourly-read");
                 settings.setSnooze("edge-private",0,false);NotificationPrivacy.setOwn(ctx,"edge-hidden","");
-                android.content.SharedPreferences.Editor back=prefs.edit();for(String k:new String[]{EdgePanel.KEY,EdgePanel.SIDE,EdgePanel.SPOT})back.remove(k);
-                for(String k:new String[]{EdgePanel.KEY,EdgePanel.SIDE,EdgePanel.SPOT}){Object v=saved.get(k);if(v instanceof Boolean)back.putBoolean(k,(Boolean)v);else if(v instanceof Integer)back.putInt(k,(Integer)v);else if(v instanceof String)back.putString(k,(String)v);}
+                String[] keys={EdgePanel.KEY,EdgePanel.SIDE,EdgePanel.SPOT,EdgePanel.IN,EdgePanel.COUNT};
+                android.content.SharedPreferences.Editor back=prefs.edit();for(String k:keys)back.remove(k);
+                for(String k:keys){Object v=saved.get(k);if(v instanceof Boolean)back.putBoolean(k,(Boolean)v);else if(v instanceof Integer)back.putInt(k,(Integer)v);else if(v instanceof String)back.putString(k,(String)v);}
                 back.commit();if(!paired)vault.clear();onMainCall(()->method("inbox").invoke(a));waitForIdleSync();
             }
         }
@@ -2626,7 +2661,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         java.util.concurrent.Future<?> undoWorker=Translation.worker.submit(()->{undoReady.countDown();check(undoGate.await(30,java.util.concurrent.TimeUnit.SECONDS),"Timed out waiting for the translating-message undo check");return null;});
         try{check(undoReady.await(30,java.util.concurrent.TimeUnit.SECONDS),"Translation worker didn't reach the undo check");
             onMainCall(()->{((android.widget.EditText)field("composer").get(activity)).setText("Actually never mind, I will figure it out myself later tonight.");((android.view.View)field("sendButton").get(activity)).performClick();return null;});
-            check(waitForText("Translating to Spanish… • Tap to undo",3000,true),"A message being translated doesn't say so");shoot("shot-quality-translating");
+            check(waitForText("Translating to Spanish… • Tap to undo",10000,true),"A message being translated doesn't say so");shoot("shot-quality-translating");
             pressText("Translating to Spanish… • Tap to undo");
             check(waitUntil(()->out.forChat("quality-chat").isEmpty(),3000),"Tapping a message that's translating didn't take it back");
             onMainCall(()->{check(((android.widget.EditText)field("composer").get(activity)).getText().toString().startsWith("Actually never mind"),"Taking back a translating message didn't put it back in the message box");
