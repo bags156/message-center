@@ -1876,6 +1876,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             float[] at=middle(row);press(at[0],at[1]);window=(FloatingChatActivity)waitForMonitorWithTimeout(monitor,6000);
             check(window!=null,"Tapping the unread row didn't open a floating reply window");waitForIdleSync();
             FloatingChatActivity first=window;
+            check(waitUntil(()->first.getWindow().getDecorView().isLaidOut()&&first.hasWindowFocus(),3000),"Reply popup didn't finish opening");
             check("hourly-unread".equals(field("chatId").get(first))&&first.quickReply(),"Reply popup opened the wrong conversation or layout");
             check("inbox".equals(field("screen").get(behind)),"Opening a reply popup navigated the full app away from its inbox");
             check(exactText(first,"Earlier message in the conversation")!=null&&exactText(first,"Here is the full message, with enough detail to read and answer inside the floating reply window.")!=null,"Reply popup omitted the full cached conversation");
@@ -1891,10 +1892,17 @@ public final class OnDeviceSmoke extends Instrumentation {
             android.view.View close=described(first,"Close reply popup");at=middle(close);press(at[0],at[1]);
             check(waitUntil(()->first.isFinishing()&&!FloatingChatActivity.showing,3000),"Close didn't dismiss the reply popup");
             check("Keep this unsent reply".equals(drafts.getOrDefault("hourly-unread","")),"Closing the popup lost its unsent draft");
+            check(waitUntil(first::isDestroyed,3000),"Closed reply popup wasn't destroyed");
+            // SharedPreferences can already have queued a listener snapshot when it is unregistered.
+            // A later draft from another window must not touch the destroyed composer or its workers.
+            drafts.put("hourly-unread","Draft continued in another window");
+            onMainCall(()->{((android.content.SharedPreferences.OnSharedPreferenceChangeListener)field("draftChanged").get(first)).onSharedPreferenceChanged(drafts.prefs(),"hourly-unread");return null;});
+            check("Keep this unsent reply".contentEquals(((android.widget.EditText)field("composer").get(first)).getText()),"A late draft callback changed a destroyed reply popup");
             monitor=addMonitor(FloatingChatActivity.class.getName(),null,false);
             ctx.startActivity(FloatingChatActivity.hourlyIntent(ctx,"hourly-unread"));window=(FloatingChatActivity)waitForMonitorWithTimeout(monitor,6000);
             check(window!=null,"Couldn't reopen the reply popup");waitForIdleSync();FloatingChatActivity second=window;
-            check("Keep this unsent reply".contentEquals(((android.widget.EditText)field("composer").get(second)).getText()),"Reopening the reply popup didn't restore its draft");
+            check(waitUntil(()->second.getWindow().getDecorView().isLaidOut()&&second.hasWindowFocus(),3000),"Reopened reply popup didn't finish opening");
+            check("Draft continued in another window".contentEquals(((android.widget.EditText)field("composer").get(second)).getText()),"Reopening the reply popup didn't restore its shared draft");
             bounds=placed(second.getWindow().getDecorView());press(bounds.exactCenterX(),bounds.bottom+20*ctx.getResources().getDisplayMetrics().density);
             check(waitUntil(()->second.isFinishing()&&!FloatingChatActivity.showing,3000),"Tapping outside didn't dismiss the reply popup");
             monitor=addMonitor(FloatingChatActivity.class.getName(),null,false);
@@ -1902,7 +1910,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(window!=null,"Couldn't reopen reply popup for Back");FloatingChatActivity third=window;runOnMainSync(third::onBackPressed);
             check(waitUntil(third::isFinishing,3000),"Back didn't dismiss the reply popup");
         }finally{
-            if(window!=null){FloatingChatActivity last=window;runOnMainSync(last::finish);}removeMonitor(monitor);
+            if(window!=null){FloatingChatActivity last=window;runOnMainSync(last::finish);}removeMonitor(monitor);waitForIdleSync();
             for(JSONObject queued:out.forChat("hourly-unread"))out.remove(queued.optString("id"));drafts.remove("hourly-unread");
             if(hadUndo)prefs.edit().putBoolean("undo_send",undo).commit();else prefs.edit().remove("undo_send").commit();waitForIdleSync();
         }
