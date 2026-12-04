@@ -1626,7 +1626,7 @@ public class PairedActivity extends Activity {
         String fx=effectsOn()?Effects.phrase(body):"";if(Effects.fullScreen(fx))ui.postDelayed(()->{if(screen.equals("chat")&&chatId.equals(id))playEffect(fx,null,body.trim());},280);
         if(files){sendAttachments(c,body.trim(),reply);return;}
         if(undoSendOn()){long hold=undoSendMs();JSONObject held=outbox.add(id,body,reply,hold);drafts.remove(id);composer.setText("");cancelReply();renderMessages(true);
-            String hid=held.optString("id");ui.postDelayed(()->releaseHeld(hid),hold);return;}
+            String hid=held.optString("id");ui.postDelayed(()->releaseHeld(hid),hold);PairedService.outboxChanged();return;}
         // Its own guard (not the one for loading): a slow or stuck load never stops you sending.
         if(sendingText)return;sendingText=true;ui.postDelayed(()->sendingText=false,30_000);
         PairedService.sendOrQueue(this,id,body,reply,(value,e)->{sendingText=false;
