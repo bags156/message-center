@@ -35,9 +35,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The unread side panel: a slim handle on one edge of the screen, over any app. Swipe in from it
- * (or tap it) and a panel slides out with your unread conversations; tap one to reply in a small
- * floating window, or open them all in the app. The handle can show how many are unread, and you can
+ * The side panel: a slim handle on the screen, over any app. Swipe in from it (or tap it) and a
+ * panel slides out with your conversations, pinned ones first and the rest newest first, unread
+ * ones highlighted; tap one to reply in a small floating window, or open the app. The handle can show how many are unread, and you can
  * drag it anywhere: let go near an edge and it sits flush with it. Off until turned on; needs
  * "display over other apps" (as chat heads do). Its short stretch of the edge is kept from Android's
  * Back gesture, which works as usual everywhere else.
@@ -59,7 +59,10 @@ final class EdgePanel {
     private static LinearLayout panel;
     private static BroadcastReceiver watcher;
     private static List<JSONObject> conversations = new ArrayList<>();
-    private static int count;
+    /** Unread chats on the handle (not muted or snoozed ones), and all unread for the panel's title. */
+    private static int count, unread;
+    /** Conversations listed besides the pinned ones. */
+    static final int LIMIT = 50;
 
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("paired", Context.MODE_PRIVATE); }
     static boolean enabled(Context c) { return prefs(c).getBoolean(KEY, false); }
@@ -128,35 +131,42 @@ final class EdgePanel {
         Context c = context.getApplicationContext();
         if (handle == null && panel == null) return;
         reads.execute(() -> {
-            List<JSONObject> chats; int quiet;
-            try { chats = unreadChats(c); quiet = 0; for (JSONObject chat : chats) if (quietChat(c, chat)) quiet++; }
-            catch (Exception e) { Diagnostics.note("Side panel couldn't count unread chats: " + e.getClass().getSimpleName()); return; }
-            int loud = chats.size() - quiet;
+            List<JSONObject> chats = new ArrayList<>(); int loud = 0, all = 0;
+            try {
+                ChatSettings settings = new ChatSettings(c); int others = 0;
+                for (JSONObject chat : panelChats(c, settings)) {
+                    boolean pinned = settings.pinned(chat);
+                    if (settings.unread(chat)) { all++; if (!quietChat(c, chat)) loud++; }
+                    if (pinned || others++ < LIMIT) chats.add(chat);
+                }
+            } catch (Exception e) { Diagnostics.note("Side panel couldn't list chats: " + e.getClass().getSimpleName()); return; }
+            int counted = loud, total = all; String drawn = key(c, chats);
             main.post(() -> {
-                boolean changed = !key(chats).equals(key(conversations));
-                conversations = chats; count = loud; showCount();
+                boolean changed = !drawn.equals(key(c, conversations));
+                conversations = chats; count = counted; unread = total; showCount();
                 if (panel != null && changed) { closePanel(); openPanel(c, onRight(c), false); }
             });
         });
     }
 
-    private static String key(List<JSONObject> chats) {
+    private static String key(Context c, List<JSONObject> chats) {
+        ChatSettings settings = new ChatSettings(c);
         StringBuilder k = new StringBuilder();
-        for (JSONObject chat : chats) k.append(chat.optString("conversationID")).append('@').append(PairedProtocol.time(chat)).append('\n');
+        for (JSONObject chat : chats) k.append(chat.optString("conversationID")).append('@').append(PairedProtocol.time(chat))
+            .append(settings.unread(chat) ? 'u' : '-').append(settings.pinned(chat) ? 'p' : '-').append('\n');
         return k.toString();
     }
-    /** Unread chats, newest first; a chat snoozed privately (visitors around, say) is left out entirely. */
-    private static List<JSONObject> unreadChats(Context c) {
-        ChatSettings settings = new ChatSettings(c);
+    /**
+     * Your conversations, as the inbox has them: pinned first, then the rest newest first. A chat
+     * snoozed privately (visitors around, say) is left out entirely.
+     */
+    private static List<JSONObject> panelChats(Context c, ChatSettings settings) {
         PairedStore shared = PairedService.sharedStore(), own = shared == null ? new PairedStore(c) : null;
         PairedStore store = shared == null ? own : shared;
         try {
             List<JSONObject> result = new ArrayList<>();
-            for (JSONObject chat : store.chats("", 1))
-                if (settings.unread(chat) && !settings.snoozedPrivately(chat.optString("conversationID"))) result.add(chat);
-            // Newest first, pinned or not.
-            result.sort((a, b) -> Long.compare(PairedProtocol.time(b), PairedProtocol.time(a)));
-            return result;
+            for (JSONObject chat : store.chats("", 1)) if (!settings.snoozedPrivately(chat.optString("conversationID"))) result.add(chat);
+            return InboxOrder.sort(result, settings::pinned);
         } finally { if (own != null) own.close(); }
     }
     /** Muted or snoozed: listed in the panel, but not counted on the handle (it shouldn't nag about them). */
@@ -184,7 +194,7 @@ final class EdgePanel {
         GradientDrawable dot = new GradientDrawable(); dot.setShape(GradientDrawable.OVAL); dot.setColor(0xff3b82f6); badge.setBackground(dot);
         FrameLayout.LayoutParams badgeAt = new FrameLayout.LayoutParams(dp(c, 18), dp(c, 18), Gravity.TOP | (right ? Gravity.END : Gravity.START));
         badgeAt.topMargin = dp(c, 10); root.addView(badge, badgeAt);
-        root.setContentDescription("Unread side panel. Swipe in or tap to open; drag to move it.");
+        root.setContentDescription("Side panel. Swipe in or tap to open; drag to move it.");
         root.setOnTouchListener(new Gesture(c, right));
         // Keep this stretch of the edge for the panel, not Android's Back swipe.
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.setSystemGestureExclusionRects(Collections.singletonList(new Rect(0, 0, r - l, b - t))));
@@ -208,7 +218,7 @@ final class EdgePanel {
         look.setColor(count > 0 ? 0xcc8eb8ff : 0x66a8b0bc); bar.setBackground(look);
         badge.setVisibility(count > 0 && showsCount(app) ? View.VISIBLE : View.GONE); badge.setText(count > 99 ? "99+" : String.valueOf(count));
         handle.setContentDescription((count == 0 ? "No unread conversations" : count + (count == 1 ? " unread conversation" : " unread conversations"))
-            + ". Unread side panel: swipe in or tap to open.");
+            + ". Side panel: swipe in or tap to open.");
     }
 
     /**
@@ -282,24 +292,25 @@ final class EdgePanel {
         android.graphics.Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
         int screenW = metrics.getBounds().width(), screenH = metrics.getBounds().height();
         int width = Math.min(dp(c, 320), screenW - safe.left - safe.right - dp(c, 32));
-        int rows = Math.max(1, Math.min(6, conversations.size()));
+        int rows = Math.max(1, Math.min(7, conversations.size()));
         int height = Math.min(dp(c, 104 + rows * 56), screenH - safe.top - safe.bottom - dp(c, 32));
         if (width < dp(c, 180) || height < dp(c, 150)) return;
         LinearLayout card = new LinearLayout(c); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(c, 6), dp(c, 4), dp(c, 6), dp(c, 6));
         GradientDrawable bg = new GradientDrawable(); bg.setColor(0xff171b22); bg.setCornerRadius(dp(c, 22)); bg.setStroke(1, 0x18ffffff); card.setBackground(bg); card.setElevation(dp(c, 8));
         LinearLayout top = new LinearLayout(c); top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text(c, conversations.isEmpty() ? "All caught up" : "Unread · " + conversations.size(), 16, Color.WHITE, true); title.setPadding(dp(c, 12), 0, 0, 0);
+        TextView title = text(c, unread == 0 ? "Messages" : "Messages · " + unread + " unread", 16, Color.WHITE, true); title.setPadding(dp(c, 12), 0, 0, 0);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        top.addView(control(c, R.drawable.ic_close, "Close unread panel", EdgePanel::closePanel), new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48)));
+        top.addView(control(c, R.drawable.ic_close, "Close side panel", EdgePanel::closePanel), new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48)));
         card.addView(top);
         ScrollView list = new ScrollView(c); LinearLayout items = new LinearLayout(c); items.setOrientation(LinearLayout.VERTICAL); list.addView(items);
         if (conversations.isEmpty()) {
-            TextView empty = text(c, "Nothing unread right now.", 14, 0xffaeb8c9, false); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(c, 12), dp(c, 20), dp(c, 12), dp(c, 20)); items.addView(empty);
+            TextView empty = text(c, "No conversations yet.", 14, 0xffaeb8c9, false); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(c, 12), dp(c, 20), dp(c, 12), dp(c, 20)); items.addView(empty);
         }
         for (JSONObject chat : conversations) items.addView(chatRow(c, chat));
         card.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
-        TextView inbox = text(c, "Open unread inbox", 14, 0xff8eb8ff, true); inbox.setGravity(Gravity.CENTER); inbox.setMinimumHeight(dp(c, 48)); inbox.setBackground(selectable(c));
-        inbox.setOnClickListener(v -> { closePanel(); try { c.startActivity(openIntent(c)); } catch (Exception e) { Toast.makeText(c, "Message Center couldn't be opened.", Toast.LENGTH_SHORT).show(); } });
+        boolean anyUnread = unread > 0;
+        TextView inbox = text(c, anyUnread ? "Open unread inbox" : "Open Message Center", 14, 0xff8eb8ff, true); inbox.setGravity(Gravity.CENTER); inbox.setMinimumHeight(dp(c, 48)); inbox.setBackground(selectable(c));
+        inbox.setOnClickListener(v -> { closePanel(); try { c.startActivity(anyUnread ? openIntent(c) : appIntent(c)); } catch (Exception e) { Toast.makeText(c, "Message Center couldn't be opened.", Toast.LENGTH_SHORT).show(); } });
         card.addView(inbox);
         // A tap anywhere else closes it; so does the screen turning off.
         card.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { closePanel(); return true; } return false; });
@@ -309,7 +320,7 @@ final class EdgePanel {
         p.gravity = Gravity.TOP | (right ? Gravity.RIGHT : Gravity.LEFT); p.x = EdgePanelPlan.panelInset(handleInset, width, screenW, dp(c, 10));
         int handleY = handle == null ? screenH / 3 : ((WindowManager.LayoutParams) handle.getLayoutParams()).y;
         p.y = EdgePanelPlan.panelTop(screenH, safe.top + dp(c, 8), safe.bottom + dp(c, 8), height, handleY + dp(c, EdgePanelPlan.HEIGHT_DP) / 2);
-        p.setTitle("Message Center unread side panel");
+        p.setTitle("Message Center side panel");
         try {
             windows.addView(card, p); panel = card;
             if (slide && ValueAnimator.areAnimatorsEnabled()) { card.setTranslationX(right ? width : -width); card.setAlpha(0f); card.animate().translationX(0).alpha(1f).setDuration(180).start(); }
@@ -323,11 +334,12 @@ final class EdgePanel {
         if (handle != null) handle.setVisibility(View.VISIBLE);
     }
 
-    /** One unread chat: its name and newest words, as much as that chat's notification privacy allows. */
+    /** One chat: its name and newest words, as much as that chat's notification privacy allows; bold with a dot if unread. */
     private static View chatRow(Context c, JSONObject chat) {
         String id = chat.optString("conversationID");
         boolean showName = NotificationPrivacy.showName(c, id), showText = NotificationPrivacy.showText(c, id);
         String name = showName ? PairedProtocol.title(chat) : "Conversation";
+        ChatSettings settings = new ChatSettings(c); boolean isUnread = settings.unread(chat), pinned = settings.pinned(chat);
         LinearLayout row = new LinearLayout(c); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(dp(c, 56));
         row.setPadding(dp(c, 10), dp(c, 7), dp(c, 10), dp(c, 7)); row.setBackground(selectable(c));
         String initial = !showName ? "•" : name.isEmpty() ? "?" : name.substring(0, name.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT);
@@ -335,12 +347,16 @@ final class EdgePanel {
         GradientDrawable round = new GradientDrawable(); round.setShape(GradientDrawable.OVAL); round.setColor(0xff32466c); face.setBackground(round);
         row.addView(face, new LinearLayout.LayoutParams(dp(c, 32), dp(c, 32)));
         LinearLayout words = new LinearLayout(c); words.setOrientation(LinearLayout.VERTICAL); words.setPadding(dp(c, 10), 0, 0, 0);
-        TextView who = text(c, name, 14, Color.WHITE, true); who.setSingleLine(true); who.setEllipsize(android.text.TextUtils.TruncateAt.END); words.addView(who);
-        String preview = showText ? ChatText.withoutMediaEmoji(PairedProtocol.string(chat.optJSONObject("latestMessage"), "displayContent")) : "New message";
-        TextView line = text(c, preview.isEmpty() ? "Open conversation" : preview, 12, 0xffaeb8c9, false); line.setSingleLine(true); line.setEllipsize(android.text.TextUtils.TruncateAt.END); words.addView(line);
+        TextView who = text(c, name, 14, isUnread ? Color.WHITE : 0xffdbe2ec, isUnread); who.setSingleLine(true); who.setEllipsize(android.text.TextUtils.TruncateAt.END); words.addView(who);
+        String preview = showText ? ChatText.withoutMediaEmoji(PairedProtocol.string(chat.optJSONObject("latestMessage"), "displayContent")) : isUnread ? "New message" : "Message hidden";
+        TextView line = text(c, preview.isEmpty() ? "Open conversation" : preview, 12, isUnread ? 0xffd5deeb : 0xff8d97a8, false); line.setSingleLine(true); line.setEllipsize(android.text.TextUtils.TruncateAt.END); words.addView(line);
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         if (quietChat(c, chat)) { TextView q = text(c, "🔕", 12, 0xffaeb8c9, false); q.setContentDescription("Muted or snoozed"); row.addView(q); }
-        row.setContentDescription(name + ". " + (showText ? preview : "New message") + ". Tap to reply.");
+        if (pinned) { ImageView pin = new ImageView(c); pin.setImageResource(R.drawable.ic_pin); pin.setColorFilter(0xff8d97a8); pin.setContentDescription("Pinned");
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(c, 14), dp(c, 14)); at.setMarginStart(dp(c, 6)); row.addView(pin, at); }
+        if (isUnread) { View dot = new View(c); GradientDrawable d = new GradientDrawable(); d.setShape(GradientDrawable.OVAL); d.setColor(0xff3b82f6); dot.setBackground(d);
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(c, 9), dp(c, 9)); at.setMarginStart(dp(c, 8)); row.addView(dot, at); }
+        row.setContentDescription(name + (pinned ? ", pinned" : "") + (isUnread ? ", unread" : "") + ". " + preview + ". Tap to reply.");
         row.setOnClickListener(v -> {
             closePanel();
             try { c.startActivity(FloatingChatActivity.quickIntent(c, id)); }
@@ -349,6 +365,10 @@ final class EdgePanel {
         return row;
     }
 
+    static Intent appIntent(Context c) {
+        Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+        return (open == null ? new Intent(c, PairedActivity.class) : open).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
     static Intent openIntent(Context c) {
         return new Intent(c, PairedActivity.class).setAction(OPEN).setData(Uri.parse("messagecenter://unread"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);

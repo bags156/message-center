@@ -108,7 +108,7 @@ final class SettingsScreen {
         case "Language packs on mobile data":return "translation language pack download mobile data cellular wifi wi-fi metered";
         case "Translation quality":return "translation translator offline model stronger better natural accurate download language";case "Translate incoming messages":return "translation receive received automatic detect language english spanish";case "Read messages in":return "translation reading language incoming";case "Undo send":return "unsend delay take back cancel";case "Typing indicators":return "typing privacy";case "Read receipts":return "seen read privacy";case "Bubbles":return "floating chat heads";
         case "Busy auto-reply":return "away driving automatic reply";case "Notifications":return "sound vibration alerts";case "Background activity":return "battery optimization";
-        case "Unread side panel":return "edge swipe panels sidebar handle drawer unread quick reply overlay float";case "Show unread count":return "side panel handle badge number unread";case "Side panel position":return "side panel handle move drag place edge left right";
+        case "Side panel":return "edge swipe panels sidebar handle drawer unread pinned chats conversations quick reply overlay float";case "Show unread count":return "side panel handle badge number unread";case "Side panel position":return "side panel handle move drag place edge left right";
         case "Back up app data":return "backup export save";case "Restore from a backup":return "import backup";case "Photo quality":return "pictures compress size";
         case "Video quality":return "compress size";case "Music app":return "spotify apple youtube tidal deezer amazon soundcloud song songs convert links open in";case "Podcast app":return "pocket casts antennapod podcast addict show episode";case "Maps app for addresses":return "google maps waze directions";case "Calendar app for dates":return "event schedule";case "What notifications show":return "privacy preview";case "On the lock screen":return "lock screen locked preview privacy hide unlock";default:return "";}}
     /** Opens settings at the main page, from anywhere. */
@@ -233,7 +233,7 @@ final class SettingsScreen {
             LinearLayout remind=settingsGroup(content,"Reminders");
             // The unread side panel: a handle on the screen's edge, over any app.
             boolean edgeOn=EdgePanel.enabled(host),overlay=EdgePanel.overlayAllowed(host);
-            settingSwitch(remind,R.drawable.ic_chat,0xff8b5cf6,"Unread side panel","A slim handle on the screen, over any app. Swipe in (or tap) to see unread chats and reply; drag it wherever you want it.",edgeOn,on->{
+            settingSwitch(remind,R.drawable.ic_chat,0xff8b5cf6,"Side panel","A slim handle on the screen, over any app. Swipe in (or tap) to see your chats, pinned first, and reply; drag it wherever you want it.",edgeOn,on->{
                 EdgePanel.setEnabled(host,on);if(on&&!EdgePanel.overlayAllowed(host)){host.toast("Allow Message Center to display over other apps for the side panel.");askOverlay();}settings();});
             if(edgeOn){
                 if(!overlay)settingRow(remind,R.drawable.ic_chat,0xffef4444,"Show above other apps","The side panel needs this to appear over your other apps","Allow",this::askOverlay);

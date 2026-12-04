@@ -1819,10 +1819,12 @@ public final class OnDeviceSmoke extends Instrumentation {
      * and collapsed, once you've left it; leaving a chat that had no bubble doesn't make one.
      */
     /**
-     * The unread side panel: off until turned on; a real swipe in from its handle (through the system,
-     * so Android's Back gesture would win if the edge weren't kept for it) opens it; read and privately
-     * snoozed chats stay out; a hidden-content chat shows no name or words; a row opens the reply popup;
-     * a tap opens it too; Open unread inbox selects unread chats; turning it off takes the handle down.
+     * The side panel: off until turned on (and turned off once for people 1.5.106 turned it on for); the
+     * count on the handle (unread, not private) can be turned off; a real swipe in from its handle (through
+     * the system, so Android's Back gesture would win if the edge weren't kept for it) opens it; it lists
+     * pinned chats first, then newest first, unread in bold, privately snoozed ones not at all; a
+     * hidden-content chat shows no name or words; the handle can be dragged anywhere and snaps to an edge;
+     * a row opens the reply popup; Open unread inbox selects unread chats; turning it off takes it down.
      */
     private void checkEdgePanel(PairedActivity a)throws Exception{
         android.content.Context ctx=getTargetContext();
@@ -1834,7 +1836,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         long now=System.currentTimeMillis();ChatSettings settings=new ChatSettings(ctx);
         try(PairedStore store=new PairedStore(ctx)){
             store.chat(new JSONObject().put("conversationID","hourly-unread").put("name","Hourly Waiting").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000));
-            store.chat(new JSONObject().put("conversationID","hourly-read").put("name","Hourly Already Read").put("status","ACTIVE").put("unread",false).put("lastMessageTimestamp",now*1000));
+            store.chat(new JSONObject().put("conversationID","hourly-read").put("name","Hourly Already Read").put("status","ACTIVE").put("unread",false).put("lastMessageTimestamp",(now-1_800_000L)*1000));
             store.chat(new JSONObject().put("conversationID","edge-older").put("name","Edge Older Chat").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",(now-3_600_000L)*1000));
             store.chat(new JSONObject().put("conversationID","edge-private").put("name","Edge Private Visitor").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000));
             store.chat(new JSONObject().put("conversationID","edge-hidden").put("name","Edge Hidden Name").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000)
@@ -1842,7 +1844,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             for(int n=1;n<=2;n++)store.message(new JSONObject().put("messageID","hourly-message-"+n).put("conversationID","hourly-unread").put("participantID","hourly-person")
                 .put("timestamp",(now-(3-n)*60_000L)*1000).put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE"))
                 .put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",n==1?"Earlier message in the conversation":"Here is the full message, with enough detail to read and answer inside the floating reply window.")))),0,true);
-            settings.setMarkedUnread("hourly-unread",true);settings.setMarkedUnread("edge-private",true);settings.setMarkedUnread("edge-hidden",true);settings.setMarkedUnread("edge-older",true);
+            settings.setMarkedUnread("hourly-unread",true);settings.setMarkedUnread("edge-private",true);settings.setMarkedUnread("edge-hidden",true);settings.setMarkedUnread("edge-older",true);settings.setPinned("edge-older",true);
             settings.setSnooze("edge-private",now+3_600_000L,true);
             NotificationPrivacy.setOwn(ctx,"edge-hidden",NotificationPrivacy.NONE);
             try{
@@ -1869,9 +1871,12 @@ public final class OnDeviceSmoke extends Instrumentation {
                 check(waitUntil(EdgePanel::panelOpen,3000),"Swiping in from the handle didn't open the side panel (Back may have taken the swipe)");
                 android.view.View panel=(android.view.View)field(EdgePanel.class,"panel").get(null);Thread.sleep(300);shoot("shot-edge-panel");
                 check(labelled(panel,"Hourly Waiting")!=null,"The side panel doesn't list the unread chat");
-                check(labelled(panel,"Hourly Already Read")==null,"The side panel lists a read chat");
-                android.widget.TextView newer=labelled(panel,"Hourly Waiting"),older=labelled(panel,"Edge Older Chat");
-                check(older!=null&&placed(newer).top<placed(older).top,"The side panel doesn't list the newest unread chat first");
+                // Every chat, not only unread ones: pinned first (the older chat here), then newest first; unread ones in bold.
+                android.widget.TextView pinnedOne=labelled(panel,"Edge Older Chat"),newer=labelled(panel,"Hourly Waiting"),read=labelled(panel,"Hourly Already Read");
+                check(read!=null&&pinnedOne!=null,"The side panel doesn't list read and pinned chats");
+                check(placed(pinnedOne).top<placed(newer).top,"The side panel doesn't put pinned chats first");
+                check(placed(newer).top<placed(read).top,"The side panel doesn't list newer chats above older ones");
+                check(newer.getTypeface()!=null&&newer.getTypeface().isBold()&&(read.getTypeface()==null||!read.getTypeface().isBold()),"Unread chats don't stand out from read ones in the side panel");
                 check(labelled(panel,"Edge Private Visitor")==null,"The side panel shows a chat snoozed privately");
                 check(labelled(panel,"Edge Hidden Name")==null&&labelled(panel,"Edge secret words")==null,"The side panel shows the name or words of a chat whose notifications hide them");
                 // Closed by touching outside; opened again by a tap on the handle.
@@ -1905,7 +1910,7 @@ public final class OnDeviceSmoke extends Instrumentation {
                 check(waitUntil(()->!EdgePanel.showing(),3000),"Turning off the side panel left its handle up");
             }finally{
                 EdgePanel.hide();
-                for(String id:new String[]{"hourly-unread","edge-private","edge-hidden","edge-older"}){settings.setMarkedUnread(id,false);store.deleteChat(id);}store.deleteChat("hourly-read");
+                for(String id:new String[]{"hourly-unread","edge-private","edge-hidden","edge-older"}){settings.setMarkedUnread(id,false);store.deleteChat(id);}settings.setPinned("edge-older",false);store.deleteChat("hourly-read");
                 settings.setSnooze("edge-private",0,false);NotificationPrivacy.setOwn(ctx,"edge-hidden","");
                 String[] keys={EdgePanel.KEY,EdgePanel.SIDE,EdgePanel.SPOT,EdgePanel.IN,EdgePanel.COUNT};
                 android.content.SharedPreferences.Editor back=prefs.edit();for(String k:keys)back.remove(k);

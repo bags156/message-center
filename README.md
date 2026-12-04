@@ -40,11 +40,11 @@ Hold a message, photo or file in a chat to start a new note with it or add it to
 
 Notes save as you go, stay on this phone, and are never sent. A person's notes go with their number, so they're the same in your chat with them and from any group they're in (Group details › tap a member › Notes about…). Message Center backups include the notes' words and tags, not their attached files. Once you've written notes about someone, their chat shows a notes button up top.
 
-## Unread side panel
+## Side panel
 
-A slim handle sits on the screen, over any app. Swipe in from it, or tap it, to open a panel of unread conversations, newest first; tap one to answer in the floating reply window, or tap **Open unread inbox** to go to the app's unread list. Touching outside the panel closes it. A number on the handle counts unread conversations; muted and snoozed ones are listed but not counted, and conversations snoozed privately aren't shown. Each row follows that conversation's notification privacy, so a chat whose notifications hide the sender or the message hides them here too.
+A slim handle sits on the screen, over any app. Swipe in from it, or tap it, to open a panel of your conversations: pinned ones first, then the rest newest first (up to 50 besides the pinned), with unread ones in bold and marked with a dot. Tap one to answer in the floating reply window, or tap **Open unread inbox** (or **Open Message Center** when nothing is unread). Touching outside the panel closes it. A number on the handle counts unread conversations; muted and snoozed ones aren't counted, and conversations snoozed privately aren't shown. Each row follows that conversation's notification privacy, so a chat whose notifications hide the sender or the message hides them here too.
 
-The feature is **off by default**. Turn it on in Settings → Notifications → **Unread side panel**; **Show above other apps** appears there if Android's display-over-other-apps permission is still needed. **Show unread count** turns the number on the handle on or off (off, the handle still brightens when something is unread).
+The feature is **off by default**. Turn it on in Settings → Notifications → **Side panel**; **Show above other apps** appears there if Android's display-over-other-apps permission is still needed. **Show unread count** turns the number on the handle on or off (off, the handle still brightens when something is unread).
 
 Drag the handle anywhere (or hold it, then drag). Let go near the left or right edge and it sits flush with that edge; anywhere else, it stays where you dropped it. **Side panel position** puts it on the right or left edge, or back where it started. On an edge, the stretch it covers is kept from Android's Back gesture, so a swipe there opens the panel rather than going back. The handle comes down when the app's connection stops, and returns when it starts again.
 
