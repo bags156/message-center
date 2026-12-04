@@ -39,8 +39,8 @@ final class Fonts {
     static final List<String[]> AREAS = Arrays.asList(
         new String[]{"messages", "Messages", "What's said in chats"},
         new String[]{"composer", "Message box", "What you type, and the replies above it"},
-        new String[]{"list", "Chat list", "Names, previews and search on the main screen"},
-        new String[]{"titles", "Titles", "Screen titles and the name at the top of a chat"},
+        new String[]{"list", "Chat list", "Names, previews and search on the main screen, and the side panel"},
+        new String[]{"titles", "Titles", "Screen titles, the name at the top of a chat, and the side panel's heading"},
         new String[]{"menus", "Menus and pop-ups", "Hold menus, ⋮ menus and sheets"},
         new String[]{"settings", "Settings", "These pages"},
         new String[]{"other", "Everything else", "Details, notes, and the rest of a chat's screen"});
