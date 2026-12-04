@@ -1,7 +1,8 @@
-Message Center 1.5.106.
+Message Center 1.5.107.
 
-- The hourly unread pill is gone. In its place is an unread side panel: a slim handle on the edge of the screen. Swipe in from it, or tap it, to see your unread chats over any app. Tap one to answer in the small reply window, or tap Open unread inbox. A number on the handle counts unread chats (muted and snoozed ones are listed but not counted; chats snoozed privately aren't shown at all). Hold the handle and slide to move it. Turn it on in Settings → Notifications → Unread side panel, where you can also put it on the left edge. If you had the pill on, the panel is on for you. The pill's accessibility service is removed, so you can drop that permission.
-- In Android Auto, messages in another language are translated before they're read out, into the language you read in. If a translation takes longer than 20 seconds, the message is read as written and the notification switches to English when the translation is ready. The chat shows the same translation without translating it again.
-- Automatic translation in a chat no longer stops partway. With the stronger translator, a message that turned out not to need translating could leave the next one waiting until you scrolled. A translation that fails is now tried once more by itself before asking you to tap.
+- The unread side panel is off unless you turn it on. Updating to 1.5.106 had turned it on for anyone who'd had the hourly pill; this update turns it off once. Turn it on in Settings → Notifications → Unread side panel.
+- Put the handle anywhere. Drag it (or hold it, then drag). Let go near the left or right edge and it sits flush with that edge; anywhere else, it stays where you dropped it. Settings → Notifications → Side panel position can still put it on either edge, or back where it started.
+- Show unread count: a new switch under the side panel turns the number on the handle on or off. With it off, the handle still brightens when something is unread.
+- Unread chats in the panel are listed newest first.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.

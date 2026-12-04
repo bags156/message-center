@@ -108,7 +108,7 @@ final class SettingsScreen {
         case "Language packs on mobile data":return "translation language pack download mobile data cellular wifi wi-fi metered";
         case "Translation quality":return "translation translator offline model stronger better natural accurate download language";case "Translate incoming messages":return "translation receive received automatic detect language english spanish";case "Read messages in":return "translation reading language incoming";case "Undo send":return "unsend delay take back cancel";case "Typing indicators":return "typing privacy";case "Read receipts":return "seen read privacy";case "Bubbles":return "floating chat heads";
         case "Busy auto-reply":return "away driving automatic reply";case "Notifications":return "sound vibration alerts";case "Background activity":return "battery optimization";
-        case "Unread side panel":return "edge swipe panels sidebar handle drawer unread quick reply overlay float";
+        case "Unread side panel":return "edge swipe panels sidebar handle drawer unread quick reply overlay float";case "Show unread count":return "side panel handle badge number unread";case "Side panel position":return "side panel handle move drag place edge left right";
         case "Back up app data":return "backup export save";case "Restore from a backup":return "import backup";case "Photo quality":return "pictures compress size";
         case "Video quality":return "compress size";case "Music app":return "spotify apple youtube tidal deezer amazon soundcloud song songs convert links open in";case "Podcast app":return "pocket casts antennapod podcast addict show episode";case "Maps app for addresses":return "google maps waze directions";case "Calendar app for dates":return "event schedule";case "What notifications show":return "privacy preview";case "On the lock screen":return "lock screen locked preview privacy hide unlock";default:return "";}}
     /** Opens settings at the main page, from anywhere. */
@@ -233,12 +233,14 @@ final class SettingsScreen {
             LinearLayout remind=settingsGroup(content,"Reminders");
             // The unread side panel: a handle on the screen's edge, over any app.
             boolean edgeOn=EdgePanel.enabled(host),overlay=EdgePanel.overlayAllowed(host);
-            settingSwitch(remind,R.drawable.ic_chat,0xff8b5cf6,"Unread side panel","A slim handle on the edge of the screen, over any app. Swipe in (or tap) to see unread chats and reply; hold and slide it to move it.",edgeOn,on->{
+            settingSwitch(remind,R.drawable.ic_chat,0xff8b5cf6,"Unread side panel","A slim handle on the screen, over any app. Swipe in (or tap) to see unread chats and reply; drag it wherever you want it.",edgeOn,on->{
                 EdgePanel.setEnabled(host,on);if(on&&!EdgePanel.overlayAllowed(host)){host.toast("Allow Message Center to display over other apps for the side panel.");askOverlay();}settings();});
             if(edgeOn){
                 if(!overlay)settingRow(remind,R.drawable.ic_chat,0xffef4444,"Show above other apps","The side panel needs this to appear over your other apps","Allow",this::askOverlay);
-                settingRow(remind,R.drawable.ic_settings,0xff14b8a6,"Side panel edge","Which edge the handle sits on. Back still works along the rest of that edge.",EdgePanel.onRight(host)?"Right":"Left",()->host.menuSheet("Side panel edge",
-                    java.util.Arrays.asList("Right edge","Left edge","Put it back where it started"),java.util.Arrays.<Runnable>asList(()->{EdgePanel.setSide(host,true);settings();},()->{EdgePanel.setSide(host,false);settings();},()->{EdgePanel.resetSpot(host);host.toast("The handle is back a third of the way down.");})));
+                settingSwitch(remind,R.drawable.ic_chat,0xff3b82f6,"Show unread count","The number of unread chats on the handle. Off, the handle still brightens when something's unread.",EdgePanel.showsCount(host),on->EdgePanel.setShowsCount(host,on));
+                String where=(EdgePanel.onRight(host)?"Right":"Left")+(EdgePanel.insetShare(host)>0?", in from the edge":"");
+                settingRow(remind,R.drawable.ic_settings,0xff14b8a6,"Side panel position","Drag the handle anywhere. Let go near an edge and it sits flush with it, where Back still works along the rest of that edge.",where,()->host.menuSheet("Side panel position",
+                    java.util.Arrays.asList("Right edge","Left edge","Put it back where it started"),java.util.Arrays.<Runnable>asList(()->{EdgePanel.setSide(host,true);settings();},()->{EdgePanel.setSide(host,false);settings();},()->{EdgePanel.resetSpot(host);host.toast("The handle is back on the right edge, a third of the way down.");settings();})));
             }
             int nudge=Nudges.minutes(host);
             TextView reminderLine=settingRow(remind,R.drawable.ic_clock,0xffef4444,"Unread reminders",nudge>0?"Checking…":"For pinned chats you haven't read",nudge<=0?"Off":nudge==60?"Every hour":"Every "+(nudge/60)+" hours",()->{

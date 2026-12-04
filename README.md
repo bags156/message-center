@@ -42,11 +42,11 @@ Notes save as you go, stay on this phone, and are never sent. A person's notes g
 
 ## Unread side panel
 
-A slim handle sits on the edge of the screen, over any app. Swipe in from it, or tap it, to open a panel of unread conversations; tap one to answer in the floating reply window, or tap **Open unread inbox** to go to the app's unread list. Touching outside the panel closes it. A number on the handle counts unread conversations; muted and snoozed ones are listed but not counted, and conversations snoozed privately aren't shown. Each row follows that conversation's notification privacy, so a chat whose notifications hide the sender or the message hides them here too.
+A slim handle sits on the screen, over any app. Swipe in from it, or tap it, to open a panel of unread conversations, newest first; tap one to answer in the floating reply window, or tap **Open unread inbox** to go to the app's unread list. Touching outside the panel closes it. A number on the handle counts unread conversations; muted and snoozed ones are listed but not counted, and conversations snoozed privately aren't shown. Each row follows that conversation's notification privacy, so a chat whose notifications hide the sender or the message hides them here too.
 
-The feature is **off by default**. Turn it on in Settings → Notifications → **Unread side panel**; **Show above other apps** appears there if Android's display-over-other-apps permission is still needed. **Side panel edge** puts the handle on the right or left edge, or back where it started. Hold the handle and slide to move it up or down. The stretch of edge it covers is kept from Android's Back gesture, so a swipe there opens the panel rather than going back. The handle comes down when the app's connection stops, and returns when it starts again.
+The feature is **off by default**. Turn it on in Settings → Notifications → **Unread side panel**; **Show above other apps** appears there if Android's display-over-other-apps permission is still needed. **Show unread count** turns the number on the handle on or off (off, the handle still brightens when something is unread).
 
-Earlier versions had an hourly unread pill instead. Anyone who had the pill on gets the side panel on when they update.
+Drag the handle anywhere (or hold it, then drag). Let go near the left or right edge and it sits flush with that edge; anywhere else, it stays where you dropped it. **Side panel position** puts it on the right or left edge, or back where it started. On an edge, the stretch it covers is kept from Android's Back gesture, so a swipe there opens the panel rather than going back. The handle comes down when the app's connection stops, and returns when it starts again.
 
 ## Arrival texts
 
