@@ -1867,6 +1867,7 @@ public final class OnDeviceSmoke extends Instrumentation {
                 android.widget.TextView chatLabel=labelled((android.view.View)field(EdgePanel.class,"panel").get(null),"Hourly Waiting");check(chatLabel!=null,"Unread chat missing when the panel opened by a tap");
                 checkHourlyReply(a,chatLabel);
                 check(!EdgePanel.panelOpen(),"Opening the reply popup left the side panel open behind it");
+                settings.setMarkedUnread("hourly-unread",true);
                 onMainCall(()->{a.onNewIntent(EdgePanel.openIntent(ctx));return null;});waitForIdleSync();
                 check(field("unreadOnly").getBoolean(a),"Open unread inbox didn't select unread conversations");
                 check(exactText(a,"Hourly Waiting")!=null&&exactText(a,"Hourly Already Read")==null,"Unread inbox didn't filter read conversations");
