@@ -1862,6 +1862,63 @@ public final class OnDeviceSmoke extends Instrumentation {
      * A chat's bubble steps aside while that chat is open in the full app and comes back, quiet
      * and collapsed, once you've left it; leaving a chat that had no bubble doesn't make one.
      */
+    /**
+     * In place of bubbles: a new text puts its sender's face on the handle (newest on top, a blank one
+     * where notifications hide the name), fading in the chat heads' steps, until it's read; held in the
+     * panel, a chat can stay on the handle until you reply (a bell on its row); a peek slides out the
+     * name and words, and goes by itself or with Later; floating chats can be turned off.
+     */
+    private void checkHandleReminders(android.content.Context ctx,ChatSettings settings,PairedStore store)throws Exception{
+        long newWas=ChatHeads.testNewMs,midWas=ChatHeads.testMidMs,peekWas=EdgePanel.peekMs;android.content.SharedPreferences prefs=ctx.getSharedPreferences("paired",0);String styleWas=prefs.getString(ChatHeads.STYLE,"android");
+        java.util.function.Function<String,android.view.View> faceOf=id->{try{android.view.View h=(android.view.View)field(EdgePanel.class,"handle").get(null);return h==null?null:h.findViewWithTag("face:"+id);}catch(Exception e){throw new RuntimeException(e);}};
+        try{ChatHeads.testNewMs=400;ChatHeads.testMidMs=400;
+            EdgePanel.arrived(ctx,"hourly-unread",null);
+            check(waitUntil(()->faceOf.apply("hourly-unread") instanceof android.widget.ImageView,3000),"A new text didn't put its sender's face on the handle");
+            android.view.View h=(android.view.View)field(EdgePanel.class,"handle").get(null);float dp=ctx.getResources().getDisplayMetrics().density;
+            check(h.getWidth()>30*dp,"The handle didn't grow into a tab for the face ("+h.getWidth()+")");shoot("shot-edge-faces");
+            check(waitUntil(()->h.getAlpha()<0.5f,3000),"The face on the handle didn't fade like chat heads ("+h.getAlpha()+")");
+            EdgePanel.arrived(ctx,"edge-hidden",null);
+            check(waitUntil(()->faceOf.apply("edge-hidden")!=null,3000),"A second text didn't add its face");
+            check(!(faceOf.apply("edge-hidden") instanceof android.widget.ImageView),"The handle shows a photo for a chat whose notifications hide who it's from");
+            check(waitUntil(()->"2".contentEquals(((android.widget.TextView)field(EdgePanel.class,"badge").get(null)).getText()),3000),"The tab doesn't count who's waiting");
+            check(waitUntil(()->{android.view.ViewGroup t=(android.view.ViewGroup)field(EdgePanel.class,"tab").get(null);return t!=null&&"face:edge-hidden".equals(t.getChildAt(0).getTag());},3000),"The newest face isn't on top");
+            // Read: its face goes.
+            store.chat(store.chat("edge-hidden").put("unread",false));settings.setMarkedUnread("edge-hidden",false);EdgePanel.refresh(ctx);
+            check(waitUntil(()->faceOf.apply("edge-hidden")==null&&faceOf.apply("hourly-unread")!=null,3000),"Reading a chat left its face on the handle");
+            // Held in the panel: stays on the handle until you reply, with a bell on its row.
+            android.graphics.Rect hr=placed(h);press(hr.exactCenterX(),hr.exactCenterY());
+            check(waitUntil(EdgePanel::panelOpen,3000),"Tapping the tab of faces didn't open the side panel");
+            android.view.View panel=(android.view.View)field(EdgePanel.class,"panel").get(null);
+            android.widget.TextView readRow=labelled(panel,"Hourly Already Read");check(readRow!=null,"The read chat isn't in the panel");
+            android.graphics.Rect rr=placed(readRow);hold(rr.exactCenterX(),rr.exactCenterY());
+            check(waitUntil(()->panel.findViewWithTag("remind-menu")!=null,3000),"Holding a chat in the panel didn't offer reminders");shoot("shot-edge-remind-menu");
+            android.widget.TextView keep=labelled(panel,"Keep on the handle until I reply");check(keep!=null,"The reminder menu has no \"Keep on the handle until I reply\"");
+            android.graphics.Rect kr=placed(keep);press(kr.exactCenterX(),kr.exactCenterY());
+            check(waitUntil(()->EdgeReminders.reminding(ctx,"hourly-read"),3000),"Choosing a reminder didn't set it");
+            check(waitUntil(()->{try{android.view.View open=(android.view.View)field(EdgePanel.class,"panel").get(null);android.view.View row=open==null?null:open.findViewWithTag("chat:hourly-read");return row!=null&&row.findViewWithTag("bell")!=null;}catch(Exception e){throw new RuntimeException(e);}},3000),"A chat you're reminded about has no bell in the panel");
+            onMainCall(()->{java.lang.reflect.Method close=EdgePanel.class.getDeclaredMethod("closePanel");close.setAccessible(true);close.invoke(null);return null;});
+            check(waitUntil(()->faceOf.apply("hourly-read")!=null,3000),"A chat you asked to be reminded about isn't on the handle, though it's read");
+            EdgeReminders.replied(ctx,"hourly-read");EdgePanel.refresh(ctx);
+            check(waitUntil(()->faceOf.apply("hourly-read")==null&&!EdgeReminders.reminding(ctx,"hourly-read"),3000),"Replying didn't end the reminder");
+            // A peek, when turned on: name and words, gone with Later, or by itself.
+            prefs.edit().putBoolean(EdgeReminders.PEEK,true).commit();
+            JSONObject said=new JSONObject().put("messageID","peek-1").put("conversationID","hourly-unread").put("participantID","hourly-person").put("timestamp",System.currentTimeMillis()*1000)
+                .put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","Are we still on for dinner?"))));
+            EdgePanel.arrived(ctx,"hourly-unread",said);
+            check(waitUntil(EdgePanel::peeking,3000),"A new text didn't peek out with peeking turned on");
+            android.view.View peek=(android.view.View)field(EdgePanel.class,"peek").get(null);
+            check(labelled(peek,"Hourly Waiting")!=null&&labelled(peek,"Are we still on for dinner?")!=null,"The peek doesn't show who it's from and what they said");shoot("shot-edge-peek");
+            android.widget.TextView later=labelled(peek,"Later");android.graphics.Rect lr=placed(later);press(lr.exactCenterX(),lr.exactCenterY());
+            check(waitUntil(()->!EdgePanel.peeking()&&((android.view.View)field(EdgePanel.class,"handle").get(null)).getVisibility()==android.view.View.VISIBLE,3000),"Later didn't put the peek away");
+            EdgePanel.peekMs=700;EdgePanel.arrived(ctx,"hourly-unread",said);
+            check(waitUntil(EdgePanel::peeking,3000)&&waitUntil(()->!EdgePanel.peeking(),4000),"A peek didn't go by itself");
+            // Floating chats can be off, leaving the side panel to show who's waiting.
+            prefs.edit().putString(ChatHeads.STYLE,ChatHeads.OFF).commit();
+            check(PairedService.showBubble(ctx,"hourly-unread").contains("Floating chats are off"),"Floating a chat still worked with floating chats off");
+        }finally{ChatHeads.testNewMs=newWas;ChatHeads.testMidMs=midWas;EdgePanel.peekMs=peekWas;prefs.edit().remove(EdgeReminders.PEEK).putString(ChatHeads.STYLE,styleWas).commit();
+            for(String id:new String[]{"hourly-unread","edge-hidden","hourly-read"})EdgeReminders.replied(ctx,id);EdgePanel.refresh(ctx);}
+    }
+
     private void checkCallButton(PairedActivity a)throws Exception{
         // The chat's Call button: allowed to place calls, it rings them straight away; not allowed (once asked), it opens the phone app with their number in.
         android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
@@ -2016,6 +2073,7 @@ public final class OnDeviceSmoke extends Instrumentation {
                 check(field("unreadOnly").getBoolean(a),"Open unread inbox didn't select unread conversations");
                 check(exactText(a,"Hourly Waiting")!=null&&exactText(a,"Hourly Already Read")==null,"Unread inbox didn't filter read conversations");
                 onMainCall(()->{a.onBackPressed();return null;});waitForIdleSync();check(!field("unreadOnly").getBoolean(a),"Back didn't leave the unread-only inbox");
+                checkHandleReminders(ctx,settings,store);
                 onMainCall(()->{EdgePanel.setEnabled(ctx,false);return null;});
                 check(waitUntil(()->!EdgePanel.showing(),3000),"Turning off the side panel left its handle up");
             }finally{

@@ -63,6 +63,9 @@ final class ChatHeads {
     private static SharedPreferences state(Context c) { return c.getSharedPreferences("chat_heads", Context.MODE_PRIVATE); }
     /** Whether chats float as these heads (true) or as Android's bubbles. */
     static boolean on(Context c) { return HEADS.equals(paired(c).getString(STYLE, "android")); }
+    /** Floating chats turned off (the side panel can take their place). */
+    static final String OFF = "off";
+    static boolean off(Context c) { return OFF.equals(paired(c).getString(STYLE, "android")); }
     static boolean allowed(Context c) { return Settings.canDrawOverlays(c); }
     /** How solid the heads are at each step, in percent: 0 a new message, 1 settled, 2 faded. */
     static int strength(Context c, int stage) {
