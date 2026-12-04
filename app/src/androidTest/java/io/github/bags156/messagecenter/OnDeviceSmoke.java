@@ -1918,9 +1918,6 @@ public final class OnDeviceSmoke extends Instrumentation {
         }finally{ChatHeads.testNewMs=newWas;ChatHeads.testMidMs=midWas;EdgePanel.peekMs=peekWas;prefs.edit().remove(EdgeReminders.PEEK).putString(ChatHeads.STYLE,styleWas).commit();
             for(String id:new String[]{"hourly-unread","edge-hidden","hourly-read"})EdgeReminders.replied(ctx,id);EdgePanel.refresh(ctx);}
     }
-    /** A finger held still until it counts as a long press, then lifted. */
-    private void hold(float x,float y)throws Exception{long t=android.os.SystemClock.uptimeMillis();inject(t,android.view.MotionEvent.ACTION_DOWN,x,y);
-        Thread.sleep(android.view.ViewConfiguration.getLongPressTimeout()+300);inject(t,android.view.MotionEvent.ACTION_UP,x,y);waitForIdleSync();Thread.sleep(200);}
 
     private void checkCallButton(PairedActivity a)throws Exception{
         // The chat's Call button: allowed to place calls, it rings them straight away; not allowed (once asked), it opens the phone app with their number in.
