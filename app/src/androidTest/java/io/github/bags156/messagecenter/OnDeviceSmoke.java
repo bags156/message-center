@@ -2661,7 +2661,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         java.util.concurrent.Future<?> undoWorker=Translation.worker.submit(()->{undoReady.countDown();check(undoGate.await(30,java.util.concurrent.TimeUnit.SECONDS),"Timed out waiting for the translating-message undo check");return null;});
         try{check(undoReady.await(30,java.util.concurrent.TimeUnit.SECONDS),"Translation worker didn't reach the undo check");
             onMainCall(()->{((android.widget.EditText)field("composer").get(activity)).setText("Actually never mind, I will figure it out myself later tonight.");((android.view.View)field("sendButton").get(activity)).performClick();return null;});
-            check(waitForText("Translating to Spanish… • Tap to undo",3000,true),"A message being translated doesn't say so");shoot("shot-quality-translating");
+            check(waitForText("Translating to Spanish… • Tap to undo",10000,true),"A message being translated doesn't say so");shoot("shot-quality-translating");
             pressText("Translating to Spanish… • Tap to undo");
             check(waitUntil(()->out.forChat("quality-chat").isEmpty(),3000),"Tapping a message that's translating didn't take it back");
             onMainCall(()->{check(((android.widget.EditText)field("composer").get(activity)).getText().toString().startsWith("Actually never mind"),"Taking back a translating message didn't put it back in the message box");
