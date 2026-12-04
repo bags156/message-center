@@ -91,7 +91,7 @@ import java.util.TimeZone;
 public class PairedActivity extends Activity {
     static final String OPEN_CHAT="io.github.bags156.messagecenter.OPEN_CHAT";
     /** From a bubble: the full app, on this conversation (the bubble steps aside while it's open there). */
-    private void openInApp(String id){startActivity(new Intent(this,PairedActivity.class).setAction(OPEN_CHAT).putExtra("chat",id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP));}
+    private void openInApp(String id){startActivity(new Intent(this,PairedActivity.class).setAction(OPEN_CHAT).putExtra("chat",id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP));if(quickReply())finish();}
     private static final int BLUE=0xff2864f0;
     private static final long LOGIN_POLL_MS=1500;
     private static final String[] REACTIONS={"❤️","👍","👎","😂","😮","😢","❓","🎉"};
@@ -141,6 +141,8 @@ public class PairedActivity extends Activity {
     private final Runnable typingTick=this::updateTyping;
     /** True when this screen is shown inside an Android conversation bubble (see BubbleActivity). */
     protected boolean bubble(){return false;}
+    /** The hourly reminder's reply popup keeps its header to the conversation, expand and close. */
+    protected boolean quickReply(){return false;}
     /** Whether the chat itself is on screen (not its details, a photo…). */
     protected boolean atChat(){return "chat".equals(screen);}
     private TextView loginAddress;private int signedInPolls,loginSkips;
@@ -870,6 +872,8 @@ public class PairedActivity extends Activity {
         bar.addView(who,new LinearLayout.LayoutParams(0,-1,1));
         // In a bubble: one tap opens this conversation in the full app.
         if(bubble())bar.addView(icon(R.drawable.ic_open,ink,"Open in Message Center",()->openInApp(id)));
+        if(quickReply())bar.addView(icon(R.drawable.ic_close,ink,"Close reply popup",this::finish));
+        else {
         // A notes button shows when you've written notes about them (or the group), as a reminder they're there.
         if(c!=null&&new Notes(this).has(notesKeyFor(c)))bar.addView(icon(R.drawable.ic_notes,ink,"Your notes",()->openNotes(store.chat(id),()->thread(id))));
         String number=PairedProtocol.number(PairedProtocol.other(c));
@@ -877,6 +881,7 @@ public class PairedActivity extends Activity {
             LinearLayout.LayoutParams ul=new LinearLayout.LayoutParams(-2,-2);ul.gravity=Gravity.CENTER_VERTICAL;ul.setMarginEnd(dp(4));bar.addView(stop,ul);}
         else if(!number.isEmpty())bar.addView(icon(R.drawable.ic_call,ink,"Call",()->{try{startActivity(new Intent(Intent.ACTION_DIAL,Uri.parse("tel:"+number)));}catch(Exception e){toast("No phone app is available.");}}));
         ImageView more=icon(R.drawable.ic_more,ink,"More options",null);pressable(more);more.setOnClickListener(this::chatMenu);bar.addView(more);
+        }
         root.addView(bar,new LinearLayout.LayoutParams(-1,dp(64)));connection();
         pinBar=vertical();root.addView(pinBar,new LinearLayout.LayoutParams(-1,-2));pinShown=0;renderPinBar();
         birthdayBar=vertical();root.addView(birthdayBar,new LinearLayout.LayoutParams(-1,-2));renderBirthday();

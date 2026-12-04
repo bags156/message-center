@@ -1,5 +1,8 @@
 package io.github.bags156.messagecenter;
 
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.graphics.Outline;
 import android.graphics.Rect;
 import android.os.Bundle;
@@ -24,7 +27,18 @@ public final class FloatingChatActivity extends PairedActivity {
     /** The one on screen: an older one closing late (when another replaced it) doesn't bring the heads back. */
     private static FloatingChatActivity current;
 
+    private static final String HOURLY_REPLY = "hourly_reply";
+
+    /** Same conversation, draft and sending path as chat heads, in a smaller reply window. */
+    static Intent hourlyIntent(Context c, String chat) {
+        return new Intent(c, FloatingChatActivity.class).setAction(Intent.ACTION_VIEW)
+            .setData(new Uri.Builder().scheme("messagecenter").authority("chat").appendPath(chat).build())
+            .putExtra("chat", chat).putExtra(HOURLY_REPLY, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+    }
+
     @Override protected boolean bubble() { return true; }
+    @Override protected boolean quickReply() { return getIntent().getBooleanExtra(HOURLY_REPLY, false); }
 
     private int width, fullHeight, height, margin;
 
@@ -35,8 +49,11 @@ public final class FloatingChatActivity extends PairedActivity {
         Rect screen = wm.getCurrentWindowMetrics().getBounds();
         android.graphics.Insets bars = wm.getCurrentWindowMetrics().getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
         float density = getResources().getDisplayMetrics().density;
-        margin = Math.round(8 * density);
-        width = screen.width() - 2 * margin; fullHeight = height = Math.round((screen.height() - bars.top - bars.bottom) * 0.74f);
+        margin = Math.round((quickReply() ? 12 : 8) * density);
+        width = screen.width() - 2 * margin;
+        if (quickReply()) width = Math.min(width, Math.round(400 * density));
+        fullHeight = height = Math.round((screen.height() - bars.top - bars.bottom) * (quickReply() ? 0.70f : 0.74f));
+        if (quickReply()) fullHeight = height = Math.min(fullHeight, Math.round(560 * density));
         w.setLayout(width, fullHeight);
         w.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         WindowManager.LayoutParams a = w.getAttributes();
