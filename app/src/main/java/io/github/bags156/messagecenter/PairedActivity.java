@@ -141,7 +141,7 @@ public class PairedActivity extends Activity {
     private final Runnable typingTick=this::updateTyping;
     /** True when this screen is shown inside an Android conversation bubble (see BubbleActivity). */
     protected boolean bubble(){return false;}
-    /** The hourly reminder's reply popup keeps its header to the conversation, expand and close. */
+    /** The swipe panel's reply popup keeps its header to the conversation, expand and close. */
     protected boolean quickReply(){return false;}
     /** Whether the chat itself is on screen (not its details, a photo…). */
     protected boolean atChat(){return "chat".equals(screen);}
@@ -173,12 +173,12 @@ public class PairedActivity extends Activity {
         if(state==null&&!bubble())receiveShare(getIntent());
         if(state==null&&!bubble()&&"settings".equals(getIntent().getStringExtra("open")))openSettings();
         if(state==null&&MessagesWidget.NEW_CHAT.equals(getIntent().getAction()))newMessage();
-        if(HourlyUnread.OPEN.equals(getIntent().getAction()))openUnread();
-        HourlyUnread.schedule(this);
+        if(SwipeInbox.OPEN.equals(getIntent().getAction()))openUnread();
+        SwipeInbox.initialize(this);
         if(new SessionVault(this).exists() && getSharedPreferences("paired",MODE_PRIVATE).getBoolean("enabled",true))PairedService.start(this);
     }
     /** A tapped notification (or bubble) delivers its chat here when this screen is already open. */
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(HourlyUnread.OPEN.equals(intent.getAction())){openUnread();return;}if(!bubble()&&receiveShare(intent))return;if(MessagesWidget.NEW_CHAT.equals(intent.getAction())){if(login!=null)destroyLogin();inbox();newMessage();return;}String id=intent.getStringExtra("chat");if(id!=null&&!id.isEmpty()){if(login!=null)destroyLogin();thread(id);showFromIntent(intent);}}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(SwipeInbox.OPEN.equals(intent.getAction())){openUnread();return;}if(!bubble()&&receiveShare(intent))return;if(MessagesWidget.NEW_CHAT.equals(intent.getAction())){if(login!=null)destroyLogin();inbox();newMessage();return;}String id=intent.getStringExtra("chat");if(id!=null&&!id.isEmpty()){if(login!=null)destroyLogin();thread(id);showFromIntent(intent);}}
     /** On screen (started), as opposed to resumed: a permission prompt over the chat doesn't count as leaving it. */
     private boolean started;
     @Override protected void onStart(){super.onStart();started=true;reportChatOnScreen();
@@ -188,7 +188,7 @@ public class PairedActivity extends Activity {
     /** Tells ChatBubbles which chat you're in (its Details and Shared count), so that chat's bubble steps aside. */
     private void reportChatOnScreen(){if(bubble())return;boolean inChat=screen.equals("chat")||screen.equals("details")||screen.equals("media")||screen.equals("notes")||screen.equals("note");
         ChatBubbles.showing(this,started&&inChat?chatId:"");}
-    @Override protected void onResume(){super.onResume();resumed=true;HourlyUnread.refresh(this);Arrivals.checkDue(this);OutgoingTranslation.resume(this,()->{if(!isDestroyed()&&screen.equals("chat"))renderMessages(false);});QualityTranslation.check(this);ui.post(qualitySettingsTick);Birthdays.loaded=()->{if(!resumed)return;if(screen.equals("inbox"))renderInbox();else if(screen.equals("chat"))renderBirthday();};MusicApps.updated=()->{if(resumed&&screen.equals("chat"))renderMessages(false);};timeFormat=null;dateFormat=null;PairedService.screenVisible(true);refreshDraft();refreshTranslationSummary(chatId);if(!registered){registerReceiver(receiver,new IntentFilter(PairedService.CHANGED),Context.RECEIVER_NOT_EXPORTED);registered=true;}
+    @Override protected void onResume(){super.onResume();resumed=true;SwipeInbox.refresh(this);Arrivals.checkDue(this);OutgoingTranslation.resume(this,()->{if(!isDestroyed()&&screen.equals("chat"))renderMessages(false);});QualityTranslation.check(this);ui.post(qualitySettingsTick);Birthdays.loaded=()->{if(!resumed)return;if(screen.equals("inbox"))renderInbox();else if(screen.equals("chat"))renderBirthday();};MusicApps.updated=()->{if(resumed&&screen.equals("chat"))renderMessages(false);};timeFormat=null;dateFormat=null;PairedService.screenVisible(true);refreshDraft();refreshTranslationSummary(chatId);if(!registered){registerReceiver(receiver,new IntentFilter(PairedService.CHANGED),Context.RECEIVER_NOT_EXPORTED);registered=true;}
         PhotoText.indexDownloaded(this,false);watchCalls(true);if(screen.equals("chat")&&!chatId.isEmpty())loadCalls(chatId);
         if(PairedService.ready()&&screen.equals("pair")){CookieManager.getInstance().removeAllCookies(null);inbox();askNotifications();}
         else if(!bubble()&&!PairedService.emoji().isEmpty()&&login==null)pairing();
@@ -361,7 +361,7 @@ public class PairedActivity extends Activity {
     }
 
     // ---- Inbox ----
-    private void openUnread(){if(login!=null)destroyLogin();HourlyUnread.dismiss(this);getIntent().setAction(null);folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=true;query="";inbox();}
+    private void openUnread(){if(login!=null)destroyLogin();SwipeInbox.close(this);getIntent().setAction(null);folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=true;query="";inbox();}
     private void inbox(){if(bubble()){if(!chatId.isEmpty())thread(chatId);else finish();return;}long perfAll=Perf.start(),perf=perfAll;remember();chatId="";replyId="";base("inbox");searchedFor="";Perf.end("inbox: base",perf);perf=Perf.start();
         if(folder!=1){unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=false;}
         LinearLayout bar=row();TextView title=text(folder==2?"Archived":folder==3?"Blocked & spam":unreadOnly?"Unread":unknownOnly?"Unknown senders":promoOnly?"Promotions":needsReplyOnly?"Needs a reply":"Messages",unreadOnly?24:26,ink,false);Fonts.area(title,"titles");title.setPadding(dp(folder!=1||unknownOnly||promoOnly||needsReplyOnly||unreadOnly?8:4),0,0,0);
@@ -4948,12 +4948,13 @@ public class PairedActivity extends Activity {
             settingRow(words,R.drawable.ic_search,0xfff59e0b,"Keyword alerts","Notify for these words, even in muted chats",keywords.isEmpty()?"None":keywords,this::editKeywords);
             String mentionNames=prefs.getString("mention_name","");
             settingRow(words,R.drawable.ic_at,0xff3b82f6,"Mention alerts","Notify when someone @mentions you",mentionNames.isEmpty()?"Off":"@"+mentionNames,this::editMentionNames);
+            LinearLayout swipe=settingsGroup(content,"Swipe panel");
+            settingSwitch(swipe,R.drawable.ic_chat,0xff8b5cf6,"Swipe panel","Swipe inward from the screen edge for unread chats. Tap a chat to read and reply in a popup.",SwipeInbox.enabled(this),on->{SwipeInbox.setEnabled(this,on);if(on&&!SwipeInbox.allowed(this))askOverlay();});
+            boolean swipeAllowed=SwipeInbox.allowed(this);
+            settingRow(swipe,R.drawable.ic_open,0xff14b8a6,"Show above other apps","Required for the edge handle and unread panel",swipeAllowed?"Allowed":"Allow",this::askOverlay);
+            settingRow(swipe,R.drawable.ic_settings,0xff8b5cf6,"Handle appearance & position","Screen edge, position, length, thickness, opacity and unread count",null,this::swipePanelSettings);
+            settingRow(swipe,R.drawable.ic_chat,0xff64748b,"Preview swipe panel","Opens your unread menu; shows All caught up when nothing is unread",null,this::previewSwipePanel);
             LinearLayout remind=settingsGroup(content,"Reminders");
-            settingSwitch(remind,R.drawable.ic_bell,0xff8b5cf6,"Hourly unread pill","At the top of each hour, stays for 5 minutes. Tap for a floating unread panel; swipe or × to dismiss.",HourlyUnread.enabled(this),on->HourlyUnread.setEnabled(this,on));
-            boolean notchAllowed=HourlyUnread.overlayAllowed(this);
-            settingRow(remind,R.drawable.ic_chat,0xff14b8a6,"Show above other apps",notchAllowed?"The pill and unread panel can appear over your current app.":"Allow the floating pill and unread panel. Otherwise a 5-minute notification is used.",notchAllowed?"Allowed":"Allow",()->{try{startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(Exception e){openAppSettings();}});
-            settingRow(remind,R.drawable.ic_settings,0xff8b5cf6,"Pill size & position","Size, position, softer background and direct notch taps",null,this::hourlyPillSettings);
-            settingRow(remind,R.drawable.ic_clock,0xff64748b,"Preview hourly pill","Uses your unread conversations; nothing appears when you're caught up.",null,()->{if(!HourlyUnread.enabled(this)){toast("Turn on Hourly unread pill first.");return;}HourlyUnread.preview(this);});
             int nudge=Nudges.minutes(this);
             TextView reminderLine=settingRow(remind,R.drawable.ic_clock,0xffef4444,"Unread reminders",nudge>0?"Checking…":"For pinned chats you haven't read",nudge<=0?"Off":nudge==60?"Every hour":"Every "+(nudge/60)+" hours",()->{
                 List<String> labels=java.util.Arrays.asList("Every hour","Every 2 hours","Every 4 hours","Off");int[] values={60,120,240,0};List<Runnable> actions=new ArrayList<>();
@@ -5062,38 +5063,32 @@ public class PairedActivity extends Activity {
             ()->{getSharedPreferences("paired",MODE_PRIVATE).edit().putString(ChatHeads.STYLE,ChatHeads.HEADS).apply();PairedService.floatingStyleChanged(this);settings();
                 if(!ChatHeads.allowed(this)){toast("Allow Message Center to display over other apps for chat heads.");askOverlay();}}));}
     private void askOverlay(){try{startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(Exception e){toast("Open Settings → Apps → Message Center → Display over other apps.");}}
-    private Dialog hourlyPillSettings(){
+    private void previewSwipePanel(){if(!SwipeInbox.enabled(this)){toast("Turn on Swipe panel first.");return;}if(!SwipeInbox.allowed(this)){askOverlay();return;}SwipeInbox.preview(this);}
+    private Dialog swipePanelSettings(){
         LinearLayout box=vertical();box.setPadding(dp(6),dp(4),dp(6),dp(8));Dialog[] dialog=new Dialog[1];
-        box.addView(text("Pill size & position",20,ink,true));
-        TextView about=text("Tap Preview, then adjust the sliders to see changes live. The five-minute timer keeps running.",13,muted,false);about.setPadding(0,dp(8),0,dp(10));box.addView(about);
-        android.widget.Switch camera=new android.widget.Switch(this);camera.setText("Around camera cutout");camera.setTextColor(ink);camera.setTextSize(15);camera.setMinimumHeight(dp(48));camera.setChecked(HourlyUnread.aroundCamera(this));box.addView(camera);
-        camera.setOnCheckedChangeListener((v,on)->{getSharedPreferences("paired",MODE_PRIVATE).edit().putBoolean("hourly_camera",on).apply();HourlyUnread.styleChanged(this);});
-        TextView hint=text("Aligns around the camera opening. If the status bar blocks taps, use the small handle underneath, or enable direct notch taps below.",12,muted,false);hint.setPadding(0,dp(2),0,dp(8));box.addView(hint);
-        hourlyPillSlider(box,"Background strength","hourly_opacity",70,100);
-        hourlyPillSlider(box,"Width","hourly_width",140,360);
-        hourlyPillSlider(box,"Height","hourly_height",28,88);
-        hourlyPillSlider(box,"Horizontal position","hourly_x",-160,160);
-        hourlyPillSlider(box,"Vertical position","hourly_y",-80,240);
-        hourlyPillSlider(box,"Corner rounding","hourly_radius",0,44);
-        box.addView(button(PillAccessibilityService.active()!=null?"Direct notch taps: enabled":"Enable direct notch taps",false,()->{dialog[0].dismiss();openPillAccessSettings();}));
-        TextView access=text("Optional Android accessibility access lets the pill receive taps over the status bar. Pill controls do not read your screen, take screenshots, or control other apps.",12,muted,false);access.setPadding(0,0,0,dp(8));box.addView(access);
-        TextView fit=text("Size stays within your screen. Larger text and camera openings can set a minimum height; close keeps an easy-to-tap area.",12,muted,false);fit.setPadding(0,dp(4),0,dp(8));box.addView(fit);
-        box.addView(button("Preview with unread chats",true,()->{if(!HourlyUnread.enabled(this)){toast("Turn on Hourly unread pill first.");return;}if(!HourlyUnread.overlayAllowed(this)){askOverlay();return;}HourlyUnread.preview(this);}));
-        box.addView(button("Reset size & position",false,()->{HourlyUnread.resetStyle(this);dialog[0].dismiss();hourlyPillSettings();}));
+        box.addView(text("Handle appearance & position",20,ink,true));
+        TextView about=text("Changes appear live while Swipe panel is on. Swipe the handle inward to open unread chats; swipe the panel toward the edge or tap outside to close it.",13,muted,false);about.setPadding(0,dp(8),0,dp(10));box.addView(about);
+        android.widget.RadioGroup edges=new android.widget.RadioGroup(this);edges.setOrientation(LinearLayout.HORIZONTAL);
+        android.widget.RadioButton left=new android.widget.RadioButton(this),right=new android.widget.RadioButton(this);left.setId(View.generateViewId());right.setId(View.generateViewId());left.setText("Left edge");right.setText("Right edge");left.setTextColor(ink);right.setTextColor(ink);left.setMinHeight(dp(48));right.setMinHeight(dp(48));edges.addView(left,new LinearLayout.LayoutParams(0,-2,1));edges.addView(right,new LinearLayout.LayoutParams(0,-2,1));edges.check(SwipeInbox.right(this)?right.getId():left.getId());box.addView(edges);
+        edges.setOnCheckedChangeListener((g,id)->{getSharedPreferences("paired",0).edit().putString("swipe_side",id==left.getId()?"left":"right").apply();SwipeInbox.styleChanged(this);});
+        swipePanelSlider(box,"Vertical position","swipe_position",0,100);
+        swipePanelSlider(box,"Handle length","swipe_length",48,180);
+        swipePanelSlider(box,"Handle thickness","swipe_width",3,14);
+        swipePanelSlider(box,"Handle opacity","swipe_opacity",15,100);
+        settingSwitch(box,R.drawable.ic_chat,0xff3b82f6,"Unread count on handle","Optional count; 99+ when more than 99 chats are unread",SwipeInbox.showCount(this),on->{getSharedPreferences("paired",0).edit().putBoolean("swipe_count",on).apply();SwipeInbox.styleChanged(this);});
+        TextView hint=text("Only the short handle area catches the edge swipe. Move it if it overlaps another app's edge controls. The handle hides on the lock screen and while a reply popup is open.",12,muted,false);hint.setPadding(0,dp(8),0,dp(8));box.addView(hint);
+        box.addView(button("Preview swipe panel",true,this::previewSwipePanel));
+        box.addView(button("Reset handle",false,()->{SwipeInbox.resetStyle(this);dialog[0].dismiss();swipePanelSettings();}));
         ScrollView sc=new ScrollView(this);sc.setVerticalScrollBarEnabled(false);sc.addView(box);dialog[0]=sheet(sc);return dialog[0];
     }
-    private void hourlyPillSlider(LinearLayout box,String title,String key,int min,int max){
-        String suffix=key.equals("hourly_opacity")?"%":"";
-        LinearLayout line=row();TextView name=text(title,14,ink,false),value=text(HourlyUnread.style(this,key)+suffix,14,muted,false);line.addView(name,new LinearLayout.LayoutParams(0,-2,1));line.addView(value);box.addView(line);
-        android.widget.SeekBar slider=new android.widget.SeekBar(this);slider.setMax(max-min);slider.setProgress(HourlyUnread.style(this,key)-min);slider.setContentDescription(title);slider.setTag(key);slider.setSplitTrack(false);box.addView(slider,new LinearLayout.LayoutParams(-1,dp(48)));
+    private void swipePanelSlider(LinearLayout box,String title,String key,int min,int max){
+        String suffix=key.equals("swipe_position")||key.equals("swipe_opacity")?"%":" dp";
+        LinearLayout line=row();TextView name=text(title,14,ink,false),value=text(SwipeInbox.style(this,key)+suffix,14,muted,false);line.addView(name,new LinearLayout.LayoutParams(0,-2,1));line.addView(value);box.addView(line);
+        android.widget.SeekBar slider=new android.widget.SeekBar(this);slider.setMax(max-min);slider.setProgress(SwipeInbox.style(this,key)-min);slider.setContentDescription(title);slider.setTag(key);slider.setSplitTrack(false);box.addView(slider,new LinearLayout.LayoutParams(-1,dp(48)));
         slider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(android.widget.SeekBar b,int progress,boolean user){int n=progress+min;value.setText(n+suffix);if(user){getSharedPreferences("paired",MODE_PRIVATE).edit().putInt(key,n).apply();HourlyUnread.styleChanged(PairedActivity.this);}}
+            public void onProgressChanged(android.widget.SeekBar b,int progress,boolean user){int n=progress+min;value.setText(n+suffix);if(user){getSharedPreferences("paired",0).edit().putInt(key,n).apply();SwipeInbox.styleChanged(PairedActivity.this);}}
             public void onStartTrackingTouch(android.widget.SeekBar b){}public void onStopTrackingTouch(android.widget.SeekBar b){}
         });
-    }
-    private void openPillAccessSettings(){
-        try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));toast("Choose Message Center: pill controls to enable or disable direct notch taps.");}
-        catch(Exception e){toast("Open Android settings → Accessibility → Message Center: pill controls.");}
     }
     /** Settings → Notifications, with chat heads on: how see-through they are, the permission, and which chats float. */
     private void chatHeadSettings(LinearLayout content){LinearLayout group=settingsGroup(content,"Chat heads");

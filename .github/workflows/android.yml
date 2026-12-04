@@ -179,7 +179,7 @@ jobs:
           adb install apks/debug/app-debug.apk
           adb install apks/androidTest/debug/app-debug-androidTest.apk
           adb shell am instrument -w io.github.bags156.messagecenter.test/io.github.bags156.messagecenter.OnDeviceSmoke | tee device-test.txt
-          adb shell am instrument -w -e pill_taps true io.github.bags156.messagecenter.test/io.github.bags156.messagecenter.OnDeviceSmoke | tee pill-tap-test.txt
+          adb shell am instrument -w -e swipe_panel true io.github.bags156.messagecenter.test/io.github.bags156.messagecenter.OnDeviceSmoke | tee swipe-panel-test.txt
           # What the on-device checks noted and pictured (printed even when a check failed).
           set +e
           adb exec-out run-as io.github.bags156.messagecenter cat cache/probe.txt | sed 's/^/PROBE /'
@@ -190,7 +190,7 @@ jobs:
           done
           set -e
           grep -q MESSAGE_CENTER_SMOKE_PASS device-test.txt
-          grep -q PILL_TAP_SMOKE_PASS pill-tap-test.txt
+          grep -q SWIPE_PANEL_SMOKE_PASS swipe-panel-test.txt
           adb shell am start -n io.github.bags156.messagecenter/.PairedActivity
           adb shell screencap -p /sdcard/message-center.png
           adb pull /sdcard/message-center.png
@@ -217,7 +217,6 @@ jobs:
         run: |
           "$ANDROID_HOME/platform-tools/adb" logcat -d -s AndroidRuntime > android-runtime.txt || true
           "$ANDROID_HOME/platform-tools/adb" logcat -b crash -d > android-crash.txt || true
-          "$ANDROID_HOME/platform-tools/adb" exec-out run-as io.github.bags156.messagecenter cat cache/pill-tap-diagnostics.txt > pill-tap-diagnostics.txt || true
           tail -160 android-crash.txt | sed 's/^/NATIVE /' || true
           # The app's crashes, in the log itself (the report file can't always be downloaded).
           grep -A 40 "FATAL EXCEPTION" android-runtime.txt | head -80 | sed 's/^/CRASH /' || true
@@ -227,8 +226,7 @@ jobs:
           name: device-smoke-report
           path: |
             device-test.txt
-            pill-tap-test.txt
-            pill-tap-diagnostics.txt
+            swipe-panel-test.txt
             message-center.png
             group-bubble-preview.png
             settings-*.png
@@ -240,7 +238,7 @@ jobs:
             android-crash.txt
             shot-translated.png
             shot-translation-*.png
-            shot-hourly-*.png
+            shot-swipe-*.png
             emulator.log
           retention-days: 14
 
@@ -309,7 +307,7 @@ jobs:
     needs: [build, device-smoke, quality-smoke]
     # One explicit release commit lets the connected GitHub integration publish this update.
     # Build + offline device tests still gate signing; later versions keep the manual trigger.
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.head_commit.message == 'Release Message Center 1.5.104'))
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.head_commit.message == 'Release Message Center 1.5.105'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
