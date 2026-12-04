@@ -11,8 +11,7 @@ import io.github.bags156.gm.bridge.Client;
 /** Offline device checks. Never signs in, pairs, or sends a message. */
 public final class OnDeviceSmoke extends Instrumentation {
     private String qualityMode="";
-    private boolean pillTapMode;
-    @Override public void onCreate(Bundle args){qualityMode=args==null?"":args.getString("quality","");pillTapMode=args!=null&&"true".equals(args.getString("pill_taps",""));super.onCreate(args);start();}
+    @Override public void onCreate(Bundle args){qualityMode=args==null?"":args.getString("quality","");super.onCreate(args);start();}
     private void check(boolean yes,String message){if(!yes)throw new AssertionError(message);}
     private void onMain(PairedActivity a,String method){runOnMainSync(()->{try{java.lang.reflect.Method m=PairedActivity.class.getDeclaredMethod(method);m.setAccessible(true);m.invoke(a);}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();}
     private android.widget.ScrollView chatScroll(PairedActivity a)throws Exception{java.lang.reflect.Field f=PairedActivity.class.getDeclaredField("scroll");f.setAccessible(true);return (android.widget.ScrollView)f.get(a);}
@@ -1791,89 +1790,73 @@ public final class OnDeviceSmoke extends Instrumentation {
      * A chat's bubble steps aside while that chat is open in the full app and comes back, quiet
      * and collapsed, once you've left it; leaving a chat that had no bubble doesn't make one.
      */
-    /** Real overlay, real unread filtering, fixed expiry, dismissal and expiration; no account or network. */
-    private void checkHourlyUnread(PairedActivity a)throws Exception{
+    /**
+     * The unread side panel: off until turned on; a real swipe in from its handle (through the system,
+     * so Android's Back gesture would win if the edge weren't kept for it) opens it; read and privately
+     * snoozed chats stay out; a hidden-content chat shows no name or words; a row opens the reply popup;
+     * a tap opens it too; Open unread inbox selects unread chats; turning it off takes the handle down.
+     */
+    private void checkEdgePanel(PairedActivity a)throws Exception{
         android.content.Context ctx=getTargetContext();
-        getUiAutomation().grantRuntimePermission(ctx.getPackageName(),android.Manifest.permission.POST_NOTIFICATIONS);
         shell("appops set "+ctx.getPackageName()+" SYSTEM_ALERT_WINDOW allow");
-        check(waitUntil(()->android.provider.Settings.canDrawOverlays(ctx),3000),"Couldn't allow the hourly pill's overlay");
-        android.content.SharedPreferences prefs=ctx.getSharedPreferences("paired",0),state=ctx.getSharedPreferences("hourly-unread",0);
-        boolean had=prefs.contains("hourly_unread"),before=prefs.getBoolean("hourly_unread",false);
-        String[] styleKeys={"hourly_camera","hourly_width","hourly_height","hourly_x","hourly_y","hourly_radius","hourly_opacity"};
-        java.util.Map<String,?> savedStyle=prefs.getAll();
+        check(waitUntil(()->android.provider.Settings.canDrawOverlays(ctx),3000),"Couldn't allow the side panel's overlay");
+        android.content.SharedPreferences prefs=ctx.getSharedPreferences("paired",0);java.util.Map<String,?> saved=prefs.getAll();
         SessionVault vault=new SessionVault(ctx);boolean paired=vault.exists();
-        if(!paired)vault.save("synthetic session for hourly unread check only");
+        if(!paired)vault.save("synthetic session for side panel check only");
         long now=System.currentTimeMillis();ChatSettings settings=new ChatSettings(ctx);
         try(PairedStore store=new PairedStore(ctx)){
             store.chat(new JSONObject().put("conversationID","hourly-unread").put("name","Hourly Waiting").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000));
             store.chat(new JSONObject().put("conversationID","hourly-read").put("name","Hourly Already Read").put("status","ACTIVE").put("unread",false).put("lastMessageTimestamp",now*1000));
+            store.chat(new JSONObject().put("conversationID","edge-private").put("name","Edge Private Visitor").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000));
+            store.chat(new JSONObject().put("conversationID","edge-hidden").put("name","Edge Hidden Name").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000)
+                .put("latestMessage",new JSONObject().put("displayContent","Edge secret words")));
             for(int n=1;n<=2;n++)store.message(new JSONObject().put("messageID","hourly-message-"+n).put("conversationID","hourly-unread").put("participantID","hourly-person")
                 .put("timestamp",(now-(3-n)*60_000L)*1000).put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE"))
                 .put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",n==1?"Earlier message in the conversation":"Here is the full message, with enough detail to read and answer inside the floating reply window.")))),0,true);
-            settings.setMarkedUnread("hourly-unread",true);
+            settings.setMarkedUnread("hourly-unread",true);settings.setMarkedUnread("edge-private",true);settings.setMarkedUnread("edge-hidden",true);
+            settings.setSnooze("edge-private",now+3_600_000L,true);
+            NotificationPrivacy.setOwn(ctx,"edge-hidden",NotificationPrivacy.NONE);
             try{
-                prefs.edit().remove("hourly_unread").commit();HourlyUnread.dismiss(ctx);HourlyUnread.resetStyle(ctx);waitForIdleSync();
-                check(!HourlyUnread.enabled(ctx),"Hourly unread pill must be off when no preference was chosen");
-                HourlyUnread.preview(ctx);Thread.sleep(500);waitForIdleSync();
-                check(state.getLong("expires",0)==0&&field(HourlyUnread.class,"pill").get(null)==null,"Disabled hourly pill appeared without opting in");
-                onMainCall(()->{HourlyUnread.setEnabled(ctx,true);return null;});
-                check(HourlyUnread.enabled(ctx),"Hourly unread setting didn't turn on");
-                onMainCall(()->method("inbox").invoke(a));waitForIdleSync();
-                HourlyUnread.preview(ctx);
-                check(waitUntil(()->state.getLong("expires",0)>System.currentTimeMillis()&&field(HourlyUnread.class,"pill").get(null)!=null,5000),"The real hourly unread pill didn't appear");
-                long expires=state.getLong("expires",0);
-                check(expires-System.currentTimeMillis()>290_000&&expires-System.currentTimeMillis()<=300_000,"Hourly pill doesn't have a five-minute lifetime");
-                HourlyUnread.refresh(ctx);Thread.sleep(500);
-                check(state.getLong("expires",0)==expires,"Refreshing unread counts extended the hourly pill");
-                android.view.View[] pill={null};runOnMainSync(()->{try{pill[0]=(android.view.View)field(HourlyUnread.class,"pill").get(null);}catch(Exception e){throw new RuntimeException(e);}});
-                check(pill[0]!=null&&pill[0].isAttachedToWindow(),"The hourly pill isn't attached above the app");shoot("shot-hourly-unread");
-                // Tap the real overlay with a finger: stay in the current app and expand a floating list.
-                float[] tap=middle(pill[0]);press(tap[0],tap[1]);
-                check(waitUntil(()->field(HourlyUnread.class,"panel").get(null)!=null&&field(HourlyUnread.class,"pill").get(null)==null,3000),"Tapping the pill didn't expand a floating panel");
-                check(!field("unreadOnly").getBoolean(a),"Expanding the pill opened the unread inbox activity");
-                android.view.View floating=(android.view.View)field(HourlyUnread.class,"panel").get(null);
-                check(labelled(floating,"Hourly Waiting")!=null&&labelled(floating,"Hourly Already Read")==null,"Floating unread panel included a read conversation");
-                check(state.getLong("expires",0)==expires,"Expanding the unread panel restarted its five-minute timer");shoot("shot-hourly-panel");
-                settings.setMarkedUnread("hourly-unread",false);JSONObject changed=store.chat("hourly-unread");changed.put("unread",false);store.chat(changed);HourlyUnread.refresh(ctx);
-                check(waitUntil(()->{android.view.View p=(android.view.View)field(HourlyUnread.class,"panel").get(null);java.util.ArrayList<android.view.View> found=new java.util.ArrayList<>();if(p!=null)p.findViewsWithText(found,"Hourly Waiting",android.view.View.FIND_VIEWS_WITH_TEXT);return p!=null&&found.isEmpty();},3000),"A conversation marked read stayed in the floating panel");
-                settings.setMarkedUnread("hourly-unread",true);HourlyUnread.refresh(ctx);Thread.sleep(300);
-                onMainCall(()->{android.view.View p=(android.view.View)field(HourlyUnread.class,"panel").get(null);android.view.MotionEvent outside=android.view.MotionEvent.obtain(0,0,android.view.MotionEvent.ACTION_OUTSIDE,0,0,0);p.dispatchTouchEvent(outside);outside.recycle();return null;});
-                check(waitUntil(()->field(HourlyUnread.class,"panel").get(null)==null&&field(HourlyUnread.class,"pill").get(null)!=null,3000),"Touching outside didn't collapse the unread panel");
-                android.app.Dialog[] calibrate={null};
-                onMainCall(()->{calibrate[0]=(android.app.Dialog)method("hourlyPillSettings").invoke(a);return null;});waitForIdleSync();
-                onMainCall(()->{android.widget.SeekBar width=calibrate[0].getWindow().getDecorView().findViewWithTag("hourly_width");android.os.Bundle progress=new android.os.Bundle();
-                    progress.putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,40);check(width.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(),progress),"Width control wasn't adjustable");return null;});
-                check(prefs.getInt("hourly_width",0)==180,"Changing the width control didn't save the chosen size");
-                check(state.getLong("expires",0)==expires,"Live calibration extended the unread reminder's deadline");shoot("shot-hourly-calibration");
-                onMainCall(()->{calibrate[0].dismiss();HourlyUnread.resetStyle(ctx);return null;});
-                // The second popup contains the full chat and a working composer over the current app.
-                onMainCall(()->{((android.view.View)field(HourlyUnread.class,"pill").get(null)).performClick();return null;});
-                check(waitUntil(()->field(HourlyUnread.class,"panel").get(null)!=null,2000),"Couldn't reopen unread panel");
-                android.widget.TextView chatLabel=labelled((android.view.View)field(HourlyUnread.class,"panel").get(null),"Hourly Waiting");check(chatLabel!=null,"Unread conversation disappeared before it could be opened");
+                // Off until chosen.
+                prefs.edit().remove(EdgePanel.KEY).remove(EdgePanel.SIDE).remove(EdgePanel.SPOT).commit();EdgePanel.show(ctx);waitForIdleSync();Thread.sleep(300);
+                check(!EdgePanel.showing(),"The side panel's handle appeared without being turned on");
+                onMainCall(()->{EdgePanel.setEnabled(ctx,true);return null;});
+                check(waitUntil(EdgePanel::showing,3000),"Turning on the side panel didn't put up its handle");
+                android.view.View handle=(android.view.View)field(EdgePanel.class,"handle").get(null);
+                // Counted on the handle: the waiting chat and the hidden one; not the read one, not the private one.
+                check(waitUntil(()->{android.widget.TextView b=(android.widget.TextView)field(EdgePanel.class,"badge").get(null);return b!=null&&b.getVisibility()==android.view.View.VISIBLE&&"2".contentEquals(b.getText());},3000),
+                    "The handle doesn't count the two unread chats (read and privately snoozed ones left out)");
+                android.graphics.Rect h=placed(handle),screen=ctx.getSystemService(android.view.WindowManager.class).getCurrentWindowMetrics().getBounds();
+                check(h.right>=screen.right-2&&h.width()<screen.width()/8,"The handle isn't a slim strip on the right edge ("+h+")");shoot("shot-edge-handle");
+                // A real swipe in from the edge.
+                slide(h.right-2,h.exactCenterY(),h.right-ctx.getResources().getDisplayMetrics().density*120,h.exactCenterY()+6);
+                check(waitUntil(EdgePanel::panelOpen,3000),"Swiping in from the handle didn't open the side panel (Back may have taken the swipe)");
+                android.view.View panel=(android.view.View)field(EdgePanel.class,"panel").get(null);Thread.sleep(300);shoot("shot-edge-panel");
+                check(labelled(panel,"Hourly Waiting")!=null,"The side panel doesn't list the unread chat");
+                check(labelled(panel,"Hourly Already Read")==null,"The side panel lists a read chat");
+                check(labelled(panel,"Edge Private Visitor")==null,"The side panel shows a chat snoozed privately");
+                check(labelled(panel,"Edge Hidden Name")==null&&labelled(panel,"Edge secret words")==null,"The side panel shows the name or words of a chat whose notifications hide them");
+                // Closed by touching outside; opened again by a tap on the handle.
+                android.graphics.Rect pr=placed(panel);boolean left=pr.left>screen.width()/3;press(left?screen.width()*0.1f:screen.width()*0.9f,pr.bottom+40*ctx.getResources().getDisplayMetrics().density);
+                check(waitUntil(()->!EdgePanel.panelOpen()&&EdgePanel.showing(),3000),"Touching outside didn't close the side panel");
+                h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));press(h.exactCenterX(),h.exactCenterY());
+                check(waitUntil(EdgePanel::panelOpen,3000),"Tapping the handle didn't open the side panel");
+                android.widget.TextView chatLabel=labelled((android.view.View)field(EdgePanel.class,"panel").get(null),"Hourly Waiting");check(chatLabel!=null,"Unread chat missing when the panel opened by a tap");
                 checkHourlyReply(a,chatLabel);
-                check(state.getLong("expires",0)==0&&field(HourlyUnread.class,"panel").get(null)==null,"Opening the reply popup left the reminder running behind it");
-                settings.setMarkedUnread("hourly-unread",true);
-                onMainCall(()->{a.onNewIntent(HourlyUnread.openIntent(ctx));return null;});waitForIdleSync();
-                check(field("unreadOnly").getBoolean(a),"Tapping an hourly reminder didn't select unread conversations");
+                check(!EdgePanel.panelOpen(),"Opening the reply popup left the side panel open behind it");
+                onMainCall(()->{a.onNewIntent(EdgePanel.openIntent(ctx));return null;});waitForIdleSync();
+                check(field("unreadOnly").getBoolean(a),"Open unread inbox didn't select unread conversations");
                 check(exactText(a,"Hourly Waiting")!=null&&exactText(a,"Hourly Already Read")==null,"Unread inbox didn't filter read conversations");
-                shoot("shot-hourly-unread-inbox");
-                check(state.getLong("expires",0)==0,"Opening the hourly summary didn't dismiss it");
-                check(waitUntil(()->field(HourlyUnread.class,"pill").get(null)==null,2000),"Dismissed hourly pill stayed visible");
-                HourlyUnread.refresh(ctx);Thread.sleep(300);
-                check(field(HourlyUnread.class,"pill").get(null)==null,"A count refresh resurrected a dismissed hourly pill");
-                HourlyUnread.preview(ctx);
-                check(waitUntil(()->field(HourlyUnread.class,"pill").get(null)!=null,3000),"Couldn't preview a second hourly pill");
-                onMainCall(()->{((android.view.View)field(HourlyUnread.class,"pill").get(null)).performClick();return null;});
-                check(waitUntil(()->field(HourlyUnread.class,"panel").get(null)!=null,2000),"Couldn't expand panel before expiry");
-                // Advance the saved wall-clock deadline, exercising the same expiry check used after wake/unlock.
-                state.edit().putLong("expires",System.currentTimeMillis()-1).commit();HourlyUnread.refresh(ctx);
-                check(waitUntil(()->field(HourlyUnread.class,"pill").get(null)==null&&field(HourlyUnread.class,"panel").get(null)==null&&state.getLong("expires",0)==0,3000),"An expired hourly pill or expanded panel survived a refresh");
                 onMainCall(()->{a.onBackPressed();return null;});waitForIdleSync();check(!field("unreadOnly").getBoolean(a),"Back didn't leave the unread-only inbox");
+                onMainCall(()->{EdgePanel.setEnabled(ctx,false);return null;});
+                check(waitUntil(()->!EdgePanel.showing(),3000),"Turning off the side panel left its handle up");
             }finally{
-                HourlyUnread.dismiss(ctx);settings.setMarkedUnread("hourly-unread",false);store.deleteChat("hourly-unread");store.deleteChat("hourly-read");
-                if(had)prefs.edit().putBoolean("hourly_unread",before).commit();else prefs.edit().remove("hourly_unread").commit();
-                android.content.SharedPreferences.Editor restore=prefs.edit();for(String key:styleKeys){Object value=savedStyle.get(key);if(value instanceof Boolean)restore.putBoolean(key,(Boolean)value);else if(value instanceof Integer)restore.putInt(key,(Integer)value);else restore.remove(key);}restore.commit();
-                if(!paired)vault.clear();onMainCall(()->method("inbox").invoke(a));waitForIdleSync();HourlyUnread.schedule(ctx);
+                EdgePanel.hide();
+                for(String id:new String[]{"hourly-unread","edge-private","edge-hidden"}){settings.setMarkedUnread(id,false);store.deleteChat(id);}store.deleteChat("hourly-read");
+                settings.setSnooze("edge-private",0,false);NotificationPrivacy.setOwn(ctx,"edge-hidden","");
+                android.content.SharedPreferences.Editor back=prefs.edit();for(String k:new String[]{EdgePanel.KEY,EdgePanel.SIDE,EdgePanel.SPOT})back.remove(k);
+                for(String k:new String[]{EdgePanel.KEY,EdgePanel.SIDE,EdgePanel.SPOT}){Object v=saved.get(k);if(v instanceof Boolean)back.putBoolean(k,(Boolean)v);else if(v instanceof Integer)back.putInt(k,(Integer)v);else if(v instanceof String)back.putString(k,(String)v);}
+                back.commit();if(!paired)vault.clear();onMainCall(()->method("inbox").invoke(a));waitForIdleSync();
             }
         }
     }
@@ -1893,9 +1876,9 @@ public final class OnDeviceSmoke extends Instrumentation {
             check("inbox".equals(field("screen").get(behind)),"Opening a reply popup navigated the full app away from its inbox");
             check(exactText(first,"Earlier message in the conversation")!=null&&exactText(first,"Here is the full message, with enough detail to read and answer inside the floating reply window.")!=null,"Reply popup omitted the full cached conversation");
             android.graphics.Rect bounds=placed(first.getWindow().getDecorView()),screen=ctx.getSystemService(android.view.WindowManager.class).getCurrentWindowMetrics().getBounds();
-            check(bounds.width()<screen.width()&&bounds.height()<screen.height()*0.8,"Hourly reply popup fills the screen");shoot("shot-hourly-reply");
+            check(bounds.width()<screen.width()&&bounds.height()<screen.height()*0.8,"Hourly reply popup fills the screen");shoot("shot-edge-reply");
             check(described(first,"Close reply popup")!=null&&described(first,"Open in Message Center")!=null,"Reply popup has no close or expand control");
-            checkFloatingKeyboard(first,"shot-hourly-reply-keyboard");
+            checkFloatingKeyboard(first,"shot-edge-reply-keyboard");
             onMainCall(()->{((android.widget.EditText)field("composer").get(first)).setText("Reply from the hourly popup");((android.view.View)field("sendButton").get(first)).performClick();return null;});
             check(waitUntil(()->out.forChat("hourly-unread").stream().anyMatch(o->"Reply from the hourly popup".equals(o.optString("text"))),5000),"Send from the reply popup didn't queue to the selected chat");
             check(out.forChat("hourly-unread").size()==1&&!first.isFinishing(),"Popup reply queued more than once or closed the window");
@@ -1911,14 +1894,14 @@ public final class OnDeviceSmoke extends Instrumentation {
             onMainCall(()->{((android.content.SharedPreferences.OnSharedPreferenceChangeListener)field("draftChanged").get(first)).onSharedPreferenceChanged(drafts.prefs(),"hourly-unread");return null;});
             check("Keep this unsent reply".contentEquals(((android.widget.EditText)field("composer").get(first)).getText()),"A late draft callback changed a destroyed reply popup");
             monitor=addMonitor(FloatingChatActivity.class.getName(),null,false);
-            ctx.startActivity(FloatingChatActivity.hourlyIntent(ctx,"hourly-unread"));window=(FloatingChatActivity)waitForMonitorWithTimeout(monitor,6000);
+            ctx.startActivity(FloatingChatActivity.quickIntent(ctx,"hourly-unread"));window=(FloatingChatActivity)waitForMonitorWithTimeout(monitor,6000);
             check(window!=null,"Couldn't reopen the reply popup");waitForIdleSync();FloatingChatActivity second=window;
             check(waitUntil(()->second.getWindow().getDecorView().isLaidOut()&&second.hasWindowFocus(),3000),"Reopened reply popup didn't finish opening");
             check("Draft continued in another window".contentEquals(((android.widget.EditText)field("composer").get(second)).getText()),"Reopening the reply popup didn't restore its shared draft");
             bounds=placed(second.getWindow().getDecorView());press(bounds.exactCenterX(),bounds.bottom+20*ctx.getResources().getDisplayMetrics().density);
             check(waitUntil(()->second.isFinishing()&&!FloatingChatActivity.showing,3000),"Tapping outside didn't dismiss the reply popup");
             monitor=addMonitor(FloatingChatActivity.class.getName(),null,false);
-            ctx.startActivity(FloatingChatActivity.hourlyIntent(ctx,"hourly-unread"));window=(FloatingChatActivity)waitForMonitorWithTimeout(monitor,6000);
+            ctx.startActivity(FloatingChatActivity.quickIntent(ctx,"hourly-unread"));window=(FloatingChatActivity)waitForMonitorWithTimeout(monitor,6000);
             check(window!=null,"Couldn't reopen reply popup for Back");FloatingChatActivity third=window;runOnMainSync(third::onBackPressed);
             check(waitUntil(third::isFinishing,3000),"Back didn't dismiss the reply popup");
         }finally{
@@ -2640,7 +2623,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         result.putString("stream","QUALITY_TRANSLATION_SMOKE_PASS: pinned Q8 weights, colloquial English/Spanish, casual wording for what you send, warm-up on opening a chat, drafts translated ahead, sent at once and translated in the background (even after leaving the chat, undo while translating), literal preservation, native cancellation and one-tap offline outbox send\n");finish(Activity.RESULT_OK,result);
     }catch(Throwable e){StringBuilder where=new StringBuilder();for(StackTraceElement frame:e.getStackTrace())if(frame.getClassName().contains("OnDeviceSmoke")&&where.length()<250)where.append(" at ").append(frame.getMethodName()).append(':').append(frame.getLineNumber());
         result.putString("stream","QUALITY_TRANSLATION_SMOKE_FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+where+"\n");finish(Activity.RESULT_CANCELED,result);}}
-    @Override public void onStart(){if(pillTapMode){PillTapProbe.run(this);return;}if(!qualityMode.isEmpty()){qualitySmoke();return;}Bundle result=new Bundle();try {
+    @Override public void onStart(){if(!qualityMode.isEmpty()){qualitySmoke();return;}Bundle result=new Bundle();try {
         watchForSystemDialogs();
         // Real JNI load on Android, not a mocked Java bridge.
         new MediaOutbox(getTargetContext()).clear();PhotoText.clear(getTargetContext());
@@ -2984,7 +2967,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkSnoozeUntilQuiet();
         checkSentTextStays((PairedActivity)activity);
         checkBubbleStepsAside((PairedActivity)activity);
-        checkHourlyUnread((PairedActivity)activity);
+        checkEdgePanel((PairedActivity)activity);
         result.putString("stream","MESSAGE_CENTER_SMOKE_PASS: hourly unread pill, five-minute expiry, unread-only inbox; SPEED "+openAndBack+" END_SPEED (voice off screen: "+voiceOffScreen+"), sent text stays put, contact as text, contacts listed once, pins and who's this, emoji picker tabs and search, notes, chat menu sheet, inbox menu sheet, dialog look, settings pages, send while loading, lock screen previews, hold a link, gifs keep playing, sent photos kept, snooze until quiet, bubble steps aside in its open chat, notification privacy, "+speed+", JNI, Keystore, history conflict, ID deduplication, activity launch, bubble chat render with attachments, failed retry, outbox, link, voice transcript, search, code chip, starred, scheduled, preview-only media, location, group events, photo fetch state, placeholder previews, screenshots allowed, backup, addresses, chat background, smart taps, scroll anchoring (chat + inbox), message effects and invisible ink, shared photos/links/files, contact search, voice message cards, sending photos (sized to fit), sending videos (compressed, upright, mono for MMS), iPhone stickers and Genmoji (4:4:4 + monochrome, sandboxed)\n");finish(Activity.RESULT_OK,result);
     }catch(Throwable e){StringBuilder where=new StringBuilder();for(StackTraceElement f:e.getStackTrace())if(f.getClassName().contains("OnDeviceSmoke")&&where.length()<200)where.append(" at ").append(f.getMethodName()).append(':').append(f.getLineNumber());
         result.putString("stream","MESSAGE_CENTER_SMOKE_FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+where+"\n");finish(Activity.RESULT_CANCELED,result);}}

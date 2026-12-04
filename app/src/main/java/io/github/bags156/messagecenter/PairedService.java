@@ -159,7 +159,7 @@ public final class PairedService extends Service {
         if(Build.VERSION.SDK_INT>=34)startForeground(FOREGROUND_ID,foreground,ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
         else startForeground(FOREGROUND_ID,foreground);
         // A bubble put away while its chat was open comes back if the app was closed before you left the chat.
-        ChatBubbles.restoreSoon(this);HourlyUnread.schedule(this);
+        ChatBubbles.restoreSoon(this);EdgePanel.migrate(this);EdgePanel.show(this);
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
         if(intent!=null && "PAIR".equals(intent.getAction())) {
@@ -1125,12 +1125,12 @@ public final class PairedService extends Service {
         return Avatars.initial(PairedProtocol.initial(name),PairedProtocol.color(p==null?"":p.optString("avatarHexColor"),Avatars.fallbackColor(name)),128);
     }
     private void update(String value) {if(value!=null&&!value.equals(status))Diagnostics.note("Connection: "+value);status=value;main.post(this::checkProblem);changed("STATUS");}
-    private final Runnable widgetRefresh=()->{try{MessagesWidget.update(this);}catch(Exception ignored){}new Thread(()->{Nudges.reschedule(this);HourlyUnread.refresh(this);},"nudges").start();};
+    private final Runnable widgetRefresh=()->{try{MessagesWidget.update(this);}catch(Exception ignored){}new Thread(()->{Nudges.reschedule(this);EdgePanel.refresh(this);},"nudges").start();};
     private void changed(String kind) {sendBroadcast(new Intent(CHANGED).setPackage(getPackageName()).putExtra("kind",kind));
         // The home screen widget follows chat changes, at most every two seconds.
         if(kind.equals("CONVERSATION")||kind.equals("MESSAGE")){main.removeCallbacks(widgetRefresh);main.postDelayed(widgetRefresh,2000);}}
     @Override public IBinder onBind(Intent intent) {return null;}
-    @Override public void onDestroy() {
+    @Override public void onDestroy() {EdgePanel.hide();
         generation.incrementAndGet();ready=false;main.removeCallbacks(autoReconnect);main.removeCallbacks(syncTick);main.removeCallbacks(problemCheck);main.removeCallbacks(codeSweep);main.removeCallbacks(receiptRetry);main.removeCallbacks(stuckCheck);if(current==this)current=null;
         try{if(screenReceiver!=null)unregisterReceiver(screenReceiver);}catch(Exception ignored){}
         try{if(networkCallback!=null)getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}

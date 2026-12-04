@@ -108,7 +108,7 @@ final class SettingsScreen {
         case "Language packs on mobile data":return "translation language pack download mobile data cellular wifi wi-fi metered";
         case "Translation quality":return "translation translator offline model stronger better natural accurate download language";case "Translate incoming messages":return "translation receive received automatic detect language english spanish";case "Read messages in":return "translation reading language incoming";case "Undo send":return "unsend delay take back cancel";case "Typing indicators":return "typing privacy";case "Read receipts":return "seen read privacy";case "Bubbles":return "floating chat heads";
         case "Busy auto-reply":return "away driving automatic reply";case "Notifications":return "sound vibration alerts";case "Background activity":return "battery optimization";
-        case "Pill size & position":return "notch camera cutout island width height size horizontal vertical offset rounding corners preview opacity transparent background accessibility taps";
+        case "Unread side panel":return "edge swipe panels sidebar handle drawer unread quick reply overlay float";
         case "Back up app data":return "backup export save";case "Restore from a backup":return "import backup";case "Photo quality":return "pictures compress size";
         case "Video quality":return "compress size";case "Music app":return "spotify apple youtube tidal deezer amazon soundcloud song songs convert links open in";case "Podcast app":return "pocket casts antennapod podcast addict show episode";case "Maps app for addresses":return "google maps waze directions";case "Calendar app for dates":return "event schedule";case "What notifications show":return "privacy preview";case "On the lock screen":return "lock screen locked preview privacy hide unlock";default:return "";}}
     /** Opens settings at the main page, from anywhere. */
@@ -231,11 +231,15 @@ final class SettingsScreen {
             String mentionNames=prefs.getString("mention_name","");
             settingRow(words,R.drawable.ic_at,0xff3b82f6,"Mention alerts","Notify when someone @mentions you",mentionNames.isEmpty()?"Off":"@"+mentionNames,host::editMentionNames);
             LinearLayout remind=settingsGroup(content,"Reminders");
-            settingSwitch(remind,R.drawable.ic_bell,0xff8b5cf6,"Hourly unread pill","At the top of each hour, stays for 5 minutes. Tap for a floating unread panel; swipe or × to dismiss.",HourlyUnread.enabled(host),on->HourlyUnread.setEnabled(host,on));
-            boolean notchAllowed=HourlyUnread.overlayAllowed(host);
-            settingRow(remind,R.drawable.ic_chat,0xff14b8a6,"Show above other apps",notchAllowed?"The pill and unread panel can appear over your current app.":"Allow the floating pill and unread panel. Otherwise a 5-minute notification is used.",notchAllowed?"Allowed":"Allow",()->{try{host.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+host.getPackageName())));}catch(Exception e){host.openAppSettings();}});
-            settingRow(remind,R.drawable.ic_settings,0xff8b5cf6,"Pill size & position","Size, position, softer background and direct notch taps",null,this::hourlyPillSettings);
-            settingRow(remind,R.drawable.ic_clock,0xff64748b,"Preview hourly pill","Uses your unread conversations; nothing appears when you're caught up.",null,()->{if(!HourlyUnread.enabled(host)){host.toast("Turn on Hourly unread pill first.");return;}HourlyUnread.preview(host);});
+            // The unread side panel: a handle on the screen's edge, over any app.
+            boolean edgeOn=EdgePanel.enabled(host),overlay=EdgePanel.overlayAllowed(host);
+            settingSwitch(remind,R.drawable.ic_chat,0xff8b5cf6,"Unread side panel","A slim handle on the edge of the screen, over any app. Swipe in (or tap) to see unread chats and reply; hold and slide it to move it.",edgeOn,on->{
+                EdgePanel.setEnabled(host,on);if(on&&!EdgePanel.overlayAllowed(host)){host.toast("Allow Message Center to display over other apps for the side panel.");askOverlay();}settings();});
+            if(edgeOn){
+                if(!overlay)settingRow(remind,R.drawable.ic_chat,0xffef4444,"Show above other apps","The side panel needs this to appear over your other apps","Allow",this::askOverlay);
+                settingRow(remind,R.drawable.ic_settings,0xff14b8a6,"Side panel edge","Which edge the handle sits on. Back still works along the rest of that edge.",EdgePanel.onRight(host)?"Right":"Left",()->host.menuSheet("Side panel edge",
+                    java.util.Arrays.asList("Right edge","Left edge","Put it back where it started"),java.util.Arrays.<Runnable>asList(()->{EdgePanel.setSide(host,true);settings();},()->{EdgePanel.setSide(host,false);settings();},()->{EdgePanel.resetSpot(host);host.toast("The handle is back a third of the way down.");})));
+            }
             int nudge=Nudges.minutes(host);
             TextView reminderLine=settingRow(remind,R.drawable.ic_clock,0xffef4444,"Unread reminders",nudge>0?"Checking…":"For pinned chats you haven't read",nudge<=0?"Off":nudge==60?"Every hour":"Every "+(nudge/60)+" hours",()->{
                 List<String> labels=java.util.Arrays.asList("Every hour","Every 2 hours","Every 4 hours","Off");int[] values={60,120,240,0};List<Runnable> actions=new ArrayList<>();
@@ -344,39 +348,6 @@ final class SettingsScreen {
             ()->{host.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putString(ChatHeads.STYLE,ChatHeads.HEADS).apply();PairedService.floatingStyleChanged(host);settings();
                 if(!ChatHeads.allowed(host)){host.toast("Allow Message Center to display over other apps for chat heads.");askOverlay();}}));}
     void askOverlay(){try{host.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+host.getPackageName())));}catch(Exception e){host.toast("Open Settings → Apps → Message Center → Display over other apps.");}}
-    Dialog hourlyPillSettings(){
-        LinearLayout box=host.vertical();box.setPadding(host.dp(6),host.dp(4),host.dp(6),host.dp(8));Dialog[] dialog=new Dialog[1];
-        box.addView(host.text("Pill size & position",20,host.ink,true));
-        TextView about=host.text("Tap Preview, then adjust the sliders to see changes live. The five-minute timer keeps running.",13,host.muted,false);about.setPadding(0,host.dp(8),0,host.dp(10));box.addView(about);
-        android.widget.Switch camera=new android.widget.Switch(host);camera.setText("Around camera cutout");camera.setTextColor(host.ink);camera.setTextSize(15);camera.setMinimumHeight(host.dp(48));camera.setChecked(HourlyUnread.aroundCamera(host));box.addView(camera);
-        camera.setOnCheckedChangeListener((v,on)->{host.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putBoolean("hourly_camera",on).apply();HourlyUnread.styleChanged(host);});
-        TextView hint=host.text("Aligns around the camera opening. If the status bar blocks taps, use the small handle underneath, or enable direct notch taps below.",12,host.muted,false);hint.setPadding(0,host.dp(2),0,host.dp(8));box.addView(hint);
-        hourlyPillSlider(box,"Background strength","hourly_opacity",70,100);
-        hourlyPillSlider(box,"Width","hourly_width",140,360);
-        hourlyPillSlider(box,"Height","hourly_height",28,88);
-        hourlyPillSlider(box,"Horizontal position","hourly_x",-160,160);
-        hourlyPillSlider(box,"Vertical position","hourly_y",-80,240);
-        hourlyPillSlider(box,"Corner rounding","hourly_radius",0,44);
-        box.addView(host.button(PillAccessibilityService.active()!=null?"Direct notch taps: enabled":"Enable direct notch taps",false,()->{dialog[0].dismiss();openPillAccessSettings();}));
-        TextView access=host.text("Optional Android accessibility access lets the pill receive taps over the status bar. Pill controls do not read your screen, take screenshots, or control other apps.",12,host.muted,false);access.setPadding(0,0,0,host.dp(8));box.addView(access);
-        TextView fit=host.text("Size stays within your screen. Larger text and camera openings can set a minimum height; close keeps an easy-to-tap area.",12,host.muted,false);fit.setPadding(0,host.dp(4),0,host.dp(8));box.addView(fit);
-        box.addView(host.button("Preview with unread chats",true,()->{if(!HourlyUnread.enabled(host)){host.toast("Turn on Hourly unread pill first.");return;}if(!HourlyUnread.overlayAllowed(host)){askOverlay();return;}HourlyUnread.preview(host);}));
-        box.addView(host.button("Reset size & position",false,()->{HourlyUnread.resetStyle(host);dialog[0].dismiss();hourlyPillSettings();}));
-        ScrollView sc=new ScrollView(host);sc.setVerticalScrollBarEnabled(false);sc.addView(box);dialog[0]=host.sheet(sc);return dialog[0];
-    }
-    void hourlyPillSlider(LinearLayout box,String title,String key,int min,int max){
-        String suffix=key.equals("hourly_opacity")?"%":"";
-        LinearLayout line=host.row();TextView name=host.text(title,14,host.ink,false),value=host.text(HourlyUnread.style(host,key)+suffix,14,host.muted,false);line.addView(name,new LinearLayout.LayoutParams(0,-2,1));line.addView(value);box.addView(line);
-        android.widget.SeekBar slider=new android.widget.SeekBar(host);slider.setMax(max-min);slider.setProgress(HourlyUnread.style(host,key)-min);slider.setContentDescription(title);slider.setTag(key);slider.setSplitTrack(false);box.addView(slider,new LinearLayout.LayoutParams(-1,host.dp(48)));
-        slider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(android.widget.SeekBar b,int progress,boolean user){int n=progress+min;value.setText(n+suffix);if(user){host.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putInt(key,n).apply();HourlyUnread.styleChanged(host);}}
-            public void onStartTrackingTouch(android.widget.SeekBar b){}public void onStopTrackingTouch(android.widget.SeekBar b){}
-        });
-    }
-    void openPillAccessSettings(){
-        try{host.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));host.toast("Choose Message Center: pill controls to enable or disable direct notch taps.");}
-        catch(Exception e){host.toast("Open Android settings → Accessibility → Message Center: pill controls.");}
-    }
     /** Settings → Notifications, with chat heads on: how see-through they are, the permission, and which chats float. */
     void chatHeadSettings(LinearLayout content){LinearLayout group=settingsGroup(content,"Chat heads");
         boolean may=ChatHeads.allowed(host);

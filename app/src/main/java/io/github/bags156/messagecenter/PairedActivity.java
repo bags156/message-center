@@ -174,12 +174,12 @@ public class PairedActivity extends Activity {
         if(state==null&&!bubble()&&"settings".equals(getIntent().getStringExtra("open")))openSettings();
         if(state==null&&MessagesWidget.NEW_CHAT.equals(getIntent().getAction()))newMessage();
         // Only a fresh launch from the pill opens Unread; when Android restores the app, you're put back where you were.
-        if(state==null&&HourlyUnread.OPEN.equals(getIntent().getAction()))openUnread();
-        HourlyUnread.schedule(this);
+        if(state==null&&EdgePanel.OPEN.equals(getIntent().getAction()))openUnread();
+        EdgePanel.migrate(this);
         if(new SessionVault(this).exists() && getSharedPreferences("paired",MODE_PRIVATE).getBoolean("enabled",true))PairedService.start(this);
     }
     /** A tapped notification (or bubble) delivers its chat here when this screen is already open. */
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(HourlyUnread.OPEN.equals(intent.getAction())){openUnread();return;}if(!bubble()&&receiveShare(intent))return;if(MessagesWidget.NEW_CHAT.equals(intent.getAction())){if(login!=null)destroyLogin();inbox();newMessage();return;}String id=intent.getStringExtra("chat");if(id!=null&&!id.isEmpty()){if(login!=null)destroyLogin();thread(id);showFromIntent(intent);}}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(EdgePanel.OPEN.equals(intent.getAction())){openUnread();return;}if(!bubble()&&receiveShare(intent))return;if(MessagesWidget.NEW_CHAT.equals(intent.getAction())){if(login!=null)destroyLogin();inbox();newMessage();return;}String id=intent.getStringExtra("chat");if(id!=null&&!id.isEmpty()){if(login!=null)destroyLogin();thread(id);showFromIntent(intent);}}
     /** On screen (started), as opposed to resumed: a permission prompt over the chat doesn't count as leaving it. */
     private boolean started;
     @Override protected void onStart(){super.onStart();started=true;reportChatOnScreen();
@@ -189,7 +189,7 @@ public class PairedActivity extends Activity {
     /** Tells ChatBubbles which chat you're in (its Details and Shared count), so that chat's bubble steps aside. */
     private void reportChatOnScreen(){if(bubble())return;boolean inChat=screen.equals("chat")||screen.equals("details")||screen.equals("media")||screen.equals("notes")||screen.equals("note");
         ChatBubbles.showing(this,started&&inChat?chatId:"");}
-    @Override protected void onResume(){super.onResume();resumed=true;HourlyUnread.refresh(this);Arrivals.checkDue(this);OutgoingTranslation.resume(this,()->{if(!isDestroyed()&&screen.equals("chat"))renderMessages(false);});QualityTranslation.check(this);ui.post(qualitySettingsTick);Birthdays.loaded=()->{if(!resumed)return;if(screen.equals("inbox"))renderInbox();else if(screen.equals("chat"))renderBirthday();};MusicApps.updated=()->{if(resumed&&screen.equals("chat"))renderMessages(false);};timeFormat=null;dateFormat=null;PairedService.screenVisible(true);refreshDraft();refreshTranslationSummary(chatId);if(!registered){registerReceiver(receiver,new IntentFilter(PairedService.CHANGED),Context.RECEIVER_NOT_EXPORTED);registered=true;}
+    @Override protected void onResume(){super.onResume();resumed=true;if(EdgePanel.showing())EdgePanel.refresh(this);else EdgePanel.show(this);Arrivals.checkDue(this);OutgoingTranslation.resume(this,()->{if(!isDestroyed()&&screen.equals("chat"))renderMessages(false);});QualityTranslation.check(this);ui.post(qualitySettingsTick);Birthdays.loaded=()->{if(!resumed)return;if(screen.equals("inbox"))renderInbox();else if(screen.equals("chat"))renderBirthday();};MusicApps.updated=()->{if(resumed&&screen.equals("chat"))renderMessages(false);};timeFormat=null;dateFormat=null;PairedService.screenVisible(true);refreshDraft();refreshTranslationSummary(chatId);if(!registered){registerReceiver(receiver,new IntentFilter(PairedService.CHANGED),Context.RECEIVER_NOT_EXPORTED);registered=true;}
         PhotoText.indexDownloaded(this,false);watchCalls(true);if(screen.equals("chat")&&!chatId.isEmpty())loadCalls(chatId);
         if(PairedService.ready()&&screen.equals("pair")){CookieManager.getInstance().removeAllCookies(null);inbox();askNotifications();}
         else if(!bubble()&&!PairedService.emoji().isEmpty()&&login==null)pairing();
@@ -362,7 +362,7 @@ public class PairedActivity extends Activity {
     }
 
     // ---- Inbox ----
-    private void openUnread(){if(login!=null)destroyLogin();HourlyUnread.dismiss(this);getIntent().setAction(null);folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=true;query="";inbox();}
+    private void openUnread(){if(login!=null)destroyLogin();EdgePanel.close();getIntent().setAction(null);folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=true;query="";inbox();}
     void inbox(){if(bubble()){if(!chatId.isEmpty())thread(chatId);else finish();return;}long perfAll=Perf.start(),perf=perfAll;remember();chatId="";replyId="";base("inbox");searchedFor="";Perf.end("inbox: base",perf);perf=Perf.start();
         if(folder!=1){unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=false;}
         LinearLayout bar=row();TextView title=text(folder==2?"Archived":folder==3?"Blocked & spam":unreadOnly?"Unread":unknownOnly?"Unknown senders":promoOnly?"Promotions":needsReplyOnly?"Needs a reply":"Messages",unreadOnly?24:26,ink,false);Fonts.area(title,"titles");title.setPadding(dp(folder!=1||unknownOnly||promoOnly||needsReplyOnly||unreadOnly?8:4),0,0,0);
@@ -4823,7 +4823,6 @@ public class PairedActivity extends Activity {
     void settings(){settingsScreen.settings();}
     void reportProblem(String what){settingsScreen.reportProblem(what);}
     void addSettingRow(LinearLayout group,View row){settingsScreen.addSettingRow(group,row);}
-    Dialog hourlyPillSettings(){return settingsScreen.hourlyPillSettings();}
     Dialog pickFontFor(String area,String label){return settingsScreen.pickFontFor(area,label);}
     void useFont(Uri uri){settingsScreen.useFont(uri);}
     /** Scrolls to y once the content has been laid out (scrolling before that is ignored). */

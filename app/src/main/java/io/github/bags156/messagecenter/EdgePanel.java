@@ -1,0 +1,359 @@
+package io.github.bags156.messagecenter;
+
+import android.animation.ValueAnimator;
+import android.content.BroadcastReceiver;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+import org.json.JSONObject;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * The unread side panel: a slim handle on one edge of the screen, over any app. Swipe in from it
+ * (or tap it) and a panel slides out with your unread conversations; tap one to reply in a small
+ * floating window, or open them all in the app. The handle shows how many are unread, and you can
+ * hold it and slide it up or down. Off until turned on; needs "display over other apps" (as chat
+ * heads do). Its short stretch of the edge is kept from Android's Back gesture, which works as
+ * usual everywhere else.
+ */
+final class EdgePanel {
+    private EdgePanel() {}
+    /** Opens the inbox showing unread conversations only (PairedActivity). */
+    static final String OPEN = "io.github.bags156.messagecenter.OPEN_UNREAD";
+    static final String KEY = "edge_panel", SIDE = "edge_side", SPOT = "edge_y";
+    private static final Handler main = new Handler(Looper.getMainLooper());
+    private static final ExecutorService reads = Executors.newSingleThreadExecutor();
+    private static Context app;
+    private static WindowManager windows;
+    private static FrameLayout handle;
+    private static View bar;
+    private static TextView badge;
+    private static LinearLayout panel;
+    private static BroadcastReceiver watcher;
+    private static List<JSONObject> conversations = new ArrayList<>();
+    private static int count;
+
+    private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("paired", Context.MODE_PRIVATE); }
+    static boolean enabled(Context c) { return prefs(c).getBoolean(KEY, false); }
+    static boolean onRight(Context c) { return !"left".equals(prefs(c).getString(SIDE, "right")); }
+    /** How far down the edge the handle sits, as a percent of the screen's height. */
+    static int spot(Context c) { return EdgePanelPlan.clampSpot(prefs(c).getInt(SPOT, EdgePanelPlan.DEFAULT_SPOT)); }
+    static boolean overlayAllowed(Context c) { return Settings.canDrawOverlays(c); }
+    static boolean showing() { return handle != null; }
+    static boolean panelOpen() { return panel != null; }
+
+    static void setEnabled(Context c, boolean on) { prefs(c).edit().putBoolean(KEY, on).apply(); show(c); }
+    static void setSide(Context c, boolean right) { prefs(c).edit().putString(SIDE, right ? "right" : "left").apply(); show(c); }
+    static void resetSpot(Context c) { prefs(c).edit().remove(SPOT).apply(); show(c); }
+
+    /**
+     * People who had the hourly unread pill (now gone) get this instead, and what the pill left
+     * behind is cleared: its settings, its notification category and any alarm still set.
+     */
+    static void migrate(Context context) {
+        Context c = context.getApplicationContext(); SharedPreferences p = prefs(c);
+        if (!p.contains("hourly_unread") && !p.contains("hourly_width")) return;
+        SharedPreferences.Editor edit = p.edit();
+        if (p.getBoolean("hourly_unread", false) && !p.contains(KEY)) edit.putBoolean(KEY, true);
+        for (String k : new String[]{"hourly_unread", "hourly_camera", "hourly_width", "hourly_height", "hourly_x", "hourly_y", "hourly_radius", "hourly_opacity"}) edit.remove(k);
+        edit.apply();
+        c.getSharedPreferences("hourly-unread", Context.MODE_PRIVATE).edit().clear().apply();
+        try { c.getSystemService(android.app.NotificationManager.class).deleteNotificationChannel("hourly-unread"); } catch (Exception ignored) { /* never made */ }
+        android.app.AlarmManager alarms = c.getSystemService(android.app.AlarmManager.class);
+        ComponentName gone = new ComponentName(c.getPackageName(), c.getPackageName() + ".HourlyUnread");
+        int[] codes = {0x4873, 0x4874}; String[] actions = {"io.github.bags156.messagecenter.HOURLY_UNREAD", "io.github.bags156.messagecenter.EXPIRE_HOURLY_UNREAD"};
+        for (int i = 0; i < codes.length; i++) {
+            android.app.PendingIntent old = android.app.PendingIntent.getBroadcast(c, codes[i], new Intent().setComponent(gone).setAction(actions[i]),
+                android.app.PendingIntent.FLAG_NO_CREATE | android.app.PendingIntent.FLAG_IMMUTABLE);
+            if (old != null) { alarms.cancel(old); old.cancel(); }
+        }
+        Diagnostics.note("Hourly unread pill replaced by the side panel");
+    }
+
+    /** Puts the handle up, or takes it down, to match the setting and permission. Any thread. */
+    static void show(Context context) {
+        Context c = context.getApplicationContext();
+        Runnable apply = () -> {
+            if (!enabled(c) || !overlayAllowed(c) || !new SessionVault(c).exists()) { hide(); return; }
+            closePanel(); detachHandle(); attachHandle(c); watch(c); refresh(c);
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) apply.run(); else main.post(apply);
+    }
+
+    /** Takes the handle and panel down (turned off, permission withdrawn, or the connection stopped). */
+    static void hide() {
+        Runnable apply = () -> {
+            closePanel(); detachHandle();
+            if (watcher != null && app != null) { try { app.unregisterReceiver(watcher); } catch (Exception ignored) { /* already gone */ } watcher = null; }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) apply.run(); else main.post(apply);
+    }
+
+    /** Counts again (and redraws an open panel). Cheap; called when chats change. Any thread. */
+    static void refresh(Context context) {
+        Context c = context.getApplicationContext();
+        if (handle == null && panel == null) return;
+        reads.execute(() -> {
+            List<JSONObject> chats; int quiet;
+            try { chats = unreadChats(c); quiet = 0; for (JSONObject chat : chats) if (quietChat(c, chat)) quiet++; }
+            catch (Exception e) { Diagnostics.note("Side panel couldn't count unread chats: " + e.getClass().getSimpleName()); return; }
+            int loud = chats.size() - quiet;
+            main.post(() -> {
+                boolean changed = !key(chats).equals(key(conversations));
+                conversations = chats; count = loud; showCount();
+                if (panel != null && changed) { closePanel(); openPanel(c, onRight(c), false); }
+            });
+        });
+    }
+
+    private static String key(List<JSONObject> chats) {
+        StringBuilder k = new StringBuilder();
+        for (JSONObject chat : chats) k.append(chat.optString("conversationID")).append('@').append(PairedProtocol.time(chat)).append('\n');
+        return k.toString();
+    }
+    /** Unread chats, newest first; a chat snoozed privately (visitors around, say) is left out entirely. */
+    private static List<JSONObject> unreadChats(Context c) {
+        ChatSettings settings = new ChatSettings(c);
+        PairedStore shared = PairedService.sharedStore(), own = shared == null ? new PairedStore(c) : null;
+        PairedStore store = shared == null ? own : shared;
+        try {
+            List<JSONObject> result = new ArrayList<>();
+            for (JSONObject chat : store.chats("", 1))
+                if (settings.unread(chat) && !settings.snoozedPrivately(chat.optString("conversationID"))) result.add(chat);
+            return result;
+        } finally { if (own != null) own.close(); }
+    }
+    /** Muted or snoozed: listed in the panel, but not counted on the handle (it shouldn't nag about them). */
+    private static boolean quietChat(Context c, JSONObject chat) {
+        ChatSettings s = new ChatSettings(c); String id = chat.optString("conversationID");
+        return s.muted(id) || s.snoozed(id);
+    }
+
+    // ---- The handle ----
+
+    private static void attachHandle(Context c) {
+        app = c; windows = c.getSystemService(WindowManager.class);
+        boolean right = onRight(c);
+        android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
+        android.graphics.Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        int screenH = metrics.getBounds().height(), w = dp(c, EdgePanelPlan.TOUCH_DP), h = dp(c, EdgePanelPlan.HEIGHT_DP);
+        FrameLayout root = new FrameLayout(c);
+        bar = new View(c);
+        FrameLayout.LayoutParams barAt = new FrameLayout.LayoutParams(dp(c, 5), dp(c, 64), Gravity.CENTER_VERTICAL | (right ? Gravity.END : Gravity.START));
+        barAt.setMarginEnd(right ? dp(c, 2) : 0); barAt.setMarginStart(right ? 0 : dp(c, 2));
+        root.addView(bar, barAt);
+        badge = new TextView(c); badge.setTextColor(Color.WHITE); badge.setTextSize(10); badge.setTypeface(Typeface.DEFAULT, Typeface.BOLD); badge.setGravity(Gravity.CENTER);
+        GradientDrawable dot = new GradientDrawable(); dot.setShape(GradientDrawable.OVAL); dot.setColor(0xff3b82f6); badge.setBackground(dot);
+        FrameLayout.LayoutParams badgeAt = new FrameLayout.LayoutParams(dp(c, 18), dp(c, 18), Gravity.TOP | (right ? Gravity.END : Gravity.START));
+        badgeAt.topMargin = dp(c, 10); root.addView(badge, badgeAt);
+        root.setContentDescription("Unread side panel. Swipe in or tap to open; hold and slide to move it.");
+        root.setOnTouchListener(new Gesture(c, right));
+        // Keep this stretch of the edge for the panel, not Android's Back swipe.
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.setSystemGestureExclusionRects(Collections.singletonList(new Rect(0, 0, r - l, b - t))));
+        WindowManager.LayoutParams p = overlay(w, h);
+        p.gravity = Gravity.TOP | (right ? Gravity.RIGHT : Gravity.LEFT);
+        p.y = EdgePanelPlan.top(screenH, safe.top, safe.bottom, h, spot(c));
+        p.setTitle("Message Center unread side panel handle");
+        try { windows.addView(root, p); handle = root; showCount(); }
+        catch (RuntimeException e) { handle = null; Diagnostics.note("Side panel handle unavailable: " + e.getClass().getSimpleName()); }
+    }
+
+    private static void detachHandle() {
+        if (handle != null && windows != null) try { windows.removeView(handle); } catch (RuntimeException ignored) { /* already gone */ }
+        handle = null; bar = null; badge = null;
+    }
+
+    /** The count on the handle; brighter while something is unread. */
+    private static void showCount() {
+        if (handle == null || app == null) return;
+        GradientDrawable look = new GradientDrawable(); look.setCornerRadius(dp(app, 3));
+        look.setColor(count > 0 ? 0xcc8eb8ff : 0x66a8b0bc); bar.setBackground(look);
+        badge.setVisibility(count > 0 ? View.VISIBLE : View.GONE); badge.setText(count > 99 ? "99+" : String.valueOf(count));
+        handle.setContentDescription((count == 0 ? "No unread conversations" : count + (count == 1 ? " unread conversation" : " unread conversations"))
+            + ". Unread side panel: swipe in or tap to open.");
+    }
+
+    /** Swipe inward or tap: open. Hold, then slide: move it up or down the edge. */
+    private static final class Gesture implements View.OnTouchListener {
+        private final Context c; private final boolean right;
+        private float downX, downY; private int startY; private boolean opened, moving;
+        private final Runnable hold = () -> { moving = true; if (handle != null) handle.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); };
+        Gesture(Context c, boolean right) { this.c = c; this.right = right; }
+        @Override public boolean onTouch(View v, MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN -> {
+                    downX = e.getRawX(); downY = e.getRawY(); opened = false; moving = false;
+                    startY = ((WindowManager.LayoutParams) v.getLayoutParams()).y;
+                    main.postDelayed(hold, android.view.ViewConfiguration.getLongPressTimeout());
+                }
+                case MotionEvent.ACTION_MOVE -> {
+                    float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                    if (moving) {
+                        WindowManager.LayoutParams p = (WindowManager.LayoutParams) v.getLayoutParams();
+                        p.y = Math.max(0, startY + Math.round(dy));
+                        try { windows.updateViewLayout(v, p); } catch (RuntimeException ignored) { /* detached */ }
+                    } else if (!opened && EdgePanelPlan.inward(right, dx, dy, dp(c, 16))) {
+                        opened = true; main.removeCallbacks(hold); openPanel(c, right, true);
+                    } else if (Math.abs(dy) > dp(c, 12) || Math.abs(dx) > dp(c, 12)) main.removeCallbacks(hold);
+                }
+                case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    main.removeCallbacks(hold);
+                    if (moving) {
+                        moving = false;
+                        android.view.WindowMetrics m = windows.getCurrentWindowMetrics();
+                        int y = ((WindowManager.LayoutParams) v.getLayoutParams()).y;
+                        prefs(c).edit().putInt(SPOT, EdgePanelPlan.spotFor(y, v.getHeight(), m.getBounds().height())).apply();
+                        show(c);
+                    } else if (!opened && e.getActionMasked() == MotionEvent.ACTION_UP
+                            && Math.abs(e.getRawX() - downX) < dp(c, 12) && Math.abs(e.getRawY() - downY) < dp(c, 12)) {
+                        openPanel(c, right, true);
+                    }
+                }
+                default -> { }
+            }
+            return true;
+        }
+    }
+
+    // ---- The panel ----
+
+    /** Opens the panel by the handle (Checks call this directly; people swipe or tap). */
+    static void open(Context context) { Context c = context.getApplicationContext(); main.post(() -> { if (handle != null && panel == null) openPanel(c, onRight(c), true); }); }
+    static void close() { main.post(EdgePanel::closePanel); }
+
+    private static void openPanel(Context c, boolean right, boolean slide) {
+        if (panel != null || windows == null) return;
+        android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
+        android.graphics.Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        int screenW = metrics.getBounds().width(), screenH = metrics.getBounds().height();
+        int width = Math.min(dp(c, 320), screenW - safe.left - safe.right - dp(c, 32));
+        int rows = Math.max(1, Math.min(6, conversations.size()));
+        int height = Math.min(dp(c, 104 + rows * 56), screenH - safe.top - safe.bottom - dp(c, 32));
+        if (width < dp(c, 180) || height < dp(c, 150)) return;
+        LinearLayout card = new LinearLayout(c); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(c, 6), dp(c, 4), dp(c, 6), dp(c, 6));
+        GradientDrawable bg = new GradientDrawable(); bg.setColor(0xff171b22); bg.setCornerRadius(dp(c, 22)); bg.setStroke(1, 0x18ffffff); card.setBackground(bg); card.setElevation(dp(c, 8));
+        LinearLayout top = new LinearLayout(c); top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text(c, conversations.isEmpty() ? "All caught up" : "Unread · " + conversations.size(), 16, Color.WHITE, true); title.setPadding(dp(c, 12), 0, 0, 0);
+        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        top.addView(control(c, R.drawable.ic_close, "Close unread panel", EdgePanel::closePanel), new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48)));
+        card.addView(top);
+        ScrollView list = new ScrollView(c); LinearLayout items = new LinearLayout(c); items.setOrientation(LinearLayout.VERTICAL); list.addView(items);
+        if (conversations.isEmpty()) {
+            TextView empty = text(c, "Nothing unread right now.", 14, 0xffaeb8c9, false); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(c, 12), dp(c, 20), dp(c, 12), dp(c, 20)); items.addView(empty);
+        }
+        for (JSONObject chat : conversations) items.addView(chatRow(c, chat));
+        card.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        TextView inbox = text(c, "Open unread inbox", 14, 0xff8eb8ff, true); inbox.setGravity(Gravity.CENTER); inbox.setMinimumHeight(dp(c, 48)); inbox.setBackground(selectable(c));
+        inbox.setOnClickListener(v -> { closePanel(); try { c.startActivity(openIntent(c)); } catch (Exception e) { Toast.makeText(c, "Message Center couldn't be opened.", Toast.LENGTH_SHORT).show(); } });
+        card.addView(inbox);
+        // A tap anywhere else closes it; so does the screen turning off.
+        card.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { closePanel(); return true; } return false; });
+        WindowManager.LayoutParams p = overlay(width, height);
+        p.flags |= WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
+        p.gravity = Gravity.TOP | (right ? Gravity.RIGHT : Gravity.LEFT); p.x = dp(c, 10);
+        int handleY = handle == null ? screenH / 3 : ((WindowManager.LayoutParams) handle.getLayoutParams()).y;
+        p.y = EdgePanelPlan.panelTop(screenH, safe.top + dp(c, 8), safe.bottom + dp(c, 8), height, handleY + dp(c, EdgePanelPlan.HEIGHT_DP) / 2);
+        p.setTitle("Message Center unread side panel");
+        try {
+            windows.addView(card, p); panel = card;
+            if (slide && ValueAnimator.areAnimatorsEnabled()) { card.setTranslationX(right ? width : -width); card.setAlpha(0f); card.animate().translationX(0).alpha(1f).setDuration(180).start(); }
+            if (handle != null) handle.setVisibility(View.INVISIBLE);
+        } catch (RuntimeException e) { panel = null; Diagnostics.note("Side panel unavailable: " + e.getClass().getSimpleName()); }
+    }
+
+    private static void closePanel() {
+        if (panel != null && windows != null) try { windows.removeView(panel); } catch (RuntimeException ignored) { /* already gone */ }
+        panel = null;
+        if (handle != null) handle.setVisibility(View.VISIBLE);
+    }
+
+    /** One unread chat: its name and newest words, as much as that chat's notification privacy allows. */
+    private static View chatRow(Context c, JSONObject chat) {
+        String id = chat.optString("conversationID");
+        boolean showName = NotificationPrivacy.showName(c, id), showText = NotificationPrivacy.showText(c, id);
+        String name = showName ? PairedProtocol.title(chat) : "Conversation";
+        LinearLayout row = new LinearLayout(c); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(dp(c, 56));
+        row.setPadding(dp(c, 10), dp(c, 7), dp(c, 10), dp(c, 7)); row.setBackground(selectable(c));
+        String initial = !showName ? "•" : name.isEmpty() ? "?" : name.substring(0, name.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT);
+        TextView face = text(c, initial, 14, Color.WHITE, true); face.setGravity(Gravity.CENTER);
+        GradientDrawable round = new GradientDrawable(); round.setShape(GradientDrawable.OVAL); round.setColor(0xff32466c); face.setBackground(round);
+        row.addView(face, new LinearLayout.LayoutParams(dp(c, 32), dp(c, 32)));
+        LinearLayout words = new LinearLayout(c); words.setOrientation(LinearLayout.VERTICAL); words.setPadding(dp(c, 10), 0, 0, 0);
+        TextView who = text(c, name, 14, Color.WHITE, true); who.setSingleLine(true); who.setEllipsize(android.text.TextUtils.TruncateAt.END); words.addView(who);
+        String preview = showText ? ChatText.withoutMediaEmoji(PairedProtocol.string(chat.optJSONObject("latestMessage"), "displayContent")) : "New message";
+        TextView line = text(c, preview.isEmpty() ? "Open conversation" : preview, 12, 0xffaeb8c9, false); line.setSingleLine(true); line.setEllipsize(android.text.TextUtils.TruncateAt.END); words.addView(line);
+        row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        if (quietChat(c, chat)) { TextView q = text(c, "🔕", 12, 0xffaeb8c9, false); q.setContentDescription("Muted or snoozed"); row.addView(q); }
+        row.setContentDescription(name + ". " + (showText ? preview : "New message") + ". Tap to reply.");
+        row.setOnClickListener(v -> {
+            closePanel();
+            try { c.startActivity(FloatingChatActivity.quickIntent(c, id)); }
+            catch (Exception e) { Toast.makeText(c, "Conversation couldn't be opened.", Toast.LENGTH_SHORT).show(); }
+        });
+        return row;
+    }
+
+    static Intent openIntent(Context c) {
+        return new Intent(c, PairedActivity.class).setAction(OPEN).setData(Uri.parse("messagecenter://unread"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    }
+
+    /** Screen off closes the panel; turning the phone puts the handle back on its edge. */
+    private static void watch(Context c) {
+        if (watcher != null) return;
+        watcher = new BroadcastReceiver() { @Override public void onReceive(Context context, Intent intent) {
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) closePanel(); else show(c);
+        }};
+        IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_OFF); f.addAction(Intent.ACTION_CONFIGURATION_CHANGED);
+        c.registerReceiver(watcher, f, Context.RECEIVER_NOT_EXPORTED);
+    }
+
+    private static WindowManager.LayoutParams overlay(int width, int height) {
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
+        p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS; p.setFitInsetsTypes(0);
+        return p;
+    }
+    private static TextView text(Context c, String words, int size, int color, boolean bold) {
+        TextView t = new TextView(c); t.setText(words); t.setTextSize(size); t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return t;
+    }
+    private static ImageView control(Context c, int drawable, String description, Runnable action) {
+        ImageView v = new ImageView(c); v.setImageResource(drawable); v.setColorFilter(0xffb4bdca); v.setPadding(dp(c, 15), dp(c, 15), dp(c, 15), dp(c, 15));
+        v.setContentDescription(description); v.setBackground(selectable(c)); v.setOnClickListener(x -> action.run());
+        return v;
+    }
+    private static android.graphics.drawable.Drawable selectable(Context c) {
+        android.util.TypedValue value = new android.util.TypedValue();
+        c.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, value, true);
+        return value.resourceId == 0 ? null : c.getDrawable(value.resourceId);
+    }
+    private static int dp(Context c, int n) { return Math.round(n * c.getResources().getDisplayMetrics().density); }
+}
