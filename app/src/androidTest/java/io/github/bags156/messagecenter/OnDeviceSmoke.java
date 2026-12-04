@@ -1439,7 +1439,8 @@ public final class OnDeviceSmoke extends Instrumentation {
      * The keyboard in a floating chat: with it up, the box you type in stays above it (it hid behind
      * the keyboard before), and with it down again the window is back to its full height.
      */
-    private void checkFloatingKeyboard(android.app.Activity window)throws Exception{
+    private void checkFloatingKeyboard(android.app.Activity window)throws Exception{checkFloatingKeyboard(window,"shot-floating-keyboard");}
+    private void checkFloatingKeyboard(android.app.Activity window,String screenshot)throws Exception{
         try(android.os.ParcelFileDescriptor out=getUiAutomation().executeShellCommand("settings put secure show_ime_with_hard_keyboard 1")){new java.io.FileInputStream(out.getFileDescriptor()).read(new byte[64]);}catch(Exception ignored){}
         android.accessibilityservice.AccessibilityServiceInfo info=getUiAutomation().getServiceInfo();info.flags|=android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;getUiAutomation().setServiceInfo(info);
         java.lang.reflect.Field f=PairedActivity.class.getDeclaredField("composer");f.setAccessible(true);android.widget.EditText box=(android.widget.EditText)f.get(window);
@@ -1456,7 +1457,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         Thread.sleep(900);waitForIdleSync();
         for(android.view.accessibility.AccessibilityWindowInfo w:getUiAutomation().getWindows())if(w.getType()==android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD)w.getBoundsInScreen(keys);
         int[] at=new int[2];runOnMainSync(()->box.getLocationOnScreen(at));int bottom=at[1]+box.getHeight();
-        shoot("shot-floating-keyboard");
+        shoot(screenshot);
         check(bottom<=keys.top+2,"In the floating chat, the keyboard covers the box you type in (its bottom at "+bottom+", the keyboard from "+keys.top+")");
         check(bottom>keys.top-window.getResources().getDisplayMetrics().density*120,"The floating chat shrank well past the keyboard (box ends at "+bottom+", keyboard from "+keys.top+")");
         runOnMainSync(()->imm.hideSoftInputFromWindow(box.getWindowToken(),0));Thread.sleep(1200);waitForIdleSync();
@@ -1794,6 +1795,9 @@ public final class OnDeviceSmoke extends Instrumentation {
         try(PairedStore store=new PairedStore(ctx)){
             store.chat(new JSONObject().put("conversationID","hourly-unread").put("name","Hourly Waiting").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000));
             store.chat(new JSONObject().put("conversationID","hourly-read").put("name","Hourly Already Read").put("status","ACTIVE").put("unread",false).put("lastMessageTimestamp",now*1000));
+            for(int n=1;n<=2;n++)store.message(new JSONObject().put("messageID","hourly-message-"+n).put("conversationID","hourly-unread").put("participantID","hourly-person")
+                .put("timestamp",(now-(3-n)*60_000L)*1000).put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE"))
+                .put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",n==1?"Earlier message in the conversation":"Here is the full message, with enough detail to read and answer inside the floating reply window.")))),0,true);
             settings.setMarkedUnread("hourly-unread",true);
             try{
                 prefs.edit().remove("hourly_unread").commit();HourlyUnread.dismiss(ctx);HourlyUnread.resetStyle(ctx);waitForIdleSync();
@@ -1830,12 +1834,12 @@ public final class OnDeviceSmoke extends Instrumentation {
                 check(prefs.getInt("hourly_width",0)==180,"Changing the width control didn't save the chosen size");
                 check(state.getLong("expires",0)==expires,"Live calibration extended the unread reminder's deadline");shoot("shot-hourly-calibration");
                 onMainCall(()->{calibrate[0].dismiss();HourlyUnread.resetStyle(ctx);return null;});
-                // Taking a conversation from the panel opens only that chat, then clears the overlay.
+                // The second popup contains the full chat and a working composer over the current app.
                 onMainCall(()->{((android.view.View)field(HourlyUnread.class,"pill").get(null)).performClick();return null;});
                 check(waitUntil(()->field(HourlyUnread.class,"panel").get(null)!=null,2000),"Couldn't reopen unread panel");
                 android.widget.TextView chatLabel=labelled((android.view.View)field(HourlyUnread.class,"panel").get(null),"Hourly Waiting");check(chatLabel!=null,"Unread conversation disappeared before it could be opened");
-                tap=middle(chatLabel);press(tap[0],tap[1]);
-                check(waitUntil(()->"hourly-unread".equals(field("chatId").get(a))&&field(HourlyUnread.class,"panel").get(null)==null,3000),"Tapping a floating conversation didn't open that chat and close the panel");
+                checkHourlyReply(a,chatLabel);
+                check(state.getLong("expires",0)==0&&field(HourlyUnread.class,"panel").get(null)==null,"Opening the reply popup left the reminder running behind it");
                 settings.setMarkedUnread("hourly-unread",true);
                 onMainCall(()->{a.onNewIntent(HourlyUnread.openIntent(ctx));return null;});waitForIdleSync();
                 check(field("unreadOnly").getBoolean(a),"Tapping an hourly reminder didn't select unread conversations");
@@ -1859,6 +1863,56 @@ public final class OnDeviceSmoke extends Instrumentation {
                 android.content.SharedPreferences.Editor restore=prefs.edit();for(String key:styleKeys){Object value=savedStyle.get(key);if(value instanceof Boolean)restore.putBoolean(key,(Boolean)value);else if(value instanceof Integer)restore.putInt(key,(Integer)value);else restore.remove(key);}restore.commit();
                 if(!paired)vault.clear();onMainCall(()->method("inbox").invoke(a));waitForIdleSync();HourlyUnread.schedule(ctx);
             }
+        }
+    }
+
+    /** Real menu tap, full history, IME fit, offline Send, draft restoration and easy dismissal. */
+    private void checkHourlyReply(PairedActivity behind,android.view.View row)throws Exception{
+        android.content.Context ctx=getTargetContext();android.content.SharedPreferences prefs=ctx.getSharedPreferences("paired",0);
+        boolean hadUndo=prefs.contains("undo_send"),undo=prefs.getBoolean("undo_send",true);prefs.edit().putBoolean("undo_send",false).commit();
+        Outbox out=new Outbox(ctx);Drafts drafts=new Drafts(ctx);FloatingChatActivity window=null;
+        android.app.Instrumentation.ActivityMonitor monitor=addMonitor(FloatingChatActivity.class.getName(),null,false);
+        try{
+            float[] at=middle(row);press(at[0],at[1]);window=(FloatingChatActivity)waitForMonitorWithTimeout(monitor,6000);
+            check(window!=null,"Tapping the unread row didn't open a floating reply window");waitForIdleSync();
+            FloatingChatActivity first=window;
+            check(waitUntil(()->first.getWindow().getDecorView().isLaidOut()&&first.hasWindowFocus(),3000),"Reply popup didn't finish opening");
+            check("hourly-unread".equals(field("chatId").get(first))&&first.quickReply(),"Reply popup opened the wrong conversation or layout");
+            check("inbox".equals(field("screen").get(behind)),"Opening a reply popup navigated the full app away from its inbox");
+            check(exactText(first,"Earlier message in the conversation")!=null&&exactText(first,"Here is the full message, with enough detail to read and answer inside the floating reply window.")!=null,"Reply popup omitted the full cached conversation");
+            android.graphics.Rect bounds=placed(first.getWindow().getDecorView()),screen=ctx.getSystemService(android.view.WindowManager.class).getCurrentWindowMetrics().getBounds();
+            check(bounds.width()<screen.width()&&bounds.height()<screen.height()*0.8,"Hourly reply popup fills the screen");shoot("shot-hourly-reply");
+            check(described(first,"Close reply popup")!=null&&described(first,"Open in Message Center")!=null,"Reply popup has no close or expand control");
+            checkFloatingKeyboard(first,"shot-hourly-reply-keyboard");
+            onMainCall(()->{((android.widget.EditText)field("composer").get(first)).setText("Reply from the hourly popup");((android.view.View)field("sendButton").get(first)).performClick();return null;});
+            check(waitUntil(()->out.forChat("hourly-unread").stream().anyMatch(o->"Reply from the hourly popup".equals(o.optString("text"))),5000),"Send from the reply popup didn't queue to the selected chat");
+            check(out.forChat("hourly-unread").size()==1&&!first.isFinishing(),"Popup reply queued more than once or closed the window");
+            check(waitUntil(()->((android.widget.EditText)field("composer").get(first)).getText().length()==0,3000),"Sent text stayed in the popup's composer");
+            onMainCall(()->{((android.widget.EditText)field("composer").get(first)).setText("Keep this unsent reply");return null;});
+            android.view.View close=described(first,"Close reply popup");at=middle(close);press(at[0],at[1]);
+            check(waitUntil(()->first.isFinishing()&&!FloatingChatActivity.showing,3000),"Close didn't dismiss the reply popup");
+            check("Keep this unsent reply".equals(drafts.getOrDefault("hourly-unread","")),"Closing the popup lost its unsent draft");
+            check(waitUntil(first::isDestroyed,3000),"Closed reply popup wasn't destroyed");
+            // SharedPreferences can already have queued a listener snapshot when it is unregistered.
+            // A later draft from another window must not touch the destroyed composer or its workers.
+            drafts.put("hourly-unread","Draft continued in another window");
+            onMainCall(()->{((android.content.SharedPreferences.OnSharedPreferenceChangeListener)field("draftChanged").get(first)).onSharedPreferenceChanged(drafts.prefs(),"hourly-unread");return null;});
+            check("Keep this unsent reply".contentEquals(((android.widget.EditText)field("composer").get(first)).getText()),"A late draft callback changed a destroyed reply popup");
+            monitor=addMonitor(FloatingChatActivity.class.getName(),null,false);
+            ctx.startActivity(FloatingChatActivity.hourlyIntent(ctx,"hourly-unread"));window=(FloatingChatActivity)waitForMonitorWithTimeout(monitor,6000);
+            check(window!=null,"Couldn't reopen the reply popup");waitForIdleSync();FloatingChatActivity second=window;
+            check(waitUntil(()->second.getWindow().getDecorView().isLaidOut()&&second.hasWindowFocus(),3000),"Reopened reply popup didn't finish opening");
+            check("Draft continued in another window".contentEquals(((android.widget.EditText)field("composer").get(second)).getText()),"Reopening the reply popup didn't restore its shared draft");
+            bounds=placed(second.getWindow().getDecorView());press(bounds.exactCenterX(),bounds.bottom+20*ctx.getResources().getDisplayMetrics().density);
+            check(waitUntil(()->second.isFinishing()&&!FloatingChatActivity.showing,3000),"Tapping outside didn't dismiss the reply popup");
+            monitor=addMonitor(FloatingChatActivity.class.getName(),null,false);
+            ctx.startActivity(FloatingChatActivity.hourlyIntent(ctx,"hourly-unread"));window=(FloatingChatActivity)waitForMonitorWithTimeout(monitor,6000);
+            check(window!=null,"Couldn't reopen reply popup for Back");FloatingChatActivity third=window;runOnMainSync(third::onBackPressed);
+            check(waitUntil(third::isFinishing,3000),"Back didn't dismiss the reply popup");
+        }finally{
+            if(window!=null){FloatingChatActivity last=window;runOnMainSync(last::finish);}removeMonitor(monitor);waitForIdleSync();
+            for(JSONObject queued:out.forChat("hourly-unread"))out.remove(queued.optString("id"));drafts.remove("hourly-unread");
+            if(hadUndo)prefs.edit().putBoolean("undo_send",undo).commit();else prefs.edit().remove("undo_send").commit();waitForIdleSync();
         }
     }
 

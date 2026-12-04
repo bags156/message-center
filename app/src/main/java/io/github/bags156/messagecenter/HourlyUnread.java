@@ -369,8 +369,7 @@ public final class HourlyUnread extends BroadcastReceiver {
             TextView snippet=copy(c,preview.isEmpty()?"Open conversation":preview,12,0xffaeb8c9,false);snippet.setSingleLine(true);snippet.setEllipsize(android.text.TextUtils.TruncateAt.END);words.addView(snippet);
             row.addView(words,new LinearLayout.LayoutParams(0,-2,1));row.setOnClickListener(v->{
                 if(!unlocked(c)){expanded=false;detach();fallback(c);return;}
-                try{c.startActivity(new Intent(c,PairedActivity.class).setAction(PairedActivity.OPEN_CHAT).putExtra("chat",id)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP));dismiss(c);}catch(Exception e){Toast.makeText(c,"Conversation couldn't be opened.",Toast.LENGTH_SHORT).show();}
+                try{c.startActivity(FloatingChatActivity.hourlyIntent(c,id));dismiss(c);}catch(Exception e){Toast.makeText(c,"Conversation couldn't be opened.",Toast.LENGTH_SHORT).show();}
             });rows.addView(row);
         }
         card.addView(list,new LinearLayout.LayoutParams(-1,0,1));
