@@ -1,9 +1,9 @@
-Message Center 1.5.104.
+Message Center 1.5.105.
 
-- Tap the hourly pill to see the small unread menu, then tap a conversation for a second floating popup with the full message history and a box to type and reply. Your current app stays underneath.
-- A compact chat header keeps the name, Open in Message Center, and Close controls. Tap outside or press Back to dismiss the popup. Unsent drafts carry between the popup and the main app.
-- The reply window fits above the keyboard and sends through the existing messaging connection and outbox, including queuing when disconnected. Opening it dismisses the hourly reminder; the reply window stays until you close it so the five-minute reminder timer cannot interrupt typing.
-- Fixed a close/reopen crash caused by draft updates reaching an already closed chat window.
-- The hourly reminder stays off by default, only appears for unread conversations, and retains its existing pill appearance and notch controls.
+- The swipe panel replaces the hourly unread pill. Enable Swipe panel in Settings → Notifications, allow Show above other apps, then swipe inward from the short edge handle for unread conversations. It stays available when caught up; there is no hourly popup or five-minute countdown. The replacement is off by default, including for people who used the pill.
+- Choose left or right edge, vertical position, handle length, thickness, opacity, and an optional unread count in Handle appearance & position. Preview opens the real menu.
+- Tap a conversation to read full messages and type a reply in the floating chat window. Drafts and sending use the same paths as the main app. Close the unread panel with ×, Back, an outside tap, or a swipe toward the edge.
+- The handle uses a short gesture area, hides while locked and during floating replies, and recovers when overlay permission is restored. Message previews do not reopen automatically on unlock.
+- Old pill alarms, notifications, appearance controls, and the notch-specific accessibility service are removed. Ordinary incoming notifications and pinned-chat unread reminders keep their existing behavior.
 
-Update through Obtainium over the existing app. Your pairing, messages and settings are retained.
+Update through Obtainium over the existing app. Your pairing, messages and other settings are retained.

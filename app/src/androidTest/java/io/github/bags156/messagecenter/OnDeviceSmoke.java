@@ -11,8 +11,8 @@ import io.github.bags156.gm.bridge.Client;
 /** Offline device checks. Never signs in, pairs, or sends a message. */
 public final class OnDeviceSmoke extends Instrumentation {
     private String qualityMode="";
-    private boolean pillTapMode;
-    @Override public void onCreate(Bundle args){qualityMode=args==null?"":args.getString("quality","");pillTapMode=args!=null&&"true".equals(args.getString("pill_taps",""));super.onCreate(args);start();}
+    private boolean swipePanelMode;
+    @Override public void onCreate(Bundle args){qualityMode=args==null?"":args.getString("quality","");swipePanelMode=args!=null&&"true".equals(args.getString("swipe_panel",""));super.onCreate(args);start();}
     private void check(boolean yes,String message){if(!yes)throw new AssertionError(message);}
     private void onMain(PairedActivity a,String method){runOnMainSync(()->{try{java.lang.reflect.Method m=PairedActivity.class.getDeclaredMethod(method);m.setAccessible(true);m.invoke(a);}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();}
     private android.widget.ScrollView chatScroll(PairedActivity a)throws Exception{java.lang.reflect.Field f=PairedActivity.class.getDeclaredField("scroll");f.setAccessible(true);return (android.widget.ScrollView)f.get(a);}
@@ -1780,94 +1780,59 @@ public final class OnDeviceSmoke extends Instrumentation {
      * and collapsed, once you've left it; leaving a chat that had no bubble doesn't make one.
      */
     /** Real overlay, real unread filtering, fixed expiry, dismissal and expiration; no account or network. */
-    private void checkHourlyUnread(PairedActivity a)throws Exception{
-        android.content.Context ctx=getTargetContext();
-        getUiAutomation().grantRuntimePermission(ctx.getPackageName(),android.Manifest.permission.POST_NOTIFICATIONS);
-        shell("appops set "+ctx.getPackageName()+" SYSTEM_ALERT_WINDOW allow");
-        check(waitUntil(()->android.provider.Settings.canDrawOverlays(ctx),3000),"Couldn't allow the hourly pill's overlay");
-        android.content.SharedPreferences prefs=ctx.getSharedPreferences("paired",0),state=ctx.getSharedPreferences("hourly-unread",0);
-        boolean had=prefs.contains("hourly_unread"),before=prefs.getBoolean("hourly_unread",false);
-        String[] styleKeys={"hourly_camera","hourly_width","hourly_height","hourly_x","hourly_y","hourly_radius","hourly_opacity"};
-        java.util.Map<String,?> savedStyle=prefs.getAll();
-        SessionVault vault=new SessionVault(ctx);boolean paired=vault.exists();
-        if(!paired)vault.save("synthetic session for hourly unread check only");
+    private void checkSwipeInbox(PairedActivity a)throws Exception{
+        android.content.Context ctx=getTargetContext();shell("appops set "+ctx.getPackageName()+" SYSTEM_ALERT_WINDOW allow");
+        check(waitUntil(()->SwipeInbox.allowed(ctx),3000),"Couldn't grant the swipe panel's overlay permission");
+        android.content.SharedPreferences prefs=ctx.getSharedPreferences("paired",0);java.util.Map<String,?> saved=prefs.getAll();
+        String[] keys={"swipe_inbox","swipe_side","swipe_position","swipe_length","swipe_width","swipe_opacity","swipe_count"};
+        SessionVault vault=new SessionVault(ctx);boolean paired=vault.exists();if(!paired)vault.save("synthetic session for swipe inbox check only");
         long now=System.currentTimeMillis();ChatSettings settings=new ChatSettings(ctx);
         try(PairedStore store=new PairedStore(ctx)){
-            store.chat(new JSONObject().put("conversationID","hourly-unread").put("name","Hourly Waiting").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000));
-            store.chat(new JSONObject().put("conversationID","hourly-read").put("name","Hourly Already Read").put("status","ACTIVE").put("unread",false).put("lastMessageTimestamp",now*1000));
-            for(int n=1;n<=2;n++)store.message(new JSONObject().put("messageID","hourly-message-"+n).put("conversationID","hourly-unread").put("participantID","hourly-person")
+            store.chat(new JSONObject().put("conversationID","swipe-unread").put("name","Swipe Waiting").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000));
+            store.chat(new JSONObject().put("conversationID","swipe-read").put("name","Swipe Already Read").put("status","ACTIVE").put("unread",false).put("lastMessageTimestamp",now*1000));
+            for(int n=1;n<=2;n++)store.message(new JSONObject().put("messageID","swipe-message-"+n).put("conversationID","swipe-unread").put("participantID","swipe-person")
                 .put("timestamp",(now-(3-n)*60_000L)*1000).put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE"))
                 .put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",n==1?"Earlier message in the conversation":"Here is the full message, with enough detail to read and answer inside the floating reply window.")))),0,true);
-            settings.setMarkedUnread("hourly-unread",true);
+            settings.setMarkedUnread("swipe-unread",true);
             try{
-                prefs.edit().remove("hourly_unread").commit();HourlyUnread.dismiss(ctx);HourlyUnread.resetStyle(ctx);waitForIdleSync();
-                check(!HourlyUnread.enabled(ctx),"Hourly unread pill must be off when no preference was chosen");
-                HourlyUnread.preview(ctx);Thread.sleep(500);waitForIdleSync();
-                check(state.getLong("expires",0)==0&&field(HourlyUnread.class,"pill").get(null)==null,"Disabled hourly pill appeared without opting in");
-                onMainCall(()->{HourlyUnread.setEnabled(ctx,true);return null;});
-                check(HourlyUnread.enabled(ctx),"Hourly unread setting didn't turn on");
-                onMainCall(()->method("inbox").invoke(a));waitForIdleSync();
-                HourlyUnread.preview(ctx);
-                check(waitUntil(()->state.getLong("expires",0)>System.currentTimeMillis()&&field(HourlyUnread.class,"pill").get(null)!=null,5000),"The real hourly unread pill didn't appear");
-                long expires=state.getLong("expires",0);
-                check(expires-System.currentTimeMillis()>290_000&&expires-System.currentTimeMillis()<=300_000,"Hourly pill doesn't have a five-minute lifetime");
-                HourlyUnread.refresh(ctx);Thread.sleep(500);
-                check(state.getLong("expires",0)==expires,"Refreshing unread counts extended the hourly pill");
-                android.view.View[] pill={null};runOnMainSync(()->{try{pill[0]=(android.view.View)field(HourlyUnread.class,"pill").get(null);}catch(Exception e){throw new RuntimeException(e);}});
-                check(pill[0]!=null&&pill[0].isAttachedToWindow(),"The hourly pill isn't attached above the app");shoot("shot-hourly-unread");
-                // Tap the real overlay with a finger: stay in the current app and expand a floating list.
-                float[] tap=middle(pill[0]);press(tap[0],tap[1]);
-                check(waitUntil(()->field(HourlyUnread.class,"panel").get(null)!=null&&field(HourlyUnread.class,"pill").get(null)==null,3000),"Tapping the pill didn't expand a floating panel");
-                check(!field("unreadOnly").getBoolean(a),"Expanding the pill opened the unread inbox activity");
-                android.view.View floating=(android.view.View)field(HourlyUnread.class,"panel").get(null);
-                check(labelled(floating,"Hourly Waiting")!=null&&labelled(floating,"Hourly Already Read")==null,"Floating unread panel included a read conversation");
-                check(state.getLong("expires",0)==expires,"Expanding the unread panel restarted its five-minute timer");shoot("shot-hourly-panel");
-                settings.setMarkedUnread("hourly-unread",false);JSONObject changed=store.chat("hourly-unread");changed.put("unread",false);store.chat(changed);HourlyUnread.refresh(ctx);
-                check(waitUntil(()->{android.view.View p=(android.view.View)field(HourlyUnread.class,"panel").get(null);java.util.ArrayList<android.view.View> found=new java.util.ArrayList<>();if(p!=null)p.findViewsWithText(found,"Hourly Waiting",android.view.View.FIND_VIEWS_WITH_TEXT);return p!=null&&found.isEmpty();},3000),"A conversation marked read stayed in the floating panel");
-                settings.setMarkedUnread("hourly-unread",true);HourlyUnread.refresh(ctx);Thread.sleep(300);
-                onMainCall(()->{android.view.View p=(android.view.View)field(HourlyUnread.class,"panel").get(null);android.view.MotionEvent outside=android.view.MotionEvent.obtain(0,0,android.view.MotionEvent.ACTION_OUTSIDE,0,0,0);p.dispatchTouchEvent(outside);outside.recycle();return null;});
-                check(waitUntil(()->field(HourlyUnread.class,"panel").get(null)==null&&field(HourlyUnread.class,"pill").get(null)!=null,3000),"Touching outside didn't collapse the unread panel");
-                android.app.Dialog[] calibrate={null};
-                onMainCall(()->{calibrate[0]=(android.app.Dialog)method("hourlyPillSettings").invoke(a);return null;});waitForIdleSync();
-                onMainCall(()->{android.widget.SeekBar width=calibrate[0].getWindow().getDecorView().findViewWithTag("hourly_width");android.os.Bundle progress=new android.os.Bundle();
-                    progress.putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,40);check(width.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(),progress),"Width control wasn't adjustable");return null;});
-                check(prefs.getInt("hourly_width",0)==180,"Changing the width control didn't save the chosen size");
-                check(state.getLong("expires",0)==expires,"Live calibration extended the unread reminder's deadline");shoot("shot-hourly-calibration");
-                onMainCall(()->{calibrate[0].dismiss();HourlyUnread.resetStyle(ctx);return null;});
-                // The second popup contains the full chat and a working composer over the current app.
-                onMainCall(()->{((android.view.View)field(HourlyUnread.class,"pill").get(null)).performClick();return null;});
-                check(waitUntil(()->field(HourlyUnread.class,"panel").get(null)!=null,2000),"Couldn't reopen unread panel");
-                android.widget.TextView chatLabel=labelled((android.view.View)field(HourlyUnread.class,"panel").get(null),"Hourly Waiting");check(chatLabel!=null,"Unread conversation disappeared before it could be opened");
-                checkHourlyReply(a,chatLabel);
-                check(state.getLong("expires",0)==0&&field(HourlyUnread.class,"panel").get(null)==null,"Opening the reply popup left the reminder running behind it");
-                settings.setMarkedUnread("hourly-unread",true);
-                onMainCall(()->{a.onNewIntent(HourlyUnread.openIntent(ctx));return null;});waitForIdleSync();
-                check(field("unreadOnly").getBoolean(a),"Tapping an hourly reminder didn't select unread conversations");
-                check(exactText(a,"Hourly Waiting")!=null&&exactText(a,"Hourly Already Read")==null,"Unread inbox didn't filter read conversations");
-                shoot("shot-hourly-unread-inbox");
-                check(state.getLong("expires",0)==0,"Opening the hourly summary didn't dismiss it");
-                check(waitUntil(()->field(HourlyUnread.class,"pill").get(null)==null,2000),"Dismissed hourly pill stayed visible");
-                HourlyUnread.refresh(ctx);Thread.sleep(300);
-                check(field(HourlyUnread.class,"pill").get(null)==null,"A count refresh resurrected a dismissed hourly pill");
-                HourlyUnread.preview(ctx);
-                check(waitUntil(()->field(HourlyUnread.class,"pill").get(null)!=null,3000),"Couldn't preview a second hourly pill");
-                onMainCall(()->{((android.view.View)field(HourlyUnread.class,"pill").get(null)).performClick();return null;});
-                check(waitUntil(()->field(HourlyUnread.class,"panel").get(null)!=null,2000),"Couldn't expand panel before expiry");
-                // Advance the saved wall-clock deadline, exercising the same expiry check used after wake/unlock.
-                state.edit().putLong("expires",System.currentTimeMillis()-1).commit();HourlyUnread.refresh(ctx);
-                check(waitUntil(()->field(HourlyUnread.class,"pill").get(null)==null&&field(HourlyUnread.class,"panel").get(null)==null&&state.getLong("expires",0)==0,3000),"An expired hourly pill or expanded panel survived a refresh");
-                onMainCall(()->{a.onBackPressed();return null;});waitForIdleSync();check(!field("unreadOnly").getBoolean(a),"Back didn't leave the unread-only inbox");
+                prefs.edit().remove("swipe_inbox").commit();onMainCall(()->{SwipeInbox.refresh(ctx);SwipeInbox.resetStyle(ctx);return null;});waitForIdleSync();
+                check(!SwipeInbox.enabled(ctx),"Swipe panel must be off by default");SwipeInbox.preview(ctx);Thread.sleep(250);
+                check(field(SwipeInbox.class,"handle").get(null)==null&&field(SwipeInbox.class,"panel").get(null)==null,"Disabled swipe panel appeared");
+                onMainCall(()->{method("inbox").invoke(a);SwipeInbox.setEnabled(ctx,true);return null;});
+                check(waitUntil(()->field(SwipeInbox.class,"handle").get(null)!=null&&((android.view.View)field(SwipeInbox.class,"handle").get(null)).isLaidOut(),4000),"Swipe handle didn't appear after opting in");
+                Thread.sleep(350);shoot("shot-swipe-handle");android.view.View handle=(android.view.View)field(SwipeInbox.class,"handle").get(null);
+                float[] at=middle(handle);long down=android.os.SystemClock.uptimeMillis();touch(down,android.view.MotionEvent.ACTION_DOWN,at[0],at[1]);
+                for(int n=1;n<=10;n++){Thread.sleep(16);touch(down,android.view.MotionEvent.ACTION_MOVE,at[0]-n*8*ctx.getResources().getDisplayMetrics().density,at[1]);}
+                touch(down,android.view.MotionEvent.ACTION_UP,at[0]-80*ctx.getResources().getDisplayMetrics().density,at[1]);
+                check(waitUntil(()->field(SwipeInbox.class,"panel").get(null)!=null&&field(SwipeInbox.class,"handle").get(null)==null,3000),"An inward swipe didn't open the unread panel");Thread.sleep(300);
+                android.view.View floating=(android.view.View)field(SwipeInbox.class,"panel").get(null);
+                check(labelled(floating,"Swipe Waiting")!=null&&labelled(floating,"Swipe Already Read")==null,"Swipe panel included a read chat");
+                check(!field("unreadOnly").getBoolean(a)&&settings.markedUnread("swipe-unread"),"Opening the swipe panel changed the app screen or marked its chats read");shoot("shot-swipe-panel");
+                settings.setMarkedUnread("swipe-unread",false);JSONObject changed=store.chat("swipe-unread");changed.put("unread",false);store.chat(changed);SwipeInbox.refresh(ctx);
+                check(waitUntil(()->{android.view.View p=(android.view.View)field(SwipeInbox.class,"panel").get(null);return p!=null&&labelled(p,"Swipe Waiting")==null;},3000),"A read chat stayed in the swipe panel");
+                settings.setMarkedUnread("swipe-unread",true);SwipeInbox.refresh(ctx);Thread.sleep(350);
+                onMainCall(()->{SwipeInbox.close(ctx);return null;});android.app.Dialog[] adjust={null};
+                onMainCall(()->{adjust[0]=(android.app.Dialog)method("swipePanelSettings").invoke(a);return null;});waitForIdleSync();
+                onMainCall(()->{android.widget.SeekBar length=adjust[0].getWindow().getDecorView().findViewWithTag("swipe_length");android.os.Bundle progress=new android.os.Bundle();progress.putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,72);
+                    check(length.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(),progress),"Handle length wasn't adjustable");return null;});
+                check(prefs.getInt("swipe_length",0)==120,"Changing handle length didn't persist");shoot("shot-swipe-settings");onMainCall(()->{adjust[0].dismiss();SwipeInbox.resetStyle(ctx);SwipeInbox.preview(ctx);return null;});Thread.sleep(350);
+                android.widget.TextView chat=labelled((android.view.View)field(SwipeInbox.class,"panel").get(null),"Swipe Waiting");check(chat!=null,"Unread chat disappeared before opening");checkSwipeReply(a,chat);
+                check(waitUntil(()->field(SwipeInbox.class,"panel").get(null)==null&&field(SwipeInbox.class,"handle").get(null)!=null,3000),"Closing the reply popup didn't restore the edge handle");
+                settings.setMarkedUnread("swipe-unread",true);onMainCall(()->{a.onNewIntent(SwipeInbox.openIntent(ctx));return null;});waitForIdleSync();
+                check(field("unreadOnly").getBoolean(a)&&exactText(a,"Swipe Waiting")!=null&&exactText(a,"Swipe Already Read")==null,"Explicit Open unread inbox didn't filter read chats");
+                onMainCall(()->{a.onBackPressed();SwipeInbox.setEnabled(ctx,false);return null;});waitForIdleSync();
+                check(field(SwipeInbox.class,"handle").get(null)==null&&field(SwipeInbox.class,"panel").get(null)==null,"Turning off Swipe panel left an overlay");SwipeInbox.refresh(ctx);Thread.sleep(200);
+                check(field(SwipeInbox.class,"handle").get(null)==null,"A refresh resurrected the disabled handle");
             }finally{
-                HourlyUnread.dismiss(ctx);settings.setMarkedUnread("hourly-unread",false);store.deleteChat("hourly-unread");store.deleteChat("hourly-read");
-                if(had)prefs.edit().putBoolean("hourly_unread",before).commit();else prefs.edit().remove("hourly_unread").commit();
-                android.content.SharedPreferences.Editor restore=prefs.edit();for(String key:styleKeys){Object value=savedStyle.get(key);if(value instanceof Boolean)restore.putBoolean(key,(Boolean)value);else if(value instanceof Integer)restore.putInt(key,(Integer)value);else restore.remove(key);}restore.commit();
-                if(!paired)vault.clear();onMainCall(()->method("inbox").invoke(a));waitForIdleSync();HourlyUnread.schedule(ctx);
+                onMainCall(()->{SwipeInbox.setEnabled(ctx,false);return null;});settings.setMarkedUnread("swipe-unread",false);store.deleteChat("swipe-unread");store.deleteChat("swipe-read");
+                android.content.SharedPreferences.Editor restore=prefs.edit();for(String key:keys){Object value=saved.get(key);if(value instanceof Boolean)restore.putBoolean(key,(Boolean)value);else if(value instanceof Integer)restore.putInt(key,(Integer)value);else if(value instanceof String)restore.putString(key,(String)value);else restore.remove(key);}restore.commit();
+                if(!paired)vault.clear();onMainCall(()->method("inbox").invoke(a));waitForIdleSync();SwipeInbox.refresh(ctx);
             }
         }
     }
 
     /** Real menu tap, full history, IME fit, offline Send, draft restoration and easy dismissal. */
-    private void checkHourlyReply(PairedActivity behind,android.view.View row)throws Exception{
+    private void checkSwipeReply(PairedActivity behind,android.view.View row)throws Exception{
         android.content.Context ctx=getTargetContext();android.content.SharedPreferences prefs=ctx.getSharedPreferences("paired",0);
         boolean hadUndo=prefs.contains("undo_send"),undo=prefs.getBoolean("undo_send",true);prefs.edit().putBoolean("undo_send",false).commit();
         Outbox out=new Outbox(ctx);Drafts drafts=new Drafts(ctx);FloatingChatActivity window=null;
@@ -1877,41 +1842,41 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(window!=null,"Tapping the unread row didn't open a floating reply window");waitForIdleSync();
             FloatingChatActivity first=window;
             check(waitUntil(()->first.getWindow().getDecorView().isLaidOut()&&first.hasWindowFocus(),3000),"Reply popup didn't finish opening");
-            check("hourly-unread".equals(field("chatId").get(first))&&first.quickReply(),"Reply popup opened the wrong conversation or layout");
+            check("swipe-unread".equals(field("chatId").get(first))&&first.quickReply(),"Reply popup opened the wrong conversation or layout");
             check("inbox".equals(field("screen").get(behind)),"Opening a reply popup navigated the full app away from its inbox");
             check(exactText(first,"Earlier message in the conversation")!=null&&exactText(first,"Here is the full message, with enough detail to read and answer inside the floating reply window.")!=null,"Reply popup omitted the full cached conversation");
             android.graphics.Rect bounds=placed(first.getWindow().getDecorView()),screen=ctx.getSystemService(android.view.WindowManager.class).getCurrentWindowMetrics().getBounds();
-            check(bounds.width()<screen.width()&&bounds.height()<screen.height()*0.8,"Hourly reply popup fills the screen");shoot("shot-hourly-reply");
+            check(bounds.width()<screen.width()&&bounds.height()<screen.height()*0.8,"Swipe reply popup fills the screen");shoot("shot-swipe-reply");
             check(described(first,"Close reply popup")!=null&&described(first,"Open in Message Center")!=null,"Reply popup has no close or expand control");
-            checkFloatingKeyboard(first,"shot-hourly-reply-keyboard");
-            onMainCall(()->{((android.widget.EditText)field("composer").get(first)).setText("Reply from the hourly popup");((android.view.View)field("sendButton").get(first)).performClick();return null;});
-            check(waitUntil(()->out.forChat("hourly-unread").stream().anyMatch(o->"Reply from the hourly popup".equals(o.optString("text"))),5000),"Send from the reply popup didn't queue to the selected chat");
-            check(out.forChat("hourly-unread").size()==1&&!first.isFinishing(),"Popup reply queued more than once or closed the window");
+            checkFloatingKeyboard(first,"shot-swipe-reply-keyboard");
+            onMainCall(()->{((android.widget.EditText)field("composer").get(first)).setText("Reply from the swipe popup");((android.view.View)field("sendButton").get(first)).performClick();return null;});
+            check(waitUntil(()->out.forChat("swipe-unread").stream().anyMatch(o->"Reply from the swipe popup".equals(o.optString("text"))),5000),"Send from the reply popup didn't queue to the selected chat");
+            check(out.forChat("swipe-unread").size()==1&&!first.isFinishing(),"Popup reply queued more than once or closed the window");
             check(waitUntil(()->((android.widget.EditText)field("composer").get(first)).getText().length()==0,3000),"Sent text stayed in the popup's composer");
             onMainCall(()->{((android.widget.EditText)field("composer").get(first)).setText("Keep this unsent reply");return null;});
             android.view.View close=described(first,"Close reply popup");at=middle(close);press(at[0],at[1]);
             check(waitUntil(()->first.isFinishing()&&!FloatingChatActivity.showing,3000),"Close didn't dismiss the reply popup");
-            check("Keep this unsent reply".equals(drafts.getOrDefault("hourly-unread","")),"Closing the popup lost its unsent draft");
+            check("Keep this unsent reply".equals(drafts.getOrDefault("swipe-unread","")),"Closing the popup lost its unsent draft");
             check(waitUntil(first::isDestroyed,3000),"Closed reply popup wasn't destroyed");
             // SharedPreferences can already have queued a listener snapshot when it is unregistered.
             // A later draft from another window must not touch the destroyed composer or its workers.
-            drafts.put("hourly-unread","Draft continued in another window");
-            onMainCall(()->{((android.content.SharedPreferences.OnSharedPreferenceChangeListener)field("draftChanged").get(first)).onSharedPreferenceChanged(drafts.prefs(),"hourly-unread");return null;});
+            drafts.put("swipe-unread","Draft continued in another window");
+            onMainCall(()->{((android.content.SharedPreferences.OnSharedPreferenceChangeListener)field("draftChanged").get(first)).onSharedPreferenceChanged(drafts.prefs(),"swipe-unread");return null;});
             check("Keep this unsent reply".contentEquals(((android.widget.EditText)field("composer").get(first)).getText()),"A late draft callback changed a destroyed reply popup");
             monitor=addMonitor(FloatingChatActivity.class.getName(),null,false);
-            ctx.startActivity(FloatingChatActivity.hourlyIntent(ctx,"hourly-unread"));window=(FloatingChatActivity)waitForMonitorWithTimeout(monitor,6000);
+            ctx.startActivity(FloatingChatActivity.panelIntent(ctx,"swipe-unread"));window=(FloatingChatActivity)waitForMonitorWithTimeout(monitor,6000);
             check(window!=null,"Couldn't reopen the reply popup");waitForIdleSync();FloatingChatActivity second=window;
             check(waitUntil(()->second.getWindow().getDecorView().isLaidOut()&&second.hasWindowFocus(),3000),"Reopened reply popup didn't finish opening");
             check("Draft continued in another window".contentEquals(((android.widget.EditText)field("composer").get(second)).getText()),"Reopening the reply popup didn't restore its shared draft");
             bounds=placed(second.getWindow().getDecorView());press(bounds.exactCenterX(),bounds.bottom+20*ctx.getResources().getDisplayMetrics().density);
             check(waitUntil(()->second.isFinishing()&&!FloatingChatActivity.showing,3000),"Tapping outside didn't dismiss the reply popup");
             monitor=addMonitor(FloatingChatActivity.class.getName(),null,false);
-            ctx.startActivity(FloatingChatActivity.hourlyIntent(ctx,"hourly-unread"));window=(FloatingChatActivity)waitForMonitorWithTimeout(monitor,6000);
+            ctx.startActivity(FloatingChatActivity.panelIntent(ctx,"swipe-unread"));window=(FloatingChatActivity)waitForMonitorWithTimeout(monitor,6000);
             check(window!=null,"Couldn't reopen reply popup for Back");FloatingChatActivity third=window;runOnMainSync(third::onBackPressed);
             check(waitUntil(third::isFinishing,3000),"Back didn't dismiss the reply popup");
         }finally{
             if(window!=null){FloatingChatActivity last=window;runOnMainSync(last::finish);}removeMonitor(monitor);waitForIdleSync();
-            for(JSONObject queued:out.forChat("hourly-unread"))out.remove(queued.optString("id"));drafts.remove("hourly-unread");
+            for(JSONObject queued:out.forChat("swipe-unread"))out.remove(queued.optString("id"));drafts.remove("swipe-unread");
             if(hadUndo)prefs.edit().putBoolean("undo_send",undo).commit();else prefs.edit().remove("undo_send").commit();waitForIdleSync();
         }
     }
@@ -2628,7 +2593,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         result.putString("stream","QUALITY_TRANSLATION_SMOKE_PASS: pinned Q8 weights, colloquial English/Spanish, casual wording for what you send, warm-up on opening a chat, drafts translated ahead, sent at once and translated in the background (even after leaving the chat, undo while translating), literal preservation, native cancellation and one-tap offline outbox send\n");finish(Activity.RESULT_OK,result);
     }catch(Throwable e){StringBuilder where=new StringBuilder();for(StackTraceElement frame:e.getStackTrace())if(frame.getClassName().contains("OnDeviceSmoke")&&where.length()<250)where.append(" at ").append(frame.getMethodName()).append(':').append(frame.getLineNumber());
         result.putString("stream","QUALITY_TRANSLATION_SMOKE_FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+where+"\n");finish(Activity.RESULT_CANCELED,result);}}
-    @Override public void onStart(){if(pillTapMode){PillTapProbe.run(this);return;}if(!qualityMode.isEmpty()){qualitySmoke();return;}Bundle result=new Bundle();try {
+    @Override public void onStart(){if(swipePanelMode){SwipePanelProbe.run(this);return;}if(!qualityMode.isEmpty()){qualitySmoke();return;}Bundle result=new Bundle();try {
         watchForSystemDialogs();
         // Real JNI load on Android, not a mocked Java bridge.
         new MediaOutbox(getTargetContext()).clear();PhotoText.clear(getTargetContext());
@@ -2972,8 +2937,8 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkSnoozeUntilQuiet();
         checkSentTextStays((PairedActivity)activity);
         checkBubbleStepsAside((PairedActivity)activity);
-        checkHourlyUnread((PairedActivity)activity);
-        result.putString("stream","MESSAGE_CENTER_SMOKE_PASS: hourly unread pill, five-minute expiry, unread-only inbox; SPEED "+openAndBack+" END_SPEED (voice off screen: "+voiceOffScreen+"), sent text stays put, contact as text, contacts listed once, pins and who's this, emoji picker tabs and search, notes, chat menu sheet, inbox menu sheet, dialog look, settings pages, send while loading, lock screen previews, hold a link, gifs keep playing, sent photos kept, snooze until quiet, bubble steps aside in its open chat, notification privacy, "+speed+", JNI, Keystore, history conflict, ID deduplication, activity launch, bubble chat render with attachments, failed retry, outbox, link, voice transcript, search, code chip, starred, scheduled, preview-only media, location, group events, photo fetch state, placeholder previews, screenshots allowed, backup, addresses, chat background, smart taps, scroll anchoring (chat + inbox), message effects and invisible ink, shared photos/links/files, contact search, voice message cards, sending photos (sized to fit), sending videos (compressed, upright, mono for MMS), iPhone stickers and Genmoji (4:4:4 + monochrome, sandboxed)\n");finish(Activity.RESULT_OK,result);
+        checkSwipeInbox((PairedActivity)activity);
+        result.putString("stream","MESSAGE_CENTER_SMOKE_PASS: swipe unread panel, popup replies, shared drafts, unread-only inbox; SPEED "+openAndBack+" END_SPEED (voice off screen: "+voiceOffScreen+"), sent text stays put, contact as text, contacts listed once, pins and who's this, emoji picker tabs and search, notes, chat menu sheet, inbox menu sheet, dialog look, settings pages, send while loading, lock screen previews, hold a link, gifs keep playing, sent photos kept, snooze until quiet, bubble steps aside in its open chat, notification privacy, "+speed+", JNI, Keystore, history conflict, ID deduplication, activity launch, bubble chat render with attachments, failed retry, outbox, link, voice transcript, search, code chip, starred, scheduled, preview-only media, location, group events, photo fetch state, placeholder previews, screenshots allowed, backup, addresses, chat background, smart taps, scroll anchoring (chat + inbox), message effects and invisible ink, shared photos/links/files, contact search, voice message cards, sending photos (sized to fit), sending videos (compressed, upright, mono for MMS), iPhone stickers and Genmoji (4:4:4 + monochrome, sandboxed)\n");finish(Activity.RESULT_OK,result);
     }catch(Throwable e){StringBuilder where=new StringBuilder();for(StackTraceElement f:e.getStackTrace())if(f.getClassName().contains("OnDeviceSmoke")&&where.length()<200)where.append(" at ").append(f.getMethodName()).append(':').append(f.getLineNumber());
         result.putString("stream","MESSAGE_CENTER_SMOKE_FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+where+"\n");finish(Activity.RESULT_CANCELED,result);}}
 }

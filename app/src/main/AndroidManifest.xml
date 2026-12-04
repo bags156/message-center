@@ -109,11 +109,6 @@
         <!-- Android Auto: chat notifications read aloud in the car, with spoken replies. -->
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <service android:name=".PairedService" android:exported="false" android:foregroundServiceType="remoteMessaging" />
-        <service android:name=".PillAccessibilityService" android:label="@string/pill_access_name" android:exported="true"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
-            <meta-data android:name="android.accessibilityservice" android:resource="@xml/pill_accessibility" />
-        </service>
         <!-- ⊕ → Song playing: Android only says what's playing to an app with notification access. It ignores notifications. -->
         <service android:name=".NowPlayingAccess" android:label="Message Center: song playing" android:exported="true"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
@@ -131,12 +126,6 @@
         <receiver android:name=".Scheduled" android:exported="false" />
         <receiver android:name=".Reminders" android:exported="false" />
         <receiver android:name=".Nudges" android:exported="false" />
-        <receiver android:name=".HourlyUnread" android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.TIME_SET" />
-                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
-            </intent-filter>
-        </receiver>
         <receiver android:name=".Arrivals" android:exported="false" />
         <receiver android:name=".MessagesWidget" android:exported="true" android:label="Messages">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>

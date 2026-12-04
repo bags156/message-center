@@ -27,18 +27,18 @@ public final class FloatingChatActivity extends PairedActivity {
     /** The one on screen: an older one closing late (when another replaced it) doesn't bring the heads back. */
     private static FloatingChatActivity current;
 
-    private static final String HOURLY_REPLY = "hourly_reply";
+    private static final String PANEL_REPLY = "panel_reply";
 
     /** Same conversation, draft and sending path as chat heads, in a smaller reply window. */
-    static Intent hourlyIntent(Context c, String chat) {
+    static Intent panelIntent(Context c, String chat) {
         return new Intent(c, FloatingChatActivity.class).setAction(Intent.ACTION_VIEW)
             .setData(new Uri.Builder().scheme("messagecenter").authority("chat").appendPath(chat).build())
-            .putExtra("chat", chat).putExtra(HOURLY_REPLY, true)
+            .putExtra("chat", chat).putExtra(PANEL_REPLY, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
     }
 
     @Override protected boolean bubble() { return true; }
-    @Override protected boolean quickReply() { return getIntent().getBooleanExtra(HOURLY_REPLY, false); }
+    @Override protected boolean quickReply() { return getIntent().getBooleanExtra(PANEL_REPLY, false); }
 
     private int width, fullHeight, height, margin;
 
@@ -105,7 +105,7 @@ public final class FloatingChatActivity extends PairedActivity {
         getWindow().setLayout(width, want);
     }
 
-    @Override protected void onResume() { super.onResume(); current = this; showing = true; String chat = getIntent().getStringExtra("chat"); ChatHeads.floating(this, chat == null ? "" : chat); }
+    @Override protected void onResume() { super.onResume(); current = this; showing = true; String chat = getIntent().getStringExtra("chat"); ChatHeads.floating(this, chat == null ? "" : chat); SwipeInbox.refresh(this); }
     @Override protected void onStop() { closed(); super.onStop(); }
     @Override protected void onDestroy() { closed(); super.onDestroy(); }
     /** A chat that's gone (deleted, blocked): its floating window closes if it's showing it. */
@@ -115,7 +115,7 @@ public final class FloatingChatActivity extends PairedActivity {
             if (chat.equals(f.getIntent().getStringExtra("chat"))) f.finish();
         });
     }
-    private void closed() { if (current != this) return; current = null; showing = false; ChatHeads.floating(this, ""); }
+    private void closed() { if (current != this) return; current = null; showing = false; ChatHeads.floating(this, ""); SwipeInbox.refresh(this); }
 
     @Override public void onBackPressed() { if (atChat()) finish(); else super.onBackPressed(); }
 }
