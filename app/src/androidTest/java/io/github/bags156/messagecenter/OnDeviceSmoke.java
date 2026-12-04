@@ -722,10 +722,44 @@ public final class OnDeviceSmoke extends Instrumentation {
             Thread.sleep(500);shoot("shot-photo-sent");
             for(JSONObject job:queue.forChat("swipe-check"))queue.remove(job.optString("id"));
             checkPhotoViewer(a,dp);
+            checkKeptPhotos(a);
         }finally{
             if(MarkupEditor.shown!=null){android.app.Dialog dl=(android.app.Dialog)field(MarkupEditor.class,"dialog").get(MarkupEditor.shown);runOnMainSync(dl::dismiss);}
             for(java.io.File f:made)if(f!=null)f.delete();
             onMainCall(()->method("inbox").invoke(a));waitForIdleSync();}}
+    /**
+     * Downloads kept 30 days: they live in the app's own storage (an older one in the cache folder moves
+     * over); one downloaded 31 days ago is let go of with a small preview kept, which the chat shows with
+     * "Tap to download again" (without downloading on its own); once it's back, the chat shows it full size.
+     */
+    private void checkKeptPhotos(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
+        JSONObject media=new JSONObject().put("mediaID","kept-media-1").put("mimeType","image/jpeg").put("mediaName","kept-1.jpg").put("decryptionKey","AAAA").put("dimensions",new JSONObject().put("width",1600).put("height",1200));
+        java.io.File full=MediaCache.file(ctx,media,false);
+        check(MediaCache.kept(ctx).equals(full.getParentFile()),"Downloads aren't kept in the app's own storage ("+full.getParent()+")");
+        java.io.File made=photo(full.getParentFile(),full.getName(),1600,1200,0xff2060e0);media.put("size",made.length());
+        check(made.setLastModified(now-31L*24*60*60*1000),"Couldn't age the test photo");
+        java.io.File oldStyle=photo(MediaCache.dir(ctx),"0123456789abcdef0123456789abcd99.jpg",64,64,0xff555555);
+        try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'kept-check',name:'Kim Kept',type:'RCS',participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'kk',number:'+15550107777'},fullName:'Kim Kept'}]}"));
+            store.message(new JSONObject().put("messageID","kept-msg-1").put("conversationID","kept-check").put("participantID","kk").put("timestamp",(now-60_000)*1000).put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE"))
+                .put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("actionMessageID","kept-part-1").put("mediaContent",media))),0,true);}
+        try{
+            int let=MediaCache.tidy(ctx,now,KeepPlan.KEEP_MS,0,true);
+            check(new java.io.File(MediaCache.kept(ctx),oldStyle.getName()).isFile()&&!oldStyle.exists(),"A download from before wasn't moved to where downloads are kept");
+            check(let>=1&&MediaCache.offloaded(full)&&MediaCache.preview(full).length()>0,"A photo downloaded 31 days ago wasn't let go of with a small preview kept");
+            check(MediaCache.tidy(ctx,now,KeepPlan.KEEP_MS,0,false)==0,"Downloads were tidied again straight away (it's at most twice a day)");
+            onMainCall(()->method("thread",String.class).invoke(a,"kept-check"));waitForIdleSync();Thread.sleep(800);
+            check(waitForText("Tap to download again",3000,true),"A photo let go of doesn't say a tap downloads it again");
+            java.util.ArrayList<android.view.View> photos=new java.util.ArrayList<>();runOnMainSync(()->a.getWindow().getDecorView().findViewsWithText(photos,"Photo. Tap to view.",android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION));
+            check(!photos.isEmpty(),"The chat doesn't show the photo that was let go of");
+            android.widget.ImageView tile=photos.get(0) instanceof android.widget.ImageView?(android.widget.ImageView)photos.get(0):viewsOf(photos.get(0),android.widget.ImageView.class).get(0);
+            check(waitUntil(()->tile.getDrawable()!=null,3000),"The kept preview doesn't show in the chat");
+            check(!full.isFile(),"The chat downloaded a photo that was let go of without a tap");shoot("shot-kept-preview");
+            // Back again (as a tap's download brings it): no longer let go of, and the chat shows it full size.
+            photo(full.getParentFile(),full.getName(),1600,1200,0xff2060e0);runOnMainSync(()->MediaCache.arrived(full));
+            check(!MediaCache.offloaded(full)&&!MediaCache.preview(full).exists(),"A photo downloaded again still counts as let go of");
+            check(waitUntil(()->"full".equals(tile.getTag()),4000),"The chat didn't show the photo once it was downloaded again");
+        }finally{full.delete();MediaCache.preview(full).delete();new java.io.File(MediaCache.kept(ctx),oldStyle.getName()).delete();oldStyle.delete();
+            try(PairedStore store=new PairedStore(ctx)){store.deleteChat("kept-check");}onMainCall(()->method("inbox").invoke(a));waitForIdleSync();}}
     /** The full-screen viewer, opened from a photo in a chat with a finger: bar clear of the status bar, zoom, next photo, Save, Share, Close. */
     private void checkPhotoViewer(PairedActivity a,float dp)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();java.util.List<java.io.File> files=new java.util.ArrayList<>();
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'photo-check',name:'Pat Photo',type:'RCS',participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'pp',number:'+15550106666'},fullName:'Pat Photo'}]}"));
@@ -1133,7 +1167,17 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(CarReading.start(ctx,"car-chat",english,null,main,plain::countDown,()->{}),"An English message in the car wasn't checked");
             check(plain.await(CarReading.WAIT_MS+5000,java.util.concurrent.TimeUnit.MILLISECONDS)&&CarReading.text(english)==null,"An English message in the car was held back or changed");
             CarLink.connectedForTests=false;check(!CarReading.start(ctx,"car-chat",heard,null,main,()->{},()->{}),"Out of the car, a message was held back to translate");
-            CarLink.connectedForTests=true;settings.setHiddenFromCar("car-chat",true);check(!CarReading.start(ctx,"car-chat",heard,null,main,()->{},()->{}),"A chat kept off the car was translated for it");}
+            CarLink.connectedForTests=true;settings.setHiddenFromCar("car-chat",true);check(!CarReading.start(ctx,"car-chat",heard,null,main,()->{},()->{}),"A chat kept off the car was translated for it");
+            // Out of the car too, a message is translated in the background as it arrives, so the chat (and its notification) already have it.
+            CarLink.connectedForTests=false;long sentAt=System.currentTimeMillis();
+            JSONObject arriving=new JSONObject(heard.toString()).put("messageID","arrive-es").put("timestamp",sentAt*1000);
+            java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
+            check(ArrivalTranslation.start(ctx,"car-chat",arriving,null,done::countDown),"An arriving Spanish message wasn't translated in the background");
+            check(done.await(45,java.util.concurrent.TimeUnit.SECONDS),"Translating an arriving message never finished");
+            check(SavedTranslations.one(ctx,"arrive-es")!=null&&CarReading.text(arriving)!=null,"An arriving message's translation wasn't saved for the chat and its notification");
+            check(!ArrivalTranslation.start(ctx,"car-chat",arriving,null,()->{}),"The same arriving message was translated twice");
+            JSONObject old=new JSONObject(arriving.toString()).put("messageID","arrive-old").put("timestamp",(sentAt-3L*24*60*60*1000)*1000);
+            check(!ArrivalTranslation.start(ctx,"car-chat",old,null,()->{}),"A message from days ago was translated on its own (catching up)");}
         finally{CarLink.connectedForTests=null;settings.setHiddenFromCar("car-chat",false);settings.setReadLanguage(reading);SavedTranslations.removeChat(ctx,"car-chat");CarReading.clear();}
     }
     private void checkTranslationSending(PairedActivity a)throws Exception{

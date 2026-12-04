@@ -160,6 +160,8 @@ public final class PairedService extends Service {
         else startForeground(FOREGROUND_ID,foreground);
         // A bubble put away while its chat was open comes back if the app was closed before you left the chat.
         ChatBubbles.restoreSoon(this);EdgePanel.migrate(this);EdgePanel.show(this);
+        // Downloads past 30 days are let go of (previews kept); checked now and as chats change, at most twice a day.
+        Context tidyFrom=getApplicationContext();new Thread(()->MediaCache.tidy(tidyFrom),"media-tidy").start();
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
         if(intent!=null && "PAIR".equals(intent.getAction())) {
@@ -291,6 +293,7 @@ public final class PairedService extends Service {
                     // Reminders count from when a message reached this app, even if it was sent long before (phone offline, app restarted).
                     if(!existed&&!PairedProtocol.outgoing(message))Nudges.arrived(this,message);
                     if(PairedProtocol.notifyLive(envelope.optBoolean("old",true),existed,message)){autoCopy(message);notifyMessage(message);maybeAutoReply(message);}
+                    if(!existed&&!PairedProtocol.outgoing(message))translateAhead(message);
                     changed(kind);
                 }
                 case "TYPING" -> {
@@ -765,6 +768,14 @@ public final class PairedService extends Service {
         try{return CarReading.start(this,id,m,store.chat(id),main,()->postConversation(id,m,false,false),()->{if(chatShowing(id))postConversation(id,null,true,false);});}
         catch(Exception e){Diagnostics.note("Car read-out kept as written: "+e.getClass().getSimpleName());return false;}
     }
+    /**
+     * A message in another language is translated as it arrives, so the chat already has it in the
+     * language you read in; its notification switches to the translation (without alerting again).
+     * The chat translates what's on screen itself.
+     */
+    private void translateAhead(JSONObject m){String id=m.optString("conversationID");if(id.equals(ChatBubbles.onScreen()))return;
+        try{ArrivalTranslation.start(this,id,m,store.chat(id),()->main.post(()->{if(store!=null&&chatShowing(id))postConversation(id,null,true,false);EdgePanel.refresh(this);}));}
+        catch(Exception e){Diagnostics.note("Arriving message left untranslated: "+e.getClass().getSimpleName());}}
     /** Whether this chat's notification is still up. */
     private boolean chatShowing(String id){for(StatusBarNotification n:getSystemService(NotificationManager.class).getActiveNotifications())if(("chat:"+id).equals(n.getTag()))return true;return false;}
     /** Names that count as an @mention of you: Settings → Mention alerts, plus your name as Google lists it. */
@@ -1136,7 +1147,7 @@ public final class PairedService extends Service {
         return Avatars.initial(PairedProtocol.initial(name),PairedProtocol.color(p==null?"":p.optString("avatarHexColor"),Avatars.fallbackColor(name)),128);
     }
     private void update(String value) {if(value!=null&&!value.equals(status))Diagnostics.note("Connection: "+value);status=value;main.post(this::checkProblem);changed("STATUS");}
-    private final Runnable widgetRefresh=()->{try{MessagesWidget.update(this);}catch(Exception ignored){}new Thread(()->{Nudges.reschedule(this);EdgePanel.refresh(this);},"nudges").start();};
+    private final Runnable widgetRefresh=()->{try{MessagesWidget.update(this);}catch(Exception ignored){}new Thread(()->{Nudges.reschedule(this);EdgePanel.refresh(this);MediaCache.tidy(this);},"nudges").start();};
     private void changed(String kind) {sendBroadcast(new Intent(CHANGED).setPackage(getPackageName()).putExtra("kind",kind));
         // The home screen widget follows chat changes, at most every two seconds.
         if(kind.equals("CONVERSATION")||kind.equals("MESSAGE")){main.removeCallbacks(widgetRefresh);main.postDelayed(widgetRefresh,2000);}}
