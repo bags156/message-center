@@ -135,6 +135,8 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
         </receiver>
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+        <!-- A reminder set from the side panel is due: its face goes up on the handle. -->
+        <receiver android:name=".EdgeReminderReceiver" android:exported="false" />
         <receiver android:name=".PairedBootReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
         </receiver>

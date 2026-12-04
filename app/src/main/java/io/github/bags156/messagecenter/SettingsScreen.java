@@ -108,7 +108,7 @@ final class SettingsScreen {
         case "Language packs on mobile data":return "translation language pack download mobile data cellular wifi wi-fi metered";
         case "Translation quality":return "translation translator offline model stronger better natural accurate download language";case "Translate incoming messages":return "translation receive received automatic detect language english spanish";case "Read messages in":return "translation reading language incoming";case "Undo send":return "unsend delay take back cancel";case "Typing indicators":return "typing privacy";case "Read receipts":return "seen read privacy";case "Bubbles":return "floating chat heads";
         case "Busy auto-reply":return "away driving automatic reply";case "Notifications":return "sound vibration alerts";case "Background activity":return "battery optimization";
-        case "Side panel":return "edge swipe panels sidebar handle drawer unread pinned chats conversations quick reply overlay float";case "Show unread count":return "side panel handle badge number unread";case "Side panel position":return "side panel handle move drag place edge left right";
+        case "Side panel":return "edge swipe panels sidebar handle drawer unread pinned chats conversations quick reply overlay float";case "Show unread count":return "side panel handle badge number unread";case "Faces on the handle":return "side panel handle faces photos waiting reminder remind bubble chat heads fade";case "Peek at new texts":return "side panel handle peek preview new message slide";case "Side panel position":return "side panel handle move drag place edge left right";
         case "Back up app data":return "backup export save";case "Restore from a backup":return "import backup";case "Photo quality":return "pictures compress size";
         case "Video quality":return "compress size";case "Music app":return "spotify apple youtube tidal deezer amazon soundcloud song songs convert links open in";case "Podcast app":return "pocket casts antennapod podcast addict show episode";case "Maps app for addresses":return "google maps waze directions";case "Calendar app for dates":return "event schedule";case "What notifications show":return "privacy preview";case "On the lock screen":return "lock screen locked preview privacy hide unlock";default:return "";}}
     /** Opens settings at the main page, from anywhere. */
@@ -224,7 +224,8 @@ final class SettingsScreen {
                 for(String v:values)actions.add(()->{NotificationPrivacy.setLockMode(host,v);PairedService.refreshChatNotifications(host);if(host.screen.equals("settings"))settings();});
                 host.menuSheet("While your phone is locked, notifications show",labels,actions);});
             boolean heads=ChatHeads.on(host);
-            settingRow(alerts,R.drawable.ic_chat,0xff14b8a6,"Floating chats",heads?"Message Center's chat heads: how strong they are at each step is below":"Android's bubbles. Chat heads can be see-through instead",heads?"Chat heads":"Android's bubbles",this::chooseFloatingStyle);
+            boolean floatingOff=ChatHeads.off(host);
+            settingRow(alerts,R.drawable.ic_chat,0xff14b8a6,"Floating chats",floatingOff?"Off. The side panel's handle shows who's waiting instead":heads?"Message Center's chat heads: how strong they are at each step is below":"Android's bubbles. Chat heads can be see-through instead",floatingOff?"Off":heads?"Chat heads":"Android's bubbles",this::chooseFloatingStyle);
             settingRow(alerts,R.drawable.ic_notification,0xff64748b,"Hide \"Message Center is running\"","Android requires it while connected. Turn it off and messages still arrive; you're told if the connection drops.",null,()->{try{host.startActivity(PairedService.channelSettings(host,PairedService.RUNNING));}catch(Exception e){host.openAppSettings();}});
             if(heads)chatHeadSettings(content);
             LinearLayout words=settingsGroup(content,"Alerts that get through");
@@ -239,6 +240,8 @@ final class SettingsScreen {
                 EdgePanel.setEnabled(host,on);if(on&&!EdgePanel.overlayAllowed(host)){host.toast("Allow Message Center to display over other apps for the side panel.");askOverlay();}settings();});
             if(edgeOn){
                 if(!overlay)settingRow(remind,R.drawable.ic_chat,0xffef4444,"Show above other apps","The side panel needs this to appear over your other apps","Allow",this::askOverlay);
+                settingSwitch(remind,R.drawable.ic_bell,0xff0f766e,"Faces on the handle","Who's waiting for a reply stays on the handle until you read or reply: strong at first, see-through after a couple of minutes, then faint (the same steps as chat heads). Hold a chat in the panel to be reminded later.",EdgeReminders.faces(host),on->{host.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putBoolean(EdgeReminders.FACES,on).apply();EdgePanel.refresh(host);});
+                settingSwitch(remind,R.drawable.ic_eye,0xfff59e0b,"Peek at new texts","The handle slides out the name and first words of a new text for a few seconds. Not while your phone is locked, or when notifications hide the message.",EdgeReminders.peek(host),on->host.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putBoolean(EdgeReminders.PEEK,on).apply());
                 settingSwitch(remind,R.drawable.ic_chat,0xff3b82f6,"Show unread count","The number of unread chats on the handle. Off, the handle still brightens when something's unread.",EdgePanel.showsCount(host),on->EdgePanel.setShowsCount(host,on));
                 String where=(EdgePanel.onRight(host)?"Right":"Left")+(EdgePanel.insetShare(host)>0?", in from the edge":"");
                 settingRow(remind,R.drawable.ic_settings,0xff14b8a6,"Side panel position","Drag the handle anywhere. Let go near an edge and it sits flush with it, where Back still works along the rest of that edge.",where,()->host.menuSheet("Side panel position",
@@ -346,11 +349,13 @@ final class SettingsScreen {
         if(settingShown(title,sub,value))addSettingRow(group,r);return line[0];}
     /** An on/off setting with a switch; changing it saves at once and leaves the screen where it is. */
     /** Floating chats as Android's bubbles, or as Message Center's own chat heads (which can be see-through). */
-    void chooseFloatingStyle(){boolean heads=ChatHeads.on(host);
-        host.menuSheet("Floating chats",java.util.Arrays.asList((heads?"":"\u2713 ")+"Android's bubbles",(heads?"\u2713 ":"")+"Message Center's chat heads (see-through)"),java.util.Arrays.<Runnable>asList(
+    void chooseFloatingStyle(){boolean heads=ChatHeads.on(host),off=ChatHeads.off(host);
+        host.menuSheet("Floating chats",java.util.Arrays.asList((heads||off?"":"\u2713 ")+"Android's bubbles",(heads?"\u2713 ":"")+"Message Center's chat heads (see-through)",(off?"\u2713 ":"")+"Off (use the side panel)"),java.util.Arrays.<Runnable>asList(
             ()->{host.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putString(ChatHeads.STYLE,"android").apply();PairedService.floatingStyleChanged(host);settings();},
             ()->{host.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putString(ChatHeads.STYLE,ChatHeads.HEADS).apply();PairedService.floatingStyleChanged(host);settings();
-                if(!ChatHeads.allowed(host)){host.toast("Allow Message Center to display over other apps for chat heads.");askOverlay();}}));}
+                if(!ChatHeads.allowed(host)){host.toast("Allow Message Center to display over other apps for chat heads.");askOverlay();}},
+            ()->{host.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putString(ChatHeads.STYLE,ChatHeads.OFF).apply();PairedService.floatingStyleChanged(host);settings();
+                if(!EdgePanel.enabled(host))host.toast("Floating chats are off. Turn on the side panel below to see who's waiting on its handle.");}));}
     void askOverlay(){try{host.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+host.getPackageName())));}catch(Exception e){host.toast("Open Settings → Apps → Message Center → Display over other apps.");}}
     /** Settings → Notifications, with chat heads on: how see-through they are, the permission, and which chats float. */
     void chatHeadSettings(LinearLayout content){LinearLayout group=settingsGroup(content,"Chat heads");

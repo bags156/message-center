@@ -289,7 +289,7 @@ public final class PairedService extends Service {
                         main.post(()->{main.removeCallbacks(autoResendCheck);main.postDelayed(autoResendCheck,AutoResend.FALLBACK_MS+1000);});}
                     if(!PairedProtocol.outgoing(message) && typing.remove(message.optString("conversationID"))!=null)changed("TYPING");
                     // Answered on the phone: this chat's notification here is no longer needed.
-                    if(PairedProtocol.outgoing(message)&&!envelope.optBoolean("old",true))dismiss(message.optString("conversationID"));
+                    if(PairedProtocol.outgoing(message)&&!envelope.optBoolean("old",true)){dismiss(message.optString("conversationID"));EdgeReminders.replied(this,message.optString("conversationID"));EdgePanel.refresh(this);}
                     // Reminders count from when a message reached this app, even if it was sent long before (phone offline, app restarted).
                     if(!existed&&!PairedProtocol.outgoing(message))Nudges.arrived(this,message);
                     if(PairedProtocol.notifyLive(envelope.optBoolean("old",true),existed,message)){autoCopy(message);notifyMessage(message);maybeAutoReply(message);}
@@ -617,7 +617,7 @@ public final class PairedService extends Service {
             sm.removeLongLivedShortcuts(ids);sm.removeDynamicShortcuts(ids);}catch(Exception ignored){}
     }
     static void clearNotification(Context context,String id) {
-        ChatHeads.read(context,id);PairedService s=current;if(s!=null)synchronized(s.notified){s.notified.remove(id);}
+        ChatHeads.read(context,id);EdgeReminders.seen(context,id);EdgePanel.refresh(context);PairedService s=current;if(s!=null)synchronized(s.notified){s.notified.remove(id);}
         NotificationManager nm=context.getSystemService(NotificationManager.class);Nudges.cancel(context,id);
         // Cancelling a bubbled chat's notification would also close its bubble; quiet it instead (no dot, out of the shade).
         for(StatusBarNotification n:nm.getActiveNotifications())if(("chat:"+id).equals(n.getTag())&&(n.getNotification().flags&Notification.FLAG_BUBBLE)!=0){
@@ -640,6 +640,7 @@ public final class PairedService extends Service {
      */
     static String showBubble(Context context,String id) {
         NotificationManager nm=context.getSystemService(NotificationManager.class);
+        if(ChatHeads.off(context))return "Floating chats are off. Turn them on in Settings → Notifications → Floating chats, or use the side panel.";
         if(ChatHeads.on(context)){
             if(!ChatHeads.allowed(context)){try{context.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+context.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}catch(Exception ignored){}
                 return "Allow Message Center to display over other apps, then try again.";}
@@ -676,6 +677,13 @@ public final class PairedService extends Service {
      */
     static void floatingStyleChanged(Context context){
         NotificationManager nm=context.getSystemService(NotificationManager.class);
+        if(ChatHeads.off(context)){
+            // Off: no heads, and chats floating as Android's bubbles go back to plain notifications.
+            ChatHeads.clear(context);
+            for(StatusBarNotification n:nm.getActiveNotifications()){String tag=n.getTag();if(tag==null||!tag.startsWith("chat:")||(n.getNotification().flags&Notification.FLAG_BUBBLE)==0)continue;
+                Notification.BubbleMetadata meta=n.getNotification().getBubbleMetadata();
+                try{if(meta!=null&&meta.isNotificationSuppressed())nm.cancel(tag,n.getId());else nm.notify(tag,n.getId(),Notification.Builder.recoverBuilder(context,n.getNotification()).setBubbleMetadata(null).setOnlyAlertOnce(true).build());}catch(Exception ignored){}}
+            return;}
         if(!ChatHeads.on(context)){ChatHeads.clear(context);return;}
         for(StatusBarNotification n:nm.getActiveNotifications()){String tag=n.getTag();if(tag==null||!tag.startsWith("chat:")||(n.getNotification().flags&Notification.FLAG_BUBBLE)==0)continue;
             String id=tag.substring(5);ChatHeads.add(context,id,false,false);Notification.BubbleMetadata meta=n.getNotification().getBubbleMetadata();
@@ -683,7 +691,7 @@ public final class PairedService extends Service {
         ChatHeads.refresh(context);
     }
     static boolean restoreBubble(String id) {
-        PairedService s=current;if(s==null||s.store==null)return false;if(ChatHeads.on(s))return true;
+        PairedService s=current;if(s==null||s.store==null)return false;if(ChatHeads.on(s)||ChatHeads.off(s))return true;
         if(s.store.chat(id)!=null&&NotificationPrivacy.showName(s,id))s.postConversation(id,null,true,false,true);
         return true;
     }
@@ -758,7 +766,7 @@ public final class PairedService extends Service {
         if(!autoCopied.add(m.optString("messageID")))return;
         copiedCode=code;main.post(()->{try{NotificationActions.copyCode(this,code);}catch(Exception e){copiedCode="";}});}
     /** A conversation-style notification: who sent it, the chat (for groups), the text, and their photo when one is cached. */
-    private void notifyMessage(JSONObject m) {String id=m.optString("conversationID");if(quiet(id,m))return;if(!translateForCar(id,m))postConversation(id,m,false,false);}
+    private void notifyMessage(JSONObject m) {String id=m.optString("conversationID");if(quiet(id,m))return;if(!translateForCar(id,m))postConversation(id,m,false,false);EdgePanel.arrived(this,id,m);}
     /**
      * In the car, a message in another language is translated before Android Auto reads it out, into the
      * language you read in. If that takes too long it's read as written, and the notification switches to
@@ -873,7 +881,7 @@ public final class PairedService extends Service {
         // A long-lived shortcut makes this a "conversation" notification, which Android requires for bubbles.
         Bitmap icon=chatIcon(chat,title);String shortcut=publishShortcut(id,title,icon);
         boolean heads=ChatHeads.on(this);
-        if(shortcut!=null){builder.setShortcutId(shortcut);if(!heads)builder.setBubbleMetadata(bubble(id,icon,bubbleNow,seen));}
+        if(shortcut!=null){builder.setShortcutId(shortcut);if(!heads&&!ChatHeads.off(this))builder.setBubbleMetadata(bubble(id,icon,bubbleNow,seen));}
         // Floating chat heads instead of Android's bubbles: a new message brings up its chat's head (opening it, from "Open as bubble").
         if(heads&&(bubbleNow||(m!=null&&!PairedProtocol.outgoing(m,chat)&&ChatHeads.floats(this,id,MESSAGES,shortcut))))ChatHeads.add(this,id,bubbleNow,m!=null);
         if(heads&&bubbleNow)return;
