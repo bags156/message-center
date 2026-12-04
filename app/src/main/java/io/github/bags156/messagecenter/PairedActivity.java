@@ -880,7 +880,7 @@ public class PairedActivity extends Activity {
         String number=PairedProtocol.number(PairedProtocol.other(c));
         if(SmartText.shortCodeSender(number)){TextView stop=text("Unsubscribe",14,ink,true);stop.setPadding(dp(12),dp(8),dp(12),dp(8));stop.setBackground(shape(surface,16));stop.setOnClickListener(v->unsubscribe(id,c));
             LinearLayout.LayoutParams ul=new LinearLayout.LayoutParams(-2,-2);ul.gravity=Gravity.CENTER_VERTICAL;ul.setMarginEnd(dp(4));bar.addView(stop,ul);}
-        else if(!number.isEmpty())bar.addView(icon(R.drawable.ic_call,ink,"Call",()->{try{startActivity(new Intent(Intent.ACTION_DIAL,Uri.parse("tel:"+number)));}catch(Exception e){toast("No phone app is available.");}}));
+        else if(!number.isEmpty())bar.addView(icon(R.drawable.ic_call,ink,"Call",()->callNumber(number)));
         ImageView more=icon(R.drawable.ic_more,ink,"More options",null);pressable(more);more.setOnClickListener(this::chatMenu);bar.addView(more);
         }
         root.addView(bar,new LinearLayout.LayoutParams(-1,dp(64)));connection();
@@ -1294,7 +1294,7 @@ public class PairedActivity extends Activity {
         if(lower.startsWith("mailto:")){String address=Uri.decode(u.substring(7));title=address;
             labels.add("Write an email");actions.add(()->openLink(u));labels.add("Copy email address");actions.add(()->clip.setPrimaryClip(ClipData.newPlainText("Email address",address)));}
         else if(lower.startsWith("tel:")){String number=Uri.decode(u.substring(4));title=readableNumber(number);
-            labels.add("Call");actions.add(()->{try{startActivity(new Intent(Intent.ACTION_DIAL,Uri.parse(u)));}catch(Exception e){toast("No phone app is installed.");}});
+            labels.add("Call");actions.add(()->callNumber(number));
             labels.add("Text "+title);actions.add(()->startChat(number));labels.add("Copy number");actions.add(()->clip.setPrimaryClip(ClipData.newPlainText("Phone number",number)));}
         else{title=ChatText.shortLink(u);labels.add("Open link");actions.add(()->openLink(u));labels.add("Copy link");actions.add(()->clip.setPrimaryClip(ClipData.newPlainText("Link",u)));
             labels.add("Share link");actions.add(()->startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,u),"Share link")));
@@ -2533,7 +2533,7 @@ public class PairedActivity extends Activity {
     private void memberActions(JSONObject p){String number=PairedProtocol.number(p);if(number.isEmpty())return;String name=PairedProtocol.name(p);
         Runnable back=screen.equals("details")?this::details:(Runnable)()->thread(chatId);
         menuSheet(name,java.util.Arrays.asList("Message","Call","Copy number","Set a nickname…","Notes about "+name),java.util.Arrays.<Runnable>asList(()->startChat(number),
-            ()->{try{startActivity(new Intent(Intent.ACTION_DIAL,Uri.parse("tel:"+number)));}catch(Exception e){toast("No phone app is available.");}},
+            ()->callNumber(number),
             ()->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Number",number)),()->setNickname(p),()->notesList(Notes.personKey(number),name,back)));}
     // ---- Attachments ----
     private static final int PICK_MEDIA=41,PICK_FILES=42;
@@ -2719,7 +2719,7 @@ public class PairedActivity extends Activity {
         try{startActivity(i);}catch(Exception e){toast("No contacts app is available.");}}
     private void contactSheet(JSONObject media,VCard v){LinearLayout content=vertical();TextView title=text(v.name.isEmpty()?"Contact":v.name,20,ink,true);title.setPadding(dp(8),dp(4),dp(8),dp(10));content.addView(title);Dialog[] d=new Dialog[1];
         sheetAction(content,"Save contact",()->{d[0].dismiss();saveContact(v);});
-        for(String phone:v.phones)sheetAction(content,"Call "+phone,()->{d[0].dismiss();try{startActivity(new Intent(Intent.ACTION_DIAL,Uri.parse("tel:"+Uri.encode(phone))));}catch(Exception e){toast("No phone app is available.");}});
+        for(String phone:v.phones)sheetAction(content,"Call "+phone,()->{d[0].dismiss();callNumber(phone);});
         for(String mail:v.emails)sheetAction(content,"Email "+mail,()->{d[0].dismiss();try{startActivity(new Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:"+mail)));}catch(Exception e){toast("No email app is available.");}});
         sheetAction(content,"Open in another app",()->{d[0].dismiss();withFile(media,"Getting the contact…",file->openExternally(file,media));});
         d[0]=sheet(content);}
@@ -4189,7 +4189,7 @@ public class PairedActivity extends Activity {
         ImageView ic=new ImageView(this);ic.setImageResource(call.optBoolean("video")?R.drawable.ic_videocam:R.drawable.ic_call);ic.setImageTintList(ColorStateList.valueOf(tone));r.addView(ic,new LinearLayout.LayoutParams(dp(15),dp(15)));
         TextView t=text(CallLines.label(call)+" · "+when,12,tone,false);t.setPadding(dp(6),0,0,0);r.addView(t);
         String number=call.optString("number");r.setContentDescription(CallLines.label(call)+", "+when+". Tap to call back.");pressable(r);
-        r.setOnClickListener(v->{try{startActivity(new Intent(Intent.ACTION_DIAL,Uri.parse("tel:"+Uri.encode(number))));}catch(Exception e){toast("No phone app is available.");}});return r;}
+        r.setOnClickListener(v->callNumber(number));return r;}
     /** While a chat's open, a call ending (it lands in the call log) shows up in it straight away. */
     private void watchCalls(boolean on){android.content.ContentResolver r=getContentResolver();if(callWatch!=null){try{r.unregisterContentObserver(callWatch);}catch(Exception ignored){}callWatch=null;}
         if(!on||!callsOn())return;callWatch=new android.database.ContentObserver(ui){@Override public void onChange(boolean self){if(screen.equals("chat")&&!chatId.isEmpty())loadCalls(chatId);}};
@@ -4515,7 +4515,24 @@ public class PairedActivity extends Activity {
         if(send){JSONObject c=store.chat(chatId);if(c!=null)sendAttachments(c,"",replyId);}}
     private void cancelRecording(){if(recorder==null)return;ui.removeCallbacks(recordTick);VoiceRecordService.stop(this,recordControls);try{recorder.stop();}catch(Exception ignored){}recorder.release();recorder=null;recording.delete();
         if(recordBar!=null){recordBar.setVisibility(View.GONE);composeRow.setVisibility(View.VISIBLE);}}
+    // ---- Calling ----
+    static final int CALL_PERMISSION=103;private String pendingCall="";
+    /**
+     * A Call button rings them straight away once Message Center may place calls. The first time,
+     * Android asks; say no and it opens the phone app with the number filled in instead (as it did
+     * before), until you allow it in Android's settings.
+     */
+    void callNumber(String number){
+        if(number==null||number.trim().isEmpty())return;
+        android.content.SharedPreferences p=getSharedPreferences("paired",MODE_PRIVATE);
+        int how=CallPlan.choose(checkSelfPermission(Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED,p.getBoolean(CallPlan.ASKED,false));
+        if(how==CallPlan.ASK){pendingCall=number;p.edit().putBoolean(CallPlan.ASKED,true).apply();requestPermissions(new String[]{Manifest.permission.CALL_PHONE},CALL_PERMISSION);return;}
+        Uri tel=Uri.fromParts("tel",number.trim(),null);
+        if(how==CallPlan.CALL)try{startActivity(new Intent(Intent.ACTION_CALL,tel));return;}catch(Exception e){Diagnostics.note("Calling straight away failed: "+e.getClass().getSimpleName());}
+        try{startActivity(new Intent(Intent.ACTION_DIAL,tel));}catch(Exception e){toast("No phone app is available.");}
+    }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);GivenNames.forget();
+        if(request==CALL_PERMISSION){String n=pendingCall;pendingCall="";if(!n.isEmpty())callNumber(n);return;}
         if(request==77){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startRecording();else toast("Message Center needs the microphone to record voice messages.");}
         if(request==79){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startDictation();else toast("Message Center needs the microphone for speech to text.");}
         if(request==CALL_LOG_PERMISSION){boolean yes=results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED;
