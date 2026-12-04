@@ -1890,9 +1890,17 @@ public final class OnDeviceSmoke extends Instrumentation {
             android.graphics.Rect dr=placed(missedRow.apply("edge-question").findViewWithTag("dismiss"));press(dr.exactCenterX(),dr.exactCenterY());
             check(waitUntil(()->missedRow.apply("edge-question")==null,3000),"Dismissing a missed chat didn't take it off Missed");
             EdgePanel.refresh(ctx);Thread.sleep(600);check(missedRow.apply("edge-question")==null,"A dismissed chat came back without a new message");
+            // Read, but not answered: it stays under Missed (and says so) until you reply.
+            store.chat(store.chat("hourly-unread").put("unread",false));settings.setMarkedUnread("hourly-unread",false);EdgePanel.refresh(ctx);
+            check(waitUntil(()->{android.view.View row=missedRow.apply("hourly-unread");android.widget.TextView w=row==null?null:(android.widget.TextView)row.findViewWithTag("why");return w!=null&&w.getText().toString().startsWith("Read, not answered");},3000),"A missed chat left Missed when it was read, before it was answered");
+            store.message(new JSONObject().put("messageID","hourly-answer").put("conversationID","hourly-unread").put("participantID","me").put("timestamp",(System.currentTimeMillis())*1000)
+                .put("messageStatus",new JSONObject().put("status","OUTGOING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","On my way")))),0,true);
+            EdgePanel.refresh(ctx);
+            check(waitUntil(()->missedRow.apply("hourly-unread")==null,3000),"Replying didn't take a chat off Missed");
+            store.deleteMessage("hourly-answer");settings.setMarkedUnread("hourly-unread",true);store.chat(store.chat("hourly-unread").put("unread",true));EdgePanel.refresh(ctx);
             // Held on All chats: stays under Missed until you reply, with a bell on its row.
             tapTab.accept("all");
-            check(waitUntil(()->{android.view.View open=(android.view.View)field(EdgePanel.class,"panel").get(null);return labelled(open,"Hourly Already Read")!=null;},3000),"All chats doesn't list the read chat");
+            check(waitUntil(()->{android.view.View open=(android.view.View)field(EdgePanel.class,"panel").get(null);return open!=null&&viewsOf(open,android.widget.TextView.class).stream().anyMatch(t->t.isShown()&&"Hourly Already Read".contentEquals(t.getText()));},3000),"All chats doesn't list the read chat");
             android.view.View panel=(android.view.View)field(EdgePanel.class,"panel").get(null);
             android.graphics.Rect rr=placed(labelled(panel,"Hourly Already Read"));hold(rr.exactCenterX(),rr.exactCenterY());
             check(waitUntil(()->panel.findViewWithTag("remind-menu")!=null,3000),"Holding a chat in the panel didn't offer reminders");shoot("shot-edge-remind-menu");
@@ -2028,7 +2036,7 @@ public final class OnDeviceSmoke extends Instrumentation {
                 // Something's missed (unread chats), so it opens on Missed; the rest of these checks look at All chats.
                 check(panel.findViewWithTag("tab:missed")!=null&&panel.findViewWithTag("tab:missed").isSelected(),"With something missed, the side panel didn't open on Missed");
                 android.graphics.Rect allAt=placed(panel.findViewWithTag("tab:all"));press(allAt.exactCenterX(),allAt.exactCenterY());
-                check(waitUntil(()->panel.findViewWithTag("tab:all").isSelected()&&labelled(panel,"PINNED")!=null,3000),"Tapping All chats didn't show every chat");shoot("shot-edge-panel");
+                check(waitUntil(()->panel.findViewWithTag("tab:all").isSelected()&&viewsOf(panel,android.widget.TextView.class).stream().anyMatch(t->t.isShown()&&"PINNED".contentEquals(t.getText())),3000),"Tapping All chats didn't show every chat");shoot("shot-edge-panel");
                 check(labelled(panel,"Hourly Waiting")!=null,"The side panel doesn't list the unread chat");
                 // Every chat, not only unread ones: pinned first (the older chat here), then newest first; unread ones in bold.
                 android.widget.TextView pinnedOne=labelled(panel,"Edge Older Chat"),newer=labelled(panel,"Hourly Waiting"),read=labelled(panel,"Hourly Already Read");

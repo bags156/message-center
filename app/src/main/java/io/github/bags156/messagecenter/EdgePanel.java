@@ -171,7 +171,7 @@ final class EdgePanel {
             List<JSONObject> chats = new ArrayList<>(); int loud = 0, all = 0;
             Map<String, Bitmap> f = new HashMap<>(); Map<String, Preview> l = new HashMap<>(); List<String[]> todo = new ArrayList<>();
             List<EdgePanelPlan.Missed> missing = new ArrayList<>(); Map<String, JSONObject> missingChats = new HashMap<>();
-            Map<String, Long> reminders = EdgeReminders.reminders(c), dismissed = EdgeReminders.dismissed(c);
+            Map<String, Long> reminders = EdgeReminders.reminders(c), dismissed = EdgeReminders.dismissed(c), wasMissed = EdgeReminders.missedAt(c);
             java.util.Set<String> reminded = new java.util.HashSet<>(reminders.keySet());
             ChatSettings settings = new ChatSettings(c); String target = settings.readLanguage();
             PairedStore shared = PairedService.sharedStore(), own = shared == null ? new PairedStore(c) : null;
@@ -190,8 +190,11 @@ final class EdgePanel {
                     if (lookBack && (PairedProtocol.time(chat) >= now - EdgePanelPlan.MISSED_DAYS_MS || reminders.containsKey(id))) {
                         List<JSONObject> newest = store.messages(id, 1); JSONObject m = newest.isEmpty() ? null : newest.get(0);
                         long at = m == null ? PairedProtocol.time(chat) : Math.max(PairedProtocol.time(m), 1);
-                        facts.add(new EdgePanelPlan.Facts(id, isUnread, quiet, m != null && !PairedProtocol.outgoing(m, chat), at, m == null ? "" : CarReading.words(m),
-                            dismissed.getOrDefault(id, 0L), reminders.getOrDefault(id, 0L)));
+                        boolean incoming = m != null && !PairedProtocol.outgoing(m, chat);
+                        // Automated senders (short codes like your carrier's) and groups that aren't talking to you don't count as missed.
+                        boolean leftOut = quiet || automated(chat, settings) || (incoming && Avatars.isGroup(chat) && !toYou(c, store, chat, m));
+                        facts.add(new EdgePanelPlan.Facts(id, isUnread, leftOut, incoming, at, m == null ? "" : CarReading.words(m),
+                            dismissed.getOrDefault(id, 0L), reminders.getOrDefault(id, 0L), wasMissed.getOrDefault(id, 0L)));
                         known.add(id); missingChats.put(id, chat);
                     }
                 }
@@ -200,7 +203,13 @@ final class EdgePanel {
                     JSONObject chat = store.chat(r.getKey()); if (chat == null) continue;
                     facts.add(new EdgePanelPlan.Facts(r.getKey(), false, false, false, PairedProtocol.time(chat), "", 0, r.getValue())); missingChats.put(r.getKey(), chat);
                 }
-                if (lookBack) missing.addAll(EdgePanelPlan.missed(facts, now));
+                if (lookBack) {
+                    missing.addAll(EdgePanelPlan.missed(facts, now));
+                    // Remembered, so one that's read since stays under Missed until you answer (or dismiss it).
+                    Map<String, Long> under = new HashMap<>();
+                    for (EdgePanelPlan.Missed x : missing) if (x.why == EdgePanelPlan.UNREAD || x.why == EdgePanelPlan.UNANSWERED) under.put(x.id, x.at);
+                    EdgeReminders.setMissedAt(c, under);
+                }
                 int px = dp(c, 36);
                 java.util.LinkedHashMap<String, JSONObject> drawnChats = new java.util.LinkedHashMap<>();
                 for (JSONObject chat : chats) drawnChats.put(chat.optString("conversationID"), chat);
@@ -250,6 +259,22 @@ final class EdgePanel {
 
     /** Round photos already made, by what they were made from (so the same photo isn't redrawn, or the panel redrawn for it). */
     private static final android.util.LruCache<String, Bitmap> round = new android.util.LruCache<>(90);
+    /** A text from an automated sender (a short code like your carrier's 456) that isn't in your contacts or pinned. */
+    private static boolean automated(JSONObject chat, ChatSettings settings) {
+        if (settings.pinned(chat) || Avatars.isGroup(chat)) return false;
+        JSONObject other = PairedProtocol.other(chat);
+        return other != null && !PairedProtocol.known(other) && SmartText.shortCodeSender(PairedProtocol.number(other));
+    }
+    /** A group message for you: it mentions you, or replies to something you said. */
+    private static boolean toYou(Context c, PairedStore store, JSONObject chat, JSONObject m) {
+        try {
+            if (ChatText.mentions(PairedProtocol.text(m), PairedService.mentionNames(c, chat))) return true;
+            String target = ReplyReferences.primary(m);
+            JSONObject said = target.isEmpty() ? null : store.message(target);
+            return said != null && PairedProtocol.outgoing(said, chat);
+        } catch (Exception e) { return false; }
+    }
+
     /** The chat's photo as the inbox shows it (a group's own photo or its members'), or a colored initial; round. */
     private static Bitmap face(Context c, JSONObject chat, int px) {
         try {
@@ -757,8 +782,8 @@ final class EdgePanel {
             if (mark != null) { mark = mark.mutate(); mark.setTint(0xff8d97a8); mark.setBounds(0, 0, dp(c, 13), dp(c, 13)); line.setCompoundDrawablesRelative(mark, null, null, null); line.setCompoundDrawablePadding(dp(c, 4)); }
         }
         // On Missed, why it's there, if it isn't plain unread: a question still waiting for your reply, or your reminder.
-        if (why == EdgePanelPlan.QUESTION || why == EdgePanelPlan.REMINDER) {
-            TextView reason = text(c, why == EdgePanelPlan.QUESTION ? "No reply yet · " : "Reminder · ", 13, 0xfffbbf24, true); reason.setTag("why");
+        if (why == EdgePanelPlan.QUESTION || why == EdgePanelPlan.REMINDER || why == EdgePanelPlan.UNANSWERED) {
+            TextView reason = text(c, why == EdgePanelPlan.QUESTION ? "No reply yet · " : why == EdgePanelPlan.UNANSWERED ? "Read, not answered · " : "Reminder · ", 13, 0xfffbbf24, true); reason.setTag("why");
             second.addView(reason);
         }
         second.addView(line, new LinearLayout.LayoutParams(0, -2, 1));

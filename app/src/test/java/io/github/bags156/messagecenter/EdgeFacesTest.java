@@ -36,6 +36,19 @@ public class EdgeFacesTest {
         assertEquals(EdgePanelPlan.QUESTION, missed.get(3).why);
     }
 
+    @Test public void readButNotAnsweredStaysUntilYouReply() {
+        long at = NOW - 2 * HOUR;
+        List<EdgePanelPlan.Facts> chats = Arrays.asList(
+            new EdgePanelPlan.Facts("readSince", false, false, true, at, "ok", 0, 0, at),             // was missed, read, no reply: stays
+            new EdgePanelPlan.Facts("newerSince", false, false, true, at, "ok", 0, 0, at - HOUR),     // a newer message was read before it was missed
+            new EdgePanelPlan.Facts("replied", false, false, false, at, "ok", 0, 0, at - HOUR),       // you answered: gone
+            new EdgePanelPlan.Facts("dismissed", false, false, true, at, "ok", NOW - HOUR, 0, at),    // dismissed: gone
+            new EdgePanelPlan.Facts("automated", true, true, true, at, "Your bill is ready", 0, 0, 0)); // a short code or a group not for you: left out
+        List<EdgePanelPlan.Missed> missed = EdgePanelPlan.missed(chats, NOW);
+        assertEquals(Arrays.asList("readSince"), ids(missed));
+        assertEquals(EdgePanelPlan.UNANSWERED, missed.get(0).why);
+    }
+
     @Test public void questions() {
         assertTrue(EdgePanelPlan.question("Are you coming tonight?"));
         assertTrue(EdgePanelPlan.question("Dinner? 😊"));

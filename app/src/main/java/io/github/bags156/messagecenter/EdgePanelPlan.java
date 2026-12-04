@@ -63,14 +63,19 @@ final class EdgePanelPlan {
 
     /** What the panel's Missed tab looks back over, and how long a question waits for a reply before it counts. */
     static final long MISSED_DAYS_MS = 7L * 24 * 60 * 60 * 1000, QUESTION_WAIT_MS = 3L * 60 * 60 * 1000;
-    static final int UNREAD = 0, QUESTION = 1, REMINDER = 2;
+    /** Why a chat is under Missed: unread; asked you something hours ago; a reminder you set; or read since, but not answered. */
+    static final int UNREAD = 0, QUESTION = 1, REMINDER = 2, UNANSWERED = 3;
 
     /** What's known about a chat to tell whether it was missed. */
     static final class Facts {
-        final String id; final boolean unread, quiet, newestIncoming; final long newestAt, dismissedAt, reminderAt; final String newestText;
+        final String id; final boolean unread, quiet, newestIncoming; final long newestAt, dismissedAt, reminderAt, missedAt; final String newestText;
         Facts(String id, boolean unread, boolean quiet, boolean newestIncoming, long newestAt, String newestText, long dismissedAt, long reminderAt) {
+            this(id, unread, quiet, newestIncoming, newestAt, newestText, dismissedAt, reminderAt, 0);
+        }
+        /** missedAt: the newest message's time when it was last under Missed (it stays there once read, until you answer). */
+        Facts(String id, boolean unread, boolean quiet, boolean newestIncoming, long newestAt, String newestText, long dismissedAt, long reminderAt, long missedAt) {
             this.id = id; this.unread = unread; this.quiet = quiet; this.newestIncoming = newestIncoming; this.newestAt = newestAt;
-            this.newestText = newestText == null ? "" : newestText; this.dismissedAt = dismissedAt; this.reminderAt = reminderAt;
+            this.newestText = newestText == null ? "" : newestText; this.dismissedAt = dismissedAt; this.reminderAt = reminderAt; this.missedAt = missedAt;
         }
     }
     static final class Missed {
@@ -91,8 +96,9 @@ final class EdgePanelPlan {
     }
     /**
      * Missed, newest first: a reminder you set that's due; else, from the past week and not muted or
-     * snoozed, a chat that's still unread, or one whose newest message asks you something you haven't
-     * answered for a few hours. Dismissing one hides it until a newer message comes.
+     * snoozed (nor an automated sender, nor a group that isn't talking to you), a chat that's still
+     * unread or was and hasn't been answered, or one whose newest message asks you something you
+     * haven't answered for a few hours. Replying clears it; dismissing hides it until a newer message comes.
      */
     static java.util.List<Missed> missed(java.util.List<Facts> chats, long now) {
         java.util.List<Missed> out = new java.util.ArrayList<>();
@@ -100,6 +106,8 @@ final class EdgePanelPlan {
             if (f.reminderAt > 0 && f.reminderAt <= now) { out.add(new Missed(f.id, REMINDER, f.reminderAt)); continue; }
             if (f.quiet || f.newestAt < now - MISSED_DAYS_MS || f.dismissedAt >= f.newestAt) continue;
             if (f.unread) out.add(new Missed(f.id, UNREAD, f.newestAt));
+            // Read since it was under Missed, but not answered: it stays until you reply or dismiss it.
+            else if (f.newestIncoming && f.missedAt > 0 && f.missedAt >= f.newestAt) out.add(new Missed(f.id, UNANSWERED, f.newestAt));
             else if (f.newestIncoming && question(f.newestText) && now - f.newestAt >= QUESTION_WAIT_MS) out.add(new Missed(f.id, QUESTION, f.newestAt));
         }
         out.sort((a, b) -> Long.compare(b.at, a.at));

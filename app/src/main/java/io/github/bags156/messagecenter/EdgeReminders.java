@@ -22,7 +22,7 @@ final class EdgeReminders {
 
     /** Settings: a green handle and a Missed tab (on unless turned off), and a peek at each new text (off unless turned on). */
     static final String MISSED = "edge_missed", PEEK = "edge_peek";
-    private static final String PREFS = "edge_reminders", REMIND = "remind", DISMISSED = "dismissed";
+    private static final String PREFS = "edge_reminders", REMIND = "remind", DISMISSED = "dismissed", MISSED_AT = "missed_at";
     private static final int ALARM = 0x4875;
 
     private static SharedPreferences paired(Context c) { return c.getSharedPreferences("paired", Context.MODE_PRIVATE); }
@@ -52,6 +52,9 @@ final class EdgeReminders {
         Map<String, Long> r = read(c, REMIND); if (r.remove(chat) != null) { write(c, REMIND, r); schedule(c); }
     }
     static synchronized Map<String, Long> dismissed(Context c) { return read(c, DISMISSED); }
+    /** What's under Missed now, by chat, with its newest message's time: kept so a chat read since stays until you answer. */
+    static synchronized Map<String, Long> missedAt(Context c) { return read(c, MISSED_AT); }
+    static synchronized void setMissedAt(Context c, Map<String, Long> now) { if (!now.equals(read(c, MISSED_AT))) write(c, MISSED_AT, now); }
     /** Keep this chat's face on the handle until you reply: from now (at 0) or from a time. */
     static synchronized void remind(Context c, String chat, long at, long now) {
         Map<String, Long> r = read(c, REMIND); r.put(chat, at <= 0 ? now : at); write(c, REMIND, r); schedule(c);
