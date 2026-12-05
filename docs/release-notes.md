@@ -10,6 +10,6 @@ The side panel, tidied up:
 - The big button at the bottom is now a plain "Open Message Center ›" link (it still opens on unread when there's unread), with "Dismiss all" beside it on Missed instead of at the top.
 - A light blur behind the panel, on phones that do window blurs (not in battery saver).
 
-- With the side panel on, new messages no longer pop up as banners over what you're doing, since the panel's handle turns green for them. They still sound or vibrate and wait in the notification shade and on the lock screen. They still pop up in the car, where Android Auto reads them out, and for any chat you've given its own notification settings. To get the banners back, turn on Settings → Notifications → Pop up new messages.
+- New switch, off unless you turn it on: Settings → Notifications → Hide pop-up banners. With it on and the side panel on, new messages stop popping up as banners over what you're doing, since the handle turns green for them. They still sound or vibrate and wait in the notification shade and on the lock screen. They still pop up in the car, where Android Auto reads them out, and for any chat you've given its own notification settings.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.

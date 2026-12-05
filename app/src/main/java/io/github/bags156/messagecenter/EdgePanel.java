@@ -109,9 +109,9 @@ final class EdgePanel {
     static int insetShare(Context c) { return Math.max(0, Math.min(500, prefs(c).getInt(IN, 0))); }
     /** Whether the handle shows the number of unread chats. */
     static boolean showsCount(Context c) { return prefs(c).getBoolean(COUNT, true); }
-    /** Whether new messages still pop up as banners while the panel's on (off unless you turn it on: the handle shows them). */
-    static final String POPUPS = "edge_popups";
-    static boolean popUps(Context c) { return prefs(c).getBoolean(POPUPS, false); }
+    /** Whether new messages stop popping up as banners while the panel's on (the handle shows them). Off unless you turn it on. */
+    static final String HIDE_BANNERS = "edge_hide_banners";
+    static boolean hidesBanners(Context c) { return prefs(c).getBoolean(HIDE_BANNERS, false); }
     static boolean overlayAllowed(Context c) { return Settings.canDrawOverlays(c); }
     static boolean showing() { return handle != null; }
     static boolean panelOpen() { return panel != null; }

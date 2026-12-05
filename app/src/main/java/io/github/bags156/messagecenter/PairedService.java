@@ -45,19 +45,19 @@ public final class PairedService extends Service {
     /** Incoming messages without the pop-up, while the side panel shows them (sound and vibration as on Incoming messages when it was made). */
     static final String MESSAGES_NO_POPUP="paired-messages-no-popup";
     /**
-     * Where a chat's notification goes: with the side panel on screen, a new message sounds and waits in
-     * the shade without popping up over what you're doing (the panel's handle turns green for it). Not in
-     * the car (Android Auto reads out what pops up), not for a chat you gave its own notification settings,
-     * and not if you've asked for pop-ups anyway.
+     * Where a chat's notification goes: if you've chosen to hide banners while the side panel is on screen,
+     * a new message sounds and waits in the shade without popping up over what you're doing (the panel's
+     * handle turns green for it). Not in the car (Android Auto reads out what pops up), and not for a chat
+     * you gave its own notification settings.
      */
     static String messageChannel(Context c,String chatId){
         try{NotificationManager nm=c.getSystemService(NotificationManager.class);
-            if(!EdgePanel.enabled(c)||!EdgePanel.overlayAllowed(c)||EdgePanel.popUps(c)||CarLink.connected(c))return MESSAGES;
+            if(!EdgePanel.enabled(c)||!EdgePanel.overlayAllowed(c)||!EdgePanel.hidesBanners(c)||CarLink.connected(c))return MESSAGES;
             if(chatId!=null&&!chatId.isEmpty()&&nm.getNotificationChannel(MESSAGES,"chat-"+chatId)!=null)return MESSAGES;
             if(nm.getNotificationChannel(MESSAGES_NO_POPUP)==null){
                 NotificationChannel parent=nm.getNotificationChannel(MESSAGES);
                 NotificationChannel quiet=new NotificationChannel(MESSAGES_NO_POPUP,"Incoming messages, no pop-up",NotificationManager.IMPORTANCE_DEFAULT);
-                quiet.setDescription("Used while the side panel is on: new messages sound and wait in the notification shade without popping up, and the side panel's handle turns green for them.");
+                quiet.setDescription("Used while the side panel is on and Hide pop-up banners is turned on: new messages sound and wait in the notification shade without popping up, and the side panel's handle turns green for them.");
                 if(parent!=null){quiet.setSound(parent.getSound(),parent.getAudioAttributes());quiet.enableVibration(parent.shouldVibrate());if(parent.getVibrationPattern()!=null)quiet.setVibrationPattern(parent.getVibrationPattern());quiet.setShowBadge(parent.canShowBadge());}
                 nm.createNotificationChannel(quiet);}
             return nm.getNotificationChannel(MESSAGES_NO_POPUP).getImportance()==NotificationManager.IMPORTANCE_NONE?MESSAGES:MESSAGES_NO_POPUP;
