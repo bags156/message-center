@@ -1,6 +1,9 @@
-Message Center 1.5.119.
+Message Center 1.5.120.
 
-- Side panel: tapping outside the panel now only closes it. The tap no longer also opens or toggles whatever is underneath, like an app, a link or a setting. While the panel is open, the rest of the screen dims slightly to show that a tap there closes it.
-- Moving the handle no longer opens the panel. Hold it, then drag: the bar widens to show it's moving, and it lands on its edge wherever you let go. Drag it most of the way across to switch edges. A quick swipe in, without holding, still opens the panel.
+- Side panel previews say who sent the last message and what it was:
+  - In a group, the sender's first name comes first ("Peyton: Photo", "Kyle: See you there").
+  - Your own messages start with "You:".
+  - A photo, video or other attachment sent with no text shows as "Photo", "Video", "3 photos" and so on. It used to show "Open to load messages".
+  - If the newest message isn't on your phone yet, the panel fetches it while it's open and shows "Loading…" until it arrives.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.

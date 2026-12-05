@@ -173,7 +173,7 @@ final class EdgePanel {
         if (handle == null && panel == null) return;
         reads.execute(() -> {
             List<JSONObject> chats = new ArrayList<>(); int loud = 0, all = 0;
-            Map<String, Bitmap> f = new HashMap<>(); Map<String, Preview> l = new HashMap<>(); List<String[]> todo = new ArrayList<>();
+            Map<String, Bitmap> f = new HashMap<>(); Map<String, Preview> l = new HashMap<>(); List<String[]> todo = new ArrayList<>(); List<String> unknown = new ArrayList<>();
             List<EdgePanelPlan.Missed> missing = new ArrayList<>(); Map<String, JSONObject> missingChats = new HashMap<>();
             Map<String, Long> reminders = EdgeReminders.reminders(c), dismissed = EdgeReminders.dismissed(c), wasMissed = EdgeReminders.missedAt(c);
             Outbox outbox = new Outbox(c);
@@ -224,15 +224,16 @@ final class EdgePanel {
                 for (JSONObject chat : drawnChats.values()) {
                     String id = chat.optString("conversationID");
                     if (NotificationPrivacy.showName(c, id)) { Bitmap b = face(c, chat, px); if (b != null) f.put(id, b); }
-                    if (NotificationPrivacy.showText(c, id)) l.put(id, preview(c, store, settings, chat, target, i < TRANSLATE_ROWS ? todo : null));
+                    if (NotificationPrivacy.showText(c, id)) l.put(id, preview(c, store, settings, chat, target, i < TRANSLATE_ROWS ? todo : null, i < TRANSLATE_ROWS ? unknown : null));
                     i++;
                 }
             } catch (Exception e) { Diagnostics.note("Side panel couldn't list chats: " + e.getClass().getSimpleName()); return; }
             finally { if (own != null) own.close(); }
             if (shown && !todo.isEmpty()) translate(c, todo, target);
+            if (shown) for (String id : unknown) loadNewest(c, id);
             int counted = loud, total = all;
             StringBuilder missedKey = new StringBuilder(); for (EdgePanelPlan.Missed x : missing) missedKey.append(x.id).append(':').append(x.why).append(',');
-            String next = key(c, chats, l, f) + reminded + "|" + missedKey;
+            String next = key(c, chats, l, f) + reminded + "|" + missedKey + "|" + loading;
             main.post(() -> {
                 boolean changed = !next.equals(drawn);
                 conversations = chats; faces = f; lines = l; count = counted; unread = total; bells = reminded;
@@ -326,13 +327,54 @@ final class EdgePanel {
     }
 
     /**
-     * What a row's second line says: the newest message, in the language you read in when it's been
-     * translated (and, for one you sent translated, what you wrote). One that hasn't been translated
-     * yet is added to todo (chat, message, words, the chat's language) when todo isn't null.
+     * What a row's second line says: who sent the newest message (You, or in a group their first name),
+     * then the message, in the language you read in when it's been translated (and, for one you sent
+     * translated, what you wrote). Google leaves its preview empty for some messages (a photo on its own,
+     * say): then it's the newest message saved here ("Photo"), and if that isn't the newest, its id goes in
+     * unknown to be fetched. One that hasn't been translated yet is added to todo (chat, message, words,
+     * the chat's language) when todo isn't null.
      */
-    private static Preview preview(Context c, PairedStore store, ChatSettings settings, JSONObject chat, String target, List<String[]> todo) {
+    private static Preview preview(Context c, PairedStore store, ChatSettings settings, JSONObject chat, String target, List<String[]> todo, List<String> unknown) {
         String id = chat.optString("conversationID");
-        String said = Effects.preview(ChatText.withoutMediaEmoji(PairedProtocol.string(chat.optJSONObject("latestMessage"), "displayContent")));
+        JSONObject latest = chat.optJSONObject("latestMessage");
+        String said = Effects.preview(ChatText.withoutMediaEmoji(PairedProtocol.string(latest, "displayContent")));
+        JSONObject newest = null;
+        List<JSONObject> recent = store.messages(id, 5);
+        for (int k = recent.size() - 1; k >= 0 && newest == null; k--) { JSONObject m = recent.get(k); if (!PairedProtocol.notice(m) && !PairedProtocol.body(m).trim().isEmpty()) newest = m; }
+        if (said.isEmpty()) {
+            if (newest == null || PairedProtocol.time(newest) < PairedProtocol.time(chat) - 120_000L) { if (unknown != null) unknown.add(id); return new Preview("", false); }
+            return new Preview(sender(chat, newest, latest) + shortBody(newest), false);
+        }
+        Preview p = inYourLanguage(c, store, settings, chat, said, target, todo);
+        // Whose it is: the saved message's sender when it's the one previewed, else what Google's preview says.
+        String core = newest == null ? "" : CarReading.words(newest).trim();
+        boolean same = newest != null && ChatText.tapback(said) == null && !core.isEmpty() && said.contains(core);
+        String who = sender(chat, same ? newest : null, latest);
+        if (!who.isEmpty() && p.text.startsWith(who.trim())) who = ""; // already says who
+        return new Preview(who + p.text, p.translated);
+    }
+    /** "You: ", or in a group the sender's first name ("Peyton: "); "" in a one-to-one chat with them. */
+    static String sender(JSONObject chat, JSONObject m, JSONObject latest) {
+        if (m != null ? PairedProtocol.outgoing(m, chat) : PairedProtocol.latestFromMe(chat)) return "You: ";
+        if (!Avatars.isGroup(chat)) return "";
+        String name = m == null ? "" : PairedProtocol.personFirst(chat, m.optString("participantID"), m.optJSONObject("senderParticipant")).trim();
+        if (name.isEmpty()) { String n = PairedProtocol.string(latest, "displayName").trim(); name = n.isEmpty() ? "" : n.split("\\s+")[0]; }
+        return name.isEmpty() ? "" : name + ": ";
+    }
+    /** A message in a few words: its text, else what it has ("Photo", "3 photos", "Photo, Video"). */
+    static String shortBody(JSONObject m) {
+        String text = Effects.preview(ChatText.withoutMediaEmoji(PairedProtocol.text(m))).trim();
+        if (!text.isEmpty()) return text.replace('\n', ' ');
+        List<String> labels = new ArrayList<>(); for (JSONObject media : PairedProtocol.media(m)) labels.add(PairedProtocol.mediaLabel(media));
+        if (labels.isEmpty()) return Effects.preview(ChatText.withoutMediaEmoji(PairedProtocol.body(m))).trim().replace('\n', ' ');
+        if (labels.size() > 1 && new HashSet<>(labels).size() == 1) {
+            String one = labels.get(0);
+            return labels.size() + " " + (one.equals("GIF") ? "GIFs" : one.equals("Photo") ? "photos" : one.equals("Video") ? "videos" : one.equals("Voice message") ? "voice messages" : one.equals("Contact") ? "contacts" : "files");
+        }
+        return String.join(", ", labels);
+    }
+    private static Preview inYourLanguage(Context c, PairedStore store, ChatSettings settings, JSONObject chat, String said, String target, List<String[]> todo) {
+        String id = chat.optString("conversationID");
         Preview plain = new Preview(said, false);
         if (target.isEmpty() || said.isEmpty()) return plain;
         List<JSONObject> last = store.messages(id, 1);
@@ -350,6 +392,18 @@ final class EdgePanel {
             return saved.original ? plain : new Preview(said.replace(core, saved.text.trim()), true);
         if (todo != null && !mid.isEmpty() && TranslationPlan.automatic(words, false, false)) todo.add(new String[]{id, mid, words, settings.sendLanguage(id)});
         return plain;
+    }
+
+    /** Chats whose newest message is being fetched for the panel, and when each was last asked for (not again within ten minutes). */
+    private static final Set<String> loading = Collections.synchronizedSet(new HashSet<>());
+    private static final Map<String, Long> askedAt = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Fetches a chat's newest messages (Google left its preview empty and the newest isn't saved here), then shows it. */
+    private static void loadNewest(Context c, String id) {
+        long now = System.currentTimeMillis(); Long before = askedAt.get(id);
+        if (!PairedService.ready() || (before != null && now - before < 600_000L)) return;
+        askedAt.put(id, now); loading.add(id);
+        try { PairedService.loadMessages(id, "", (v, err) -> { loading.remove(id); refresh(c); }); }
+        catch (RuntimeException e) { loading.remove(id); }
     }
 
     /**
@@ -877,7 +931,8 @@ final class EdgePanel {
             : worked != null ? worked.text : Effects.preview(ChatText.withoutMediaEmoji(PairedProtocol.string(chat.optJSONObject("latestMessage"), "displayContent")));
         boolean translated = worked != null && worked.translated;
         LinearLayout second = new LinearLayout(c); second.setGravity(Gravity.CENTER_VERTICAL); second.setPadding(0, dp(c, 2), 0, 0);
-        TextView line = text(c, preview.isEmpty() ? "Open to load messages" : preview, 13, isUnread ? 0xffd5deeb : 0xff8d97a8, false); line.setTag("preview");
+        if (preview.isEmpty()) preview = loading.contains(id) ? "Loading…" : isUnread ? "New message" : "No preview";
+        TextView line = text(c, preview, 13, isUnread ? 0xffd5deeb : 0xff8d97a8, false); line.setTag("preview");
         line.setSingleLine(true); line.setEllipsize(android.text.TextUtils.TruncateAt.END);
         if (translated) {
             // A small mark that this is a translation (it may not be word for word what they said).

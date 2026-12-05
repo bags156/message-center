@@ -2044,6 +2044,13 @@ public final class OnDeviceSmoke extends Instrumentation {
             store.message(new JSONObject().put("messageID","edge-sent-1").put("conversationID","edge-sent").put("participantID","me").put("timestamp",(now-90_000L)*1000)
                 .put("messageStatus",new JSONObject().put("status","OUTGOING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","Nos vemos mañana en el parque.")))),0,true);
             SentOriginals.remember(ctx,"edge-sent","Nos vemos mañana en el parque.","See you at the park tomorrow.","en","es");
+            // A group whose newest message is a photo on its own (Google's preview is empty).
+            store.chat(new JSONObject().put("conversationID","edge-group").put("name","Edge Group").put("isGroupChat",true).put("status","ACTIVE").put("unread",false).put("lastMessageTimestamp",(now-60_000L)*1000)
+                .put("latestMessage",new JSONObject().put("displayContent","").put("displayName","Peyton Lane")));
+            store.message(new JSONObject().put("messageID","edge-group-1").put("conversationID","edge-group").put("participantID","edge-group-peyton").put("timestamp",(now-60_000L)*1000)
+                .put("senderParticipant",new JSONObject().put("firstName","Peyton").put("fullName","Peyton Lane"))
+                .put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("actionMessageID","edge-group-part")
+                    .put("mediaContent",new JSONObject().put("mimeType","image/jpeg").put("mediaName","IMG_0001.jpg")))),0,true);
             String reading=settings.readLanguage();settings.setReadLanguage("en");installTranslationFixtures();
             store.chat(new JSONObject().put("conversationID","edge-older").put("name","Edge Older Chat").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",(now-3_600_000L)*1000));
             store.chat(new JSONObject().put("conversationID","edge-private").put("name","Edge Private Visitor").put("status","ACTIVE").put("unread",true).put("lastMessageTimestamp",now*1000));
@@ -2097,7 +2104,10 @@ public final class OnDeviceSmoke extends Instrumentation {
                 // Previews in the language you read in: one you sent shows what you wrote; one in Spanish is translated while the panel's open (and saved for the chat).
                 java.util.function.Function<String,android.widget.TextView> previewOf=id->{try{android.view.View row=((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("chat:"+id);
                     return row==null?null:(android.widget.TextView)row.findViewWithTag("preview");}catch(Exception e){throw new RuntimeException(e);}};
-                check("See you at the park tomorrow.".contentEquals(previewOf.apply("edge-sent").getText()),"A message you sent translated doesn't show what you wrote in the side panel");
+                check("You: See you at the park tomorrow.".contentEquals(previewOf.apply("edge-sent").getText()),"A message you sent translated doesn't show \"You:\" and what you wrote in the side panel ("+previewOf.apply("edge-sent").getText()+")");
+                // In a group: who sent it; a photo on its own says Photo (not "Open to load messages").
+                android.widget.TextView groupLine=previewOf.apply("edge-group");
+                check(groupLine!=null&&"Peyton: Photo".contentEquals(groupLine.getText()),"A group's photo shows as \""+(groupLine==null?"(not listed)":groupLine.getText())+"\" in the side panel, not who sent it and that it's a photo");
                 check(waitUntil(()->{android.widget.TextView line=previewOf.apply("edge-spanish");return line!=null&&!line.getText().toString().contains("¿")&&line.getCompoundDrawablesRelative()[0]!=null;},60000),
                     "The Spanish preview wasn't translated in the side panel ("+previewOf.apply("edge-spanish").getText()+")");
                 check(SavedTranslations.one(ctx,"edge-es-1")!=null,"The side panel's translation wasn't saved for the chat");
@@ -2164,7 +2174,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             }finally{
                 EdgePanel.hide();
                 for(String id:new String[]{"hourly-unread","edge-private","edge-hidden","edge-older"}){settings.setMarkedUnread(id,false);store.deleteChat(id);}settings.setPinned("edge-older",false);
-                for(String id:new String[]{"edge-face","edge-spanish","edge-sent"}){store.deleteChat(id);SavedTranslations.removeChat(ctx,id);}settings.setReadLanguage(reading);
+                for(String id:new String[]{"edge-face","edge-spanish","edge-sent","edge-group"}){store.deleteChat(id);SavedTranslations.removeChat(ctx,id);}settings.setReadLanguage(reading);
                 Avatars.file(ctx,"edge-face-person").delete();Avatars.phoneFile(ctx,"edge-face-person").delete();store.deleteChat("hourly-read");
                 settings.setSnooze("edge-private",0,false);NotificationPrivacy.setOwn(ctx,"edge-hidden","");
                 String[] keys={EdgePanel.KEY,EdgePanel.SIDE,EdgePanel.SPOT,EdgePanel.IN,EdgePanel.COUNT};
