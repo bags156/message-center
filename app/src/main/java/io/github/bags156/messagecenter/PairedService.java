@@ -42,6 +42,27 @@ import io.github.bags156.gm.bridge.Client;
 public final class PairedService extends Service {
     static final String CHANGED="io.github.bags156.messagecenter.PAIRED_CHANGED";
     private static final String OLD_CONNECTION="paired-connection",MESSAGES="paired-messages";
+    /** Incoming messages without the pop-up, while the side panel shows them (sound and vibration as on Incoming messages when it was made). */
+    static final String MESSAGES_NO_POPUP="paired-messages-no-popup";
+    /**
+     * Where a chat's notification goes: with the side panel on screen, a new message sounds and waits in
+     * the shade without popping up over what you're doing (the panel's handle turns green for it). Not in
+     * the car (Android Auto reads out what pops up), not for a chat you gave its own notification settings,
+     * and not if you've asked for pop-ups anyway.
+     */
+    static String messageChannel(Context c,String chatId){
+        try{NotificationManager nm=c.getSystemService(NotificationManager.class);
+            if(!EdgePanel.enabled(c)||!EdgePanel.overlayAllowed(c)||EdgePanel.popUps(c)||CarLink.connected(c))return MESSAGES;
+            if(chatId!=null&&!chatId.isEmpty()&&nm.getNotificationChannel(MESSAGES,"chat-"+chatId)!=null)return MESSAGES;
+            if(nm.getNotificationChannel(MESSAGES_NO_POPUP)==null){
+                NotificationChannel parent=nm.getNotificationChannel(MESSAGES);
+                NotificationChannel quiet=new NotificationChannel(MESSAGES_NO_POPUP,"Incoming messages, no pop-up",NotificationManager.IMPORTANCE_DEFAULT);
+                quiet.setDescription("Used while the side panel is on: new messages sound and wait in the notification shade without popping up, and the side panel's handle turns green for them.");
+                if(parent!=null){quiet.setSound(parent.getSound(),parent.getAudioAttributes());quiet.enableVibration(parent.shouldVibrate());if(parent.getVibrationPattern()!=null)quiet.setVibrationPattern(parent.getVibrationPattern());quiet.setShowBadge(parent.canShowBadge());}
+                nm.createNotificationChannel(quiet);}
+            return nm.getNotificationChannel(MESSAGES_NO_POPUP).getImportance()==NotificationManager.IMPORTANCE_NONE?MESSAGES:MESSAGES_NO_POPUP;
+        }catch(Exception e){return MESSAGES;}
+    }
     /** The quiet "running" notification Android requires, and the alert shown only when the connection is lost. */
     static final String RUNNING="paired-running",PROBLEMS="paired-problems";
     private static final int FOREGROUND_ID=100,PROBLEM_ID=101;
@@ -805,8 +826,9 @@ public final class PairedService extends Service {
         String who=names.isEmpty()?"Tap to see them.":String.join(", ",names.subList(0,Math.min(3,names.size())))+(names.size()>3||hidden?" and others":"");
         try{NotificationManager nm=getSystemService(NotificationManager.class);
             PendingIntent open=PendingIntent.getActivity(this,0x4876,EdgePanel.openIntent(this),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-            Notification hide=new Notification.Builder(this,MESSAGES).setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentIntent(open).setAutoCancel(true).build();
-            nm.notify("caught-up",1,new Notification.Builder(this,MESSAGES).setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(who)
+            String channel=messageChannel(this,null);
+            Notification hide=new Notification.Builder(this,channel).setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentIntent(open).setAutoCancel(true).build();
+            nm.notify("caught-up",1,new Notification.Builder(this,channel).setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(who)
                 .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(hide).build());
             Diagnostics.note("Told of "+n+" texts that came in while disconnected");
         }catch(Exception e){Diagnostics.note("Couldn't post the note about texts that came in while disconnected: "+e.getClass().getSimpleName());}
@@ -894,7 +916,7 @@ public final class PairedService extends Service {
             style.addMessage(new Notification.MessagingStyle.Message(text,PairedProtocol.time(r),who.build()));lastPhoto=photo;lastText=group?sender+": "+text:text;
         }
         // Android (and the phone maker) add their own suggested replies and actions unless told not to.
-        Notification.Builder builder=new Notification.Builder(this,MESSAGES).setAllowSystemGeneratedContextualActions(false).setSmallIcon(R.drawable.ic_notification).setStyle(inCar?new Notification.BigTextStyle().bigText(lastText):style).setContentTitle(title).setContentText(lastText)
+        Notification.Builder builder=new Notification.Builder(this,messageChannel(this,id)).setAllowSystemGeneratedContextualActions(false).setSmallIcon(R.drawable.ic_notification).setStyle(inCar?new Notification.BigTextStyle().bigText(lastText):style).setContentTitle(title).setContentText(lastText)
             .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(openIntent(id)).setAutoCancel(true)
             .setWhen(recent.isEmpty()?System.currentTimeMillis():PairedProtocol.time(recent.get(recent.size()-1))).setShowWhen(true).setNumber(m==null?0:recent.size());
         if(!group&&lastPhoto!=null)builder.setLargeIcon(lastPhoto);
@@ -980,7 +1002,7 @@ public final class PairedService extends Service {
      * conversation notification (Android shows the chat's name and photo on those), so it has no bubble.
      */
     private void postNameless(String id,JSONObject chat,List<JSONObject> recent,String line,boolean quiet) {
-        Notification.Builder b=new Notification.Builder(this,MESSAGES).setAllowSystemGeneratedContextualActions(false).setSmallIcon(R.drawable.ic_notification).setContentTitle(line)
+        Notification.Builder b=new Notification.Builder(this,messageChannel(this,id)).setAllowSystemGeneratedContextualActions(false).setSmallIcon(R.drawable.ic_notification).setContentTitle(line)
             .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PUBLIC).setContentIntent(openIntent(id)).setAutoCancel(true)
             .setWhen(recent.isEmpty()?System.currentTimeMillis():PairedProtocol.time(recent.get(recent.size()-1))).setShowWhen(true);
         boolean offCar=new ChatSettings(this).hiddenFromCar(id);if(!(offCar&&CarLink.connected(this)))b.addAction(replyAction(id,!offCar)).addAction(readAction(id,!offCar));

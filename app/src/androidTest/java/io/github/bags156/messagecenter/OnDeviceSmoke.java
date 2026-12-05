@@ -1936,6 +1936,12 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(waitUntil(()->!EdgePanel.peeking()&&((android.view.View)field(EdgePanel.class,"handle").get(null)).getVisibility()==android.view.View.VISIBLE,3000),"Later didn't put the peek away");
             EdgePanel.peekMs=700;EdgePanel.arrived(ctx,"hourly-unread",said);
             check(waitUntil(EdgePanel::peeking,3000)&&waitUntil(()->!EdgePanel.peeking(),4000),"A peek didn't go by itself");
+            // With the panel on, new messages don't pop up (they sound and wait in the shade); in the car, or asked for, they do.
+            check(PairedService.MESSAGES_NO_POPUP.equals(PairedService.messageChannel(ctx,"hourly-unread")),"With the side panel on, new messages still pop up");
+            android.app.NotificationChannel quiet=ctx.getSystemService(android.app.NotificationManager.class).getNotificationChannel(PairedService.MESSAGES_NO_POPUP);
+            check(quiet!=null&&quiet.getImportance()==android.app.NotificationManager.IMPORTANCE_DEFAULT,"The no-pop-up channel would still pop up ("+(quiet==null?"missing":quiet.getImportance())+")");
+            CarLink.connectedForTests=true;check(!PairedService.MESSAGES_NO_POPUP.equals(PairedService.messageChannel(ctx,"hourly-unread")),"In the car, new messages don't pop up for Android Auto");CarLink.connectedForTests=null;
+            prefs.edit().putBoolean(EdgePanel.POPUPS,true).commit();check(!PairedService.MESSAGES_NO_POPUP.equals(PairedService.messageChannel(ctx,"hourly-unread")),"Asking for pop-ups didn't bring them back");prefs.edit().remove(EdgePanel.POPUPS).commit();
             // Floating chats can be off, leaving the side panel to show what's missed.
             prefs.edit().putString(ChatHeads.STYLE,ChatHeads.OFF).commit();
             check(PairedService.showBubble(ctx,"hourly-unread").contains("Floating chats are off"),"Floating a chat still worked with floating chats off");
