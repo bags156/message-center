@@ -787,9 +787,10 @@ public final class OnDeviceSmoke extends Instrumentation {
     /** The full-screen viewer, opened from a photo in a chat with a finger: bar clear of the status bar, zoom, next photo, Save, Share, Close. */
     private void checkPhotoViewer(PairedActivity a,float dp)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();java.util.List<java.io.File> files=new java.util.ArrayList<>();
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'photo-check',name:'Pat Photo',type:'RCS',participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'pp',number:'+15550106666'},fullName:'Pat Photo'}]}"));
+            // Five minutes apart, so they're two photos rather than one album.
             for(int i=0;i<2;i++){JSONObject media=new JSONObject().put("mediaID","viewer-media-"+i).put("mimeType","image/jpeg").put("mediaName","viewer-"+i+".jpg").put("decryptionKey","AAAA").put("dimensions",new JSONObject().put("width",1600).put("height",1200));
                 java.io.File full=MediaCache.file(ctx,media,false);full.getParentFile().mkdirs();java.io.File made=photo(full.getParentFile(),full.getName(),1600,1200,i==0?0xff229955:0xff992255);files.add(made);media.put("size",made.length());
-                store.message(new JSONObject().put("messageID","viewer-msg-"+i).put("conversationID","photo-check").put("participantID","pp").put("timestamp",(now-60_000+i*1000)*1000).put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE"))
+                store.message(new JSONObject().put("messageID","viewer-msg-"+i).put("conversationID","photo-check").put("participantID","pp").put("timestamp",(now-600_000+i*300_000L)*1000).put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE"))
                     .put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("actionMessageID","viewer-part-"+i).put("mediaContent",media))),0,true);}}
         try{note("photos: viewer");onMainCall(()->method("thread",String.class).invoke(a,"photo-check"));waitForIdleSync();Thread.sleep(800);
             java.util.ArrayList<android.view.View> photos=new java.util.ArrayList<>();runOnMainSync(()->a.getWindow().getDecorView().findViewsWithText(photos,"Photo. Tap to view.",android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION));
