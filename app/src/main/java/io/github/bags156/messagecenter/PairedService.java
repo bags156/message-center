@@ -889,11 +889,15 @@ public final class PairedService extends Service {
         JSONObject chat=store.chat(id);
         String title=chat==null?"New message":PairedProtocol.title(chat);boolean group=chat!=null&&PairedProtocol.other(chat)==null;
         List<JSONObject> recent;
-        synchronized(notified){List<JSONObject> list=notified.computeIfAbsent(id,k->new ArrayList<>());if(m!=null)list.add(m);while(list.size()>6)list.remove(0);recent=new ArrayList<>(list);}
+        // Photos sent together (one message each) join into one line, "5 photos", that alerts once.
+        boolean joined=false;
+        synchronized(notified){List<JSONObject> list=notified.computeIfAbsent(id,k->new ArrayList<>());
+            if(m!=null){JSONObject before=list.isEmpty()?null:list.get(list.size()-1);if(PhotoBursts.continues(before,m,chat)){list.set(list.size()-1,PhotoBursts.join(before,m));joined=true;}else list.add(m);}
+            while(list.size()>6)list.remove(0);recent=new ArrayList<>(list);}
         if(recent.isEmpty()){List<JSONObject> saved=store.messages(id,3);for(JSONObject r:saved)if(!PairedProtocol.body(r).isEmpty())recent.add(r);}
         // What notifications show (this chat's own choice, or Settings): "Name only" swaps what was said for a count; "Nothing" hides who it's from too.
         boolean showText=NotificationPrivacy.showText(this,id),showName=NotificationPrivacy.showName(this,id)||bubbleNow;drawnPrivacy.put(id,NotificationPrivacy.mode(this,id));
-        int incoming=0;JSONObject lastIn=null;for(JSONObject r:recent)if(!PairedProtocol.outgoing(r,chat)){incoming++;lastIn=r;}
+        int incoming=0;JSONObject lastIn=null;for(JSONObject r:recent)if(!PairedProtocol.outgoing(r,chat)){incoming+=PhotoBursts.size(r);lastIn=r;}
         boolean replied=!recent.isEmpty()&&PairedProtocol.outgoing(recent.get(recent.size()-1),chat);
         String hidden=replied?"You replied":NotificationPrivacy.count(incoming);
         if(!showName){postNameless(id,chat,recent,hidden,quiet);return;}
@@ -913,7 +917,7 @@ public final class PairedService extends Service {
         else for(JSONObject r:recent){boolean mine=PairedProtocol.outgoing(r,chat);
             String pid=r.optString("participantID"),sender=PairedProtocol.person(chat,pid,r.optJSONObject("senderParticipant"));
             if(mine){style.addMessage(new Notification.MessagingStyle.Message(notificationText("You",r),PairedProtocol.time(r),(Person)null));lastText="You: "+notificationText("You",r);continue;}
-            String text=CarReading.readOut(notificationText(sender,r),CarReading.text(r));Bitmap photo=photo(chat,pid,sender);
+            String text=PhotoBursts.size(r)>1?PhotoBursts.summary(PhotoBursts.labels(r)):CarReading.readOut(notificationText(sender,r),CarReading.text(r));Bitmap photo=photo(chat,pid,sender);
             Person.Builder who=new Person.Builder().setName(sender).setKey(pid.isEmpty()?sender:pid);if(photo!=null)who.setIcon(Icon.createWithBitmap(photo));
             style.addMessage(new Notification.MessagingStyle.Message(text,PairedProtocol.time(r),who.build()));lastPhoto=photo;lastText=group?sender+": "+text:text;
         }
@@ -929,6 +933,8 @@ public final class PairedService extends Service {
         // Opening a bubble yourself should not ring. A lone notification in its own group with
         // GROUP_ALERT_SUMMARY never alerts (this is what AndroidX's setSilent does).
         if(quiet)builder.setGroup("quiet-"+id).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY).setOnlyAlertOnce(true);
+        // Another photo in a batch updates the line without alerting again (it does if you'd already swiped the notification away).
+        if(joined)builder.setOnlyAlertOnce(true);
         // A long-lived shortcut makes this a "conversation" notification, which Android requires for bubbles.
         Bitmap icon=chatIcon(chat,title);String shortcut=publishShortcut(id,title,icon);
         boolean heads=ChatHeads.on(this);
