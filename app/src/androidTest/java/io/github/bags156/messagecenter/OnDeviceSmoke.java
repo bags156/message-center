@@ -1976,7 +1976,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             EdgeReminders.replied(ctx,"hourly-read");EdgePanel.refresh(ctx);
             check(waitUntil(()->missedRow.apply("hourly-read")==null&&!EdgeReminders.reminding(ctx,"hourly-read"),3000),"Replying didn't end the reminder");
             // Dismiss all.
-            android.graphics.Rect ar=placed(((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("dismiss-all"));press(ar.exactCenterX(),ar.exactCenterY());
+            android.graphics.Rect ar=placed(inView(((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("dismiss-all")));press(ar.exactCenterX(),ar.exactCenterY());
             check(waitUntil(()->missedRow.apply("hourly-unread")==null&&missedRow.apply("edge-older")==null,3000),"Dismiss all left chats under Missed");
             onMainCall(()->{java.lang.reflect.Method close=EdgePanel.class.getDeclaredMethod("closePanel");close.setAccessible(true);close.invoke(null);return null;});
             // A peek, when turned on: name and words, gone with Later, or by itself.
