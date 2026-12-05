@@ -72,7 +72,6 @@ final class EdgePanel {
     private static List<EdgePanelPlan.Missed> missedList = new ArrayList<>();
     private static Map<String, JSONObject> missedChats = new HashMap<>();
     private static String tabShown = "all", seenMissed = "";
-    private static TextView missedChip, allChip;
     /** Chats with a reminder set, for the bell on their rows. */
     private static java.util.Set<String> bells = new java.util.HashSet<>();
     /** A reminder menu open over the panel, and the dimming behind it. */
@@ -579,80 +578,111 @@ final class EdgePanel {
         if (panel != null || windows == null) return;
         android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
         android.graphics.Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-        int screenW = metrics.getBounds().width(), screenH = metrics.getBounds().height();
+        int screenW = metrics.getBounds().width();
         int width = Math.min(dp(c, 336), screenW - safe.left - safe.right - dp(c, 32));
-        int rows = Math.max(1, Math.min(7, conversations.size()));
-        int height = Math.min(dp(c, 196 + rows * 62), screenH - safe.top - safe.bottom - dp(c, 32));
-        if (width < dp(c, 180) || height < dp(c, 150)) return;
-        LinearLayout card = new LinearLayout(c); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(c, 6), dp(c, 6), dp(c, 6), dp(c, 8));
-        GradientDrawable bg = new GradientDrawable(); bg.setColor(0xff161a21); bg.setCornerRadius(dp(c, 24)); bg.setStroke(1, 0x1affffff); card.setBackground(bg); card.setElevation(dp(c, 10));
-        // Header: the title, a chip with how many are unread, and close.
-        LinearLayout top = new LinearLayout(c); top.setGravity(Gravity.CENTER_VERTICAL); top.setPadding(dp(c, 14), dp(c, 4), 0, dp(c, 2));
-        title = text(c, "Messages", 20, Color.WHITE, true); title.setAccessibilityHeading(true); Fonts.area(title, "titles");
-        top.addView(title, new LinearLayout.LayoutParams(-2, -2));
-        chip = text(c, "", 12, 0xff9cc2ff, true); chip.setPadding(dp(c, 9), dp(c, 3), dp(c, 9), dp(c, 3));
-        GradientDrawable pill = new GradientDrawable(); pill.setColor(0x2e3b82f6); pill.setCornerRadius(dp(c, 12)); chip.setBackground(pill);
-        LinearLayout.LayoutParams chipAt = new LinearLayout.LayoutParams(-2, -2); chipAt.setMarginStart(dp(c, 10)); top.addView(chip, chipAt);
+        if (width < dp(c, 180)) return;
+        int handleInset = handle == null ? 0 : ((WindowManager.LayoutParams) handle.getLayoutParams()).x;
+        // On the edge, the panel slides out of it: flush with that edge, rounded only on the inside. Moved off the edge, it's a card.
+        boolean flush = handleInset == 0;
+        boolean blur = windows.isCrossWindowBlurEnabled();
+        LinearLayout card = new LinearLayout(c); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(c, 6), dp(c, 4), dp(c, 6), dp(c, 6));
+        float r = dp(c, 24); GradientDrawable bg = new GradientDrawable(); bg.setColor(blur ? 0xe6161a21 : 0xff161a21); bg.setStroke(1, 0x1affffff);
+        bg.setCornerRadii(!flush ? new float[]{r, r, r, r, r, r, r, r} : right ? new float[]{r, r, 0, 0, 0, 0, r, r} : new float[]{0, 0, r, r, r, r, 0, 0});
+        card.setBackground(bg); card.setElevation(dp(c, 10));
+        // Header: the two tabs (Missed, with how many in green, and All chats) and close. With Missed turned off, just "Messages".
+        LinearLayout top = new LinearLayout(c); top.setGravity(Gravity.CENTER_VERTICAL); top.setPadding(dp(c, 6), 0, 0, 0); top.setMinimumHeight(dp(c, 52));
+        boolean tabbed = EdgeReminders.missed(c);
+        if (tabbed) {
+            String missedNow = missedKey();
+            if (missedList.isEmpty()) tabShown = "all"; else if (!missedNow.equals(seenMissed)) tabShown = "missed";
+            seenMissed = missedNow;
+            missedTab = tab(c, "missed"); allTab = tab(c, "all");
+            top.addView(missedTab, new LinearLayout.LayoutParams(-2, dp(c, 48)));
+            top.addView(allTab, new LinearLayout.LayoutParams(-2, dp(c, 48)));
+            title = (TextView) missedTab.getChildAt(0);
+        } else {
+            tabShown = "all";
+            title = text(c, "Messages", 18, Color.WHITE, true); title.setPadding(dp(c, 8), 0, 0, 0); title.setAccessibilityHeading(true); Fonts.area(title, "titles");
+            top.addView(title, new LinearLayout.LayoutParams(-2, -2));
+        }
         top.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1));
         top.addView(control(c, R.drawable.ic_close, "Close side panel", EdgePanel::closePanel), new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48)));
         card.addView(top);
         View rule = new View(c); rule.setBackgroundColor(0x14ffffff);
-        LinearLayout.LayoutParams ruleAt = new LinearLayout.LayoutParams(-1, Math.max(1, dp(c, 1) / 2)); ruleAt.setMargins(dp(c, 14), dp(c, 2), dp(c, 14), 0); card.addView(rule, ruleAt);
-        showHeading();
-        // Two tabs: Missed (the past week) and All chats. It opens on Missed when there's something new there.
-        String missedNow = missedKey();
-        if (missedList.isEmpty()) tabShown = "all"; else if (!missedNow.equals(seenMissed)) tabShown = "missed";
-        seenMissed = missedNow;
-        LinearLayout tabs = new LinearLayout(c); tabs.setPadding(dp(c, 10), dp(c, 8), dp(c, 10), dp(c, 2));
-        missedChip = tabChip(c, "missed"); allChip = tabChip(c, "all");
-        LinearLayout.LayoutParams missedAt = new LinearLayout.LayoutParams(-2, dp(c, 36)); tabs.addView(missedChip, missedAt);
-        LinearLayout.LayoutParams allAt = new LinearLayout.LayoutParams(-2, dp(c, 36)); allAt.setMarginStart(dp(c, 8)); tabs.addView(allChip, allAt);
-        card.addView(tabs);
+        LinearLayout.LayoutParams ruleAt = new LinearLayout.LayoutParams(-1, Math.max(1, dp(c, 1) / 2)); ruleAt.setMargins(dp(c, 10), 0, dp(c, 10), 0); card.addView(rule, ruleAt);
         showTabs(c);
         ScrollView list = new ScrollView(c); list.setVerticalScrollBarEnabled(false); items = new LinearLayout(c); items.setOrientation(LinearLayout.VERTICAL); list.addView(items);
-        fill(c);
         card.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
-        boolean anyUnread = unread > 0;
-        TextView inbox = text(c, anyUnread ? "Open unread inbox" : "Open Message Center", 14, 0xff9cc2ff, true); inbox.setGravity(Gravity.CENTER);
-        GradientDrawable button = new GradientDrawable(); button.setColor(0x1f3b82f6); button.setCornerRadius(dp(c, 22));
-        inbox.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x333b82f6), button, null));
-        inbox.setOnClickListener(v -> { closePanel(); try { c.startActivity(anyUnread ? openIntent(c) : appIntent(c)); } catch (Exception e) { Toast.makeText(c, "Message Center couldn't be opened.", Toast.LENGTH_SHORT).show(); } });
-        LinearLayout.LayoutParams inboxAt = new LinearLayout.LayoutParams(-1, dp(c, 44)); inboxAt.setMargins(dp(c, 8), dp(c, 6), dp(c, 8), 0); card.addView(inbox, inboxAt);
+        // The foot: Dismiss all on the left (on Missed), and a plain link into the app on the right.
+        bottom = new LinearLayout(c); bottom.setGravity(Gravity.CENTER_VERTICAL); bottom.setMinimumHeight(dp(c, 46));
+        TextView all = text(c, "Dismiss all", 14, 0xffaeb8c9, true); all.setGravity(Gravity.CENTER_VERTICAL); all.setPadding(dp(c, 12), 0, dp(c, 12), 0); all.setMinHeight(dp(c, 44));
+        all.setBackground(selectable(c)); all.setTag("dismiss-all");
+        all.setOnClickListener(v -> { long now = System.currentTimeMillis(); for (EdgePanelPlan.Missed x : new ArrayList<>(missedList)) EdgeReminders.dismiss(c, x.id, now); refresh(c); });
+        bottom.addView(all);
+        bottom.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1));
+        TextView open = text(c, "Open Message Center \u203a", 14, 0xff9cc2ff, true); open.setGravity(Gravity.CENTER_VERTICAL); open.setPadding(dp(c, 12), 0, dp(c, 12), 0); open.setMinHeight(dp(c, 44));
+        open.setBackground(selectable(c)); open.setTag("open-app");
+        open.setOnClickListener(v -> { boolean anyUnread = unread > 0; closePanel(); try { c.startActivity(anyUnread ? openIntent(c) : appIntent(c)); } catch (Exception e) { Toast.makeText(c, "Message Center couldn't be opened.", Toast.LENGTH_SHORT).show(); } });
+        bottom.addView(open);
+        card.addView(bottom);
+        fill(c);
         // The card sits in a frame, so a reminder menu can open over it in the same window.
         FrameLayout frame = new FrameLayout(c); frame.addView(card, new FrameLayout.LayoutParams(-1, -1));
         // A tap anywhere else closes it; so does the screen turning off.
         frame.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { closePanel(); return true; } return false; });
-        // Your fonts: titles for the header, the chat list's for the rest.
+        // Your fonts: titles for the tabs, the chat list's for the rest.
         Fonts.follow(c, frame, "list");
-        WindowManager.LayoutParams p = overlay(width, height);
+        WindowManager.LayoutParams p = overlay(width, dp(c, 200));
         p.flags |= WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
-        int handleInset = handle == null ? 0 : ((WindowManager.LayoutParams) handle.getLayoutParams()).x;
-        p.gravity = Gravity.TOP | (right ? Gravity.RIGHT : Gravity.LEFT); p.x = EdgePanelPlan.panelInset(handleInset, width, screenW, dp(c, 10));
-        int handleY = handle == null ? screenH / 3 : ((WindowManager.LayoutParams) handle.getLayoutParams()).y;
-        p.y = EdgePanelPlan.panelTop(screenH, safe.top + dp(c, 8), safe.bottom + dp(c, 8), height, handleY + dp(c, EdgePanelPlan.HEIGHT_DP) / 2);
+        // A light blur of what's behind, where the phone does window blurs (not in battery saver, say).
+        if (blur) { p.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND; p.setBlurBehindRadius(dp(c, 6)); }
+        p.gravity = Gravity.TOP | (right ? Gravity.RIGHT : Gravity.LEFT); p.x = flush ? 0 : EdgePanelPlan.panelInset(handleInset, width, screenW, dp(c, 10));
         p.setTitle("Message Center side panel");
+        place(c, p);
         try {
             closePeek();
-            windows.addView(frame, p); panel = frame; shown = true; drawnRows = rows; refresh(c);
+            windows.addView(frame, p); panel = frame; shown = true; refresh(c);
             if (slide && ValueAnimator.areAnimatorsEnabled()) { frame.setTranslationX(right ? width : -width); frame.setAlpha(0f); frame.animate().translationX(0).alpha(1f).setDuration(180).start(); }
             if (handle != null) handle.setVisibility(View.INVISIBLE);
         } catch (RuntimeException e) { panel = null; Diagnostics.note("Side panel unavailable: " + e.getClass().getSimpleName()); }
     }
 
+    /**
+     * The panel's height fits what the chosen tab shows (one missed chat makes a short panel; up to about
+     * eight rows, then it scrolls), placed beside the handle and kept clear of the system bars.
+     */
+    private static void place(Context c, WindowManager.LayoutParams p) {
+        android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
+        android.graphics.Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        int screenH = metrics.getBounds().height();
+        int rows, headings = 0;
+        if ("missed".equals(tabShown)) rows = Math.max(1, Math.min(8, missedList.size()));
+        else {
+            rows = Math.max(1, Math.min(8, conversations.size()));
+            ChatSettings settings = new ChatSettings(c); boolean pinned = false, other = false;
+            for (int i = 0; i < Math.min(8, conversations.size()); i++) if (settings.pinned(conversations.get(i))) pinned = true; else other = true;
+            headings = (pinned ? 1 : 0) + (pinned && other ? 1 : 0);
+        }
+        int height = Math.min(dp(c, 52 + 1 + rows * 56 + headings * 32 + 46 + 14), screenH - safe.top - safe.bottom - dp(c, 32));
+        int handleY = handle == null ? screenH / 3 : ((WindowManager.LayoutParams) handle.getLayoutParams()).y;
+        p.height = height;
+        p.y = EdgePanelPlan.panelTop(screenH, safe.top + dp(c, 8), safe.bottom + dp(c, 8), height, handleY + dp(c, EdgePanelPlan.HEIGHT_DP) / 2);
+    }
+    /** Fits the open panel to what it now shows. */
+    private static void refit(Context c) {
+        if (panel == null || windows == null) return;
+        WindowManager.LayoutParams p = (WindowManager.LayoutParams) panel.getLayoutParams();
+        int was = p.height, wasY = p.y; place(c, p);
+        if (p.height != was || p.y != wasY) try { windows.updateViewLayout(panel, p); } catch (RuntimeException ignored) { /* detached */ }
+    }
+
     private static void closePanel() {
         if (panel != null && windows != null) try { windows.removeView(panel); } catch (RuntimeException ignored) { /* already gone */ }
-        panel = null; items = null; title = null; chip = null; shown = false; menu = null; menuScrim = null; missedChip = null; allChip = null;
+        panel = null; items = null; title = null; shown = false; menu = null; menuScrim = null; missedTab = null; allTab = null; bottom = null;
         if (handle != null) handle.setVisibility(View.VISIBLE);
     }
 
-    private static int drawnRows;
-    private static TextView chip;
-    /** The header's chip: how many are unread, or that everything's read. */
-    private static void showHeading() {
-        if (chip == null) return;
-        chip.setText(unread == 0 ? "All read" : unread > 999 ? "999+ unread" : unread + " unread");
-        chip.setContentDescription(unread == 0 ? "No unread conversations" : unread + (unread == 1 ? " unread conversation" : " unread conversations"));
-    }
+    private static LinearLayout missedTab, allTab, bottom;
     /** A section's label, like the app's settings headings. */
     private static TextView section(Context c, String label) {
         TextView t = text(c, label.toUpperCase(java.util.Locale.getDefault()), 11, 0xff8d97a8, true);
@@ -660,23 +690,35 @@ final class EdgePanel {
         return t;
     }
     private static String missedKey() { StringBuilder k = new StringBuilder(); for (EdgePanelPlan.Missed x : missedList) k.append(x.id).append(':').append(x.at).append(','); return k.toString(); }
-    private static TextView tabChip(Context c, String which) {
-        TextView t = text(c, "", 14, Color.WHITE, true); t.setGravity(Gravity.CENTER); t.setPadding(dp(c, 14), 0, dp(c, 14), 0); t.setTag("tab:" + which);
-        t.setOnClickListener(v -> { tabShown = which; showTabs(c); fill(c); });
+    /** A tab in the header: its label over a short line that shows when it's chosen. */
+    private static LinearLayout tab(Context c, String which) {
+        LinearLayout t = new LinearLayout(c); t.setOrientation(LinearLayout.VERTICAL); t.setGravity(Gravity.CENTER); t.setPadding(dp(c, 10), dp(c, 8), dp(c, 10), 0);
+        t.setTag("tab:" + which); t.setBackground(selectable(c)); t.setClickable(true);
+        TextView label = text(c, "", 16, Color.WHITE, true); label.setSingleLine(true); Fonts.area(label, "titles");
+        t.addView(label, new LinearLayout.LayoutParams(-2, 0, 1));
+        View line = new View(c); LinearLayout.LayoutParams lineAt = new LinearLayout.LayoutParams(dp(c, 24), dp(c, 3)); lineAt.bottomMargin = dp(c, 4); t.addView(line, lineAt);
+        t.setOnClickListener(v -> { tabShown = which; showTabs(c); fill(c); refit(c); });
         return t;
     }
-    /** The tabs' labels (with how many are missed) and which is chosen. */
+    /** The tabs' labels (Missed with how many, in green) and which is chosen. */
     private static void showTabs(Context c) {
-        if (missedChip == null || allChip == null) return;
+        if (bottom != null) bottom.findViewWithTag("dismiss-all").setVisibility("missed".equals(tabShown) && !missedList.isEmpty() ? View.VISIBLE : View.GONE);
+        if (missedTab == null || allTab == null) return;
         int n = missedList.size();
-        missedChip.setText(n == 0 ? "Missed" : "Missed · " + n); allChip.setText("All chats");
-        for (TextView t : new TextView[]{missedChip, allChip}) {
-            boolean on = ("tab:" + tabShown).equals(t.getTag());
-            GradientDrawable look = new GradientDrawable(); look.setCornerRadius(dp(c, 18));
-            boolean green = t == missedChip && n > 0;
-            look.setColor(on ? (green ? 0x3322c55e : 0x2e3b82f6) : 0x00000000); if (!on) look.setStroke(Math.max(1, dp(c, 1)), 0x26ffffff);
-            t.setBackground(look); t.setTextColor(on ? (green ? 0xff86efac : 0xff9cc2ff) : 0xffaeb8c9); t.setSelected(on);
-            t.setContentDescription(t.getText() + (on ? ", chosen" : ""));
+        for (LinearLayout t : new LinearLayout[]{missedTab, allTab}) {
+            boolean on = ("tab:" + tabShown).equals(t.getTag()), missed = t == missedTab;
+            TextView label = (TextView) t.getChildAt(0); View line = t.getChildAt(1);
+            int ink = on ? Color.WHITE : 0xff8d97a8;
+            if (missed && n > 0) {
+                android.text.SpannableString words = new android.text.SpannableString("Missed " + n);
+                words.setSpan(new android.text.style.ForegroundColorSpan(ink), 0, 6, 0);
+                words.setSpan(new android.text.style.ForegroundColorSpan(0xff4ade80), 7, words.length(), 0);
+                label.setText(words);
+            } else { label.setText(missed ? "Missed" : "All chats"); label.setTextColor(ink); }
+            GradientDrawable mark = new GradientDrawable(); mark.setCornerRadius(dp(c, 2)); mark.setColor(missed && n > 0 ? 0xff4ade80 : 0xff8eb8ff);
+            line.setBackground(mark); line.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+            t.setSelected(on);
+            t.setContentDescription((missed ? (n > 0 ? "Missed, " + n : "Missed") : "All chats") + (on ? ", chosen" : "") + ", tab");
         }
     }
     /** The rows, from what refresh last worked out: on Missed, what you missed with a way to dismiss each; on All chats, pinned chats under their own heading, then the rest. */
@@ -686,20 +728,11 @@ final class EdgePanel {
         ChatSettings settings = new ChatSettings(c); Stamps stamps = new Stamps(c);
         if ("missed".equals(tabShown)) {
             if (missedList.isEmpty()) {
-                TextView empty = text(c, "Nothing missed in the past week.", 14, 0xffaeb8c9, false); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(c, 12), dp(c, 24), dp(c, 12), dp(c, 24)); items.addView(empty);
-            } else {
-                LinearLayout top = new LinearLayout(c); top.setGravity(Gravity.CENTER_VERTICAL);
-                top.addView(section(c, "Past week"), new LinearLayout.LayoutParams(0, -2, 1));
-                TextView all = text(c, "Dismiss all", 13, 0xff9cc2ff, true); all.setGravity(Gravity.CENTER); all.setPadding(dp(c, 12), dp(c, 8), dp(c, 14), dp(c, 2)); all.setMinHeight(dp(c, 40));
-                all.setBackground(selectable(c)); all.setTag("dismiss-all");
-                all.setOnClickListener(v -> { long now = System.currentTimeMillis(); for (EdgePanelPlan.Missed x : new ArrayList<>(missedList)) EdgeReminders.dismiss(c, x.id, now); refresh(c); });
-                top.addView(all);
-                items.addView(top);
-                for (EdgePanelPlan.Missed x : missedList) { JSONObject chat = missedChats.get(x.id); if (chat != null) items.addView(chatRow(c, chat, settings, stamps, x.why)); }
-            }
+                TextView empty = text(c, "Nothing missed in the past week.", 14, 0xffaeb8c9, false); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(c, 12), dp(c, 18), dp(c, 12), dp(c, 18)); items.addView(empty);
+            } else for (EdgePanelPlan.Missed x : missedList) { JSONObject chat = missedChats.get(x.id); if (chat != null) items.addView(chatRow(c, chat, settings, stamps, x.why)); }
         } else {
             if (conversations.isEmpty()) {
-                TextView empty = text(c, "No conversations yet.", 14, 0xffaeb8c9, false); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(c, 12), dp(c, 24), dp(c, 12), dp(c, 24)); items.addView(empty);
+                TextView empty = text(c, "No conversations yet.", 14, 0xffaeb8c9, false); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(c, 12), dp(c, 18), dp(c, 12), dp(c, 18)); items.addView(empty);
             }
             boolean anyPinned = false, others = false;
             for (JSONObject chat : conversations) {
@@ -713,14 +746,13 @@ final class EdgePanel {
         drawn = key(c, conversations, lines, faces) + bells + "|" + missedKeyWhy();
     }
     private static String missedKeyWhy() { StringBuilder k = new StringBuilder(); for (EdgePanelPlan.Missed x : missedList) k.append(x.id).append(':').append(x.why).append(','); return k.toString(); }
-    /** Shows what changed: in place (keeping your place in the list) unless the panel needs to be a different size. */
+    /** Shows what changed, in place (keeping your place in the list), and fits the panel to it. */
     private static void redraw(Context c) {
         if (panel == null) return;
-        if (Math.max(1, Math.min(7, conversations.size())) != drawnRows) { closePanel(); openPanel(c, onRight(c), false); return; }
-        showHeading();
         if (missedList.isEmpty() && "missed".equals(tabShown)) tabShown = "all";
         showTabs(c);
         fill(c);
+        refit(c);
     }
 
     /** When a chat's newest message came, as the inbox shows it: a time today, then a weekday, a date. Formats made once per redraw. */
@@ -745,8 +777,8 @@ final class EdgePanel {
         boolean showName = NotificationPrivacy.showName(c, id), showText = NotificationPrivacy.showText(c, id);
         String name = showName ? PairedProtocol.title(chat) : "Conversation";
         boolean isUnread = settings.unread(chat), pinned = settings.pinned(chat);
-        LinearLayout row = new LinearLayout(c); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(dp(c, 62)); row.setTag("chat:" + id);
-        row.setPadding(dp(c, 12), dp(c, 8), dp(c, 12), dp(c, 8)); row.setBackground(selectable(c));
+        LinearLayout row = new LinearLayout(c); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(dp(c, 56)); row.setTag("chat:" + id);
+        row.setPadding(dp(c, 10), dp(c, 6), why >= 0 ? dp(c, 2) : dp(c, 12), dp(c, 6)); row.setBackground(selectable(c));
         Bitmap photo = showName ? faces.get(id) : null;
         View face;
         if (photo != null) { ImageView pic = new ImageView(c); pic.setImageBitmap(photo); face = pic; }
@@ -756,7 +788,7 @@ final class EdgePanel {
             GradientDrawable round = new GradientDrawable(); round.setShape(GradientDrawable.OVAL); round.setColor(0xff32466c); letter.setBackground(round); face = letter;
         }
         face.setTag("face"); face.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        row.addView(face, new LinearLayout.LayoutParams(dp(c, 40), dp(c, 40)));
+        row.addView(face, new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36)));
         LinearLayout words = new LinearLayout(c); words.setOrientation(LinearLayout.VERTICAL); words.setPadding(dp(c, 12), 0, 0, 0);
         LinearLayout first = new LinearLayout(c); first.setGravity(Gravity.CENTER_VERTICAL);
         TextView who = text(c, name, 15, isUnread ? Color.WHITE : 0xffe3e8ef, isUnread); who.setSingleLine(true); who.setEllipsize(android.text.TextUtils.TruncateAt.END); who.setTag("name");
@@ -766,6 +798,11 @@ final class EdgePanel {
             ImageView bell = new ImageView(c); bell.setImageResource(R.drawable.ic_bell); bell.setColorFilter(0xfffbbf24); bell.setContentDescription("Reminding you"); bell.setTag("bell");
             LinearLayout.LayoutParams bellAt = new LinearLayout.LayoutParams(dp(c, 14), dp(c, 14)); bellAt.setMarginStart(dp(c, 6)); first.addView(bell, bellAt);
         }
+        // On Missed, why it's there (if not plain unread), as a small label by the time, so the message line is the message.
+        if (why == EdgePanelPlan.QUESTION || why == EdgePanelPlan.REMINDER || why == EdgePanelPlan.UNANSWERED) {
+            TextView reason = text(c, why == EdgePanelPlan.QUESTION ? "No reply yet" : why == EdgePanelPlan.UNANSWERED ? "Read, not answered" : "Reminder", 11, 0xfffbbf24, true); reason.setTag("why");
+            reason.setSingleLine(true); reason.setPadding(dp(c, 6), 0, 0, 0); first.addView(reason);
+        }
         String when = stamps.of(PairedProtocol.time(chat));
         TextView at = text(c, when, 12, isUnread ? 0xff9cc2ff : 0xff8d97a8, isUnread); at.setTag("time"); at.setPadding(dp(c, 8), 0, 0, 0); first.addView(at);
         words.addView(first);
@@ -774,25 +811,22 @@ final class EdgePanel {
             : worked != null ? worked.text : Effects.preview(ChatText.withoutMediaEmoji(PairedProtocol.string(chat.optJSONObject("latestMessage"), "displayContent")));
         boolean translated = worked != null && worked.translated;
         LinearLayout second = new LinearLayout(c); second.setGravity(Gravity.CENTER_VERTICAL); second.setPadding(0, dp(c, 2), 0, 0);
-        TextView line = text(c, preview.isEmpty() ? "Open to load messages" : preview, 13, isUnread ? 0xffd5deeb : 0xff8d97a8, false); line.setTag("preview");
+        TextView line = text(c, preview, 13, isUnread ? 0xffd5deeb : 0xff8d97a8, false); line.setTag("preview");
         line.setSingleLine(true); line.setEllipsize(android.text.TextUtils.TruncateAt.END);
         if (translated) {
             // A small mark that this is a translation (it may not be word for word what they said).
             android.graphics.drawable.Drawable mark = c.getDrawable(R.drawable.ic_translate);
-            if (mark != null) { mark = mark.mutate(); mark.setTint(0xff8d97a8); mark.setBounds(0, 0, dp(c, 13), dp(c, 13)); line.setCompoundDrawablesRelative(mark, null, null, null); line.setCompoundDrawablePadding(dp(c, 4)); }
-        }
-        // On Missed, why it's there, if it isn't plain unread: a question still waiting for your reply, or your reminder.
-        if (why == EdgePanelPlan.QUESTION || why == EdgePanelPlan.REMINDER || why == EdgePanelPlan.UNANSWERED) {
-            TextView reason = text(c, why == EdgePanelPlan.QUESTION ? "No reply yet · " : why == EdgePanelPlan.UNANSWERED ? "Read, not answered · " : "Reminder · ", 13, 0xfffbbf24, true); reason.setTag("why");
-            second.addView(reason);
+            if (mark != null) { mark = mark.mutate(); mark.setTint(0xff8d97a8); mark.setAlpha(190); mark.setBounds(0, 0, dp(c, 11), dp(c, 11)); line.setCompoundDrawablesRelative(mark, null, null, null); line.setCompoundDrawablePadding(dp(c, 4)); }
         }
         second.addView(line, new LinearLayout.LayoutParams(0, -2, 1));
         if (isUnread) { View dot = new View(c); GradientDrawable d = new GradientDrawable(); d.setShape(GradientDrawable.OVAL); d.setColor(0xff3b82f6); dot.setBackground(d);
             LinearLayout.LayoutParams dotAt = new LinearLayout.LayoutParams(dp(c, 9), dp(c, 9)); dotAt.setMarginStart(dp(c, 8)); second.addView(dot, dotAt); }
+        // Nothing to show yet (no message loaded): just the name, rather than a line that reads like an error.
+        if (preview.isEmpty() && !isUnread) second.setVisibility(View.GONE);
         words.addView(second);
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         if (why >= 0) {
-            ImageView away = new ImageView(c); away.setImageResource(R.drawable.ic_close); away.setColorFilter(0xffaeb8c9); away.setScaleType(ImageView.ScaleType.CENTER);
+            ImageView away = new ImageView(c); away.setImageResource(R.drawable.ic_close); away.setColorFilter(0xff8d97a8); away.setScaleType(ImageView.ScaleType.FIT_CENTER); away.setPadding(dp(c, 13), dp(c, 13), dp(c, 13), dp(c, 13));
             away.setContentDescription("Dismiss " + name); away.setTag("dismiss"); away.setBackground(selectable(c));
             away.setOnClickListener(v -> { EdgeReminders.dismiss(c, id, System.currentTimeMillis()); refresh(c); });
             LinearLayout.LayoutParams awayAt = new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)); awayAt.setMarginStart(dp(c, 4)); row.addView(away, awayAt);

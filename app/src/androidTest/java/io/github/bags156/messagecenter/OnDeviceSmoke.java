@@ -1884,6 +1884,14 @@ public final class OnDeviceSmoke extends Instrumentation {
             if(!((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("tab:missed").isSelected())tapTab.accept("missed");
             check(waitUntil(()->missedRow.apply("hourly-unread")!=null&&missedRow.apply("edge-question")!=null,3000),"Missed doesn't show the unread chat and the unanswered question");
             check(missedRow.apply("hourly-read")==null,"A read chat with nothing to answer is under Missed");
+            // On the edge, the panel is flush with it; and it's only as tall as what Missed holds.
+            android.view.WindowManager.LayoutParams onMissed=(android.view.WindowManager.LayoutParams)((android.view.View)field(EdgePanel.class,"panel").get(null)).getLayoutParams();
+            check(onMissed.x==0,"On the edge, the side panel isn't flush with it ("+onMissed.x+")");int missedHeight=onMissed.height;
+            tapTab.accept("all");
+            check(waitUntil(()->((android.view.View)field(EdgePanel.class,"panel").get(null)).getLayoutParams().height>missedHeight,3000),"The side panel didn't grow to fit All chats (it should fit what each tab shows)");
+            check(((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("dismiss-all").getVisibility()!=android.view.View.VISIBLE,"Dismiss all shows on All chats");
+            tapTab.accept("missed");
+            check(waitUntil(()->((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("dismiss-all").getVisibility()==android.view.View.VISIBLE,3000),"Dismiss all isn't at the foot of Missed");
             check(missedRow.apply("edge-private")==null,"A chat snoozed privately is under Missed");
             android.widget.TextView why=(android.widget.TextView)missedRow.apply("edge-question").findViewWithTag("why");
             check(why!=null&&why.getText().toString().startsWith("No reply yet"),"The unanswered question doesn't say it's waiting for a reply");shoot("shot-edge-missed");
