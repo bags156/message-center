@@ -602,6 +602,11 @@ public final class OnDeviceSmoke extends Instrumentation {
         android.view.accessibility.AccessibilityNodeInfo active=getUiAutomation().getRootInActiveWindow();if(active!=null)roots.add(active);
         for(android.view.accessibility.AccessibilityWindowInfo w:getUiAutomation().getWindows()){android.view.accessibility.AccessibilityNodeInfo r=w.getRoot();if(r!=null)roots.add(r);}
         for(android.view.accessibility.AccessibilityNodeInfo r:roots)for(android.view.accessibility.AccessibilityNodeInfo n:r.findAccessibilityNodeInfosByText(text))if(n.getText()!=null&&text.contentEquals(n.getText())&&n.isVisibleToUser())return n;return null;}
+    /** The first text on screen containing this, visible or not (for saying what was there when a check fails). */
+    private android.view.accessibility.AccessibilityNodeInfo onScreenContaining(String part){java.util.List<android.view.accessibility.AccessibilityNodeInfo> roots=new java.util.ArrayList<>();
+        android.view.accessibility.AccessibilityNodeInfo active=getUiAutomation().getRootInActiveWindow();if(active!=null)roots.add(active);
+        for(android.view.accessibility.AccessibilityWindowInfo w:getUiAutomation().getWindows()){android.view.accessibility.AccessibilityNodeInfo r=w.getRoot();if(r!=null)roots.add(r);}
+        for(android.view.accessibility.AccessibilityNodeInfo r:roots)for(android.view.accessibility.AccessibilityNodeInfo n:r.findAccessibilityNodeInfosByText(part))if(n.getText()!=null)return n;return null;}
     /** Waits (off the main thread, which answers these questions) for text to be on screen, or to be gone. */
     private boolean waitForText(String text,long ms,boolean there)throws Exception{long until=android.os.SystemClock.uptimeMillis()+ms;
         do{if((onScreen(text)!=null)==there)return true;Thread.sleep(150);}while(android.os.SystemClock.uptimeMillis()<until);return false;}
@@ -2897,7 +2902,18 @@ public final class OnDeviceSmoke extends Instrumentation {
         java.util.concurrent.Future<?> undoWorker=Translation.worker.submit(()->{undoReady.countDown();check(undoGate.await(30,java.util.concurrent.TimeUnit.SECONDS),"Timed out waiting for the translating-message undo check");return null;});
         try{check(undoReady.await(30,java.util.concurrent.TimeUnit.SECONDS),"Translation worker didn't reach the undo check");
             onMainCall(()->{((android.widget.EditText)field("composer").get(activity)).setText("Actually never mind, I will figure it out myself later tonight.");((android.view.View)field("sendButton").get(activity)).performClick();return null;});
-            check(waitForText("Translating to Spanish… • Tap to undo",10000,true),"A message being translated doesn't say so");shoot("shot-quality-translating");
+            if(!waitForText("Translating to Spanish… • Tap to undo",10000,true)){
+                // What was there instead: the queued message, the chat's state, and any label that is on screen.
+                StringBuilder why=new StringBuilder();
+                for(JSONObject o:out.forChat("quality-chat"))why.append(" outbox[").append(o.optString("state")).append(",to=").append(o.optString("toLabel")).append(",text=").append(o.optString("wrote",o.optString("text")).length()).append("ch]");
+                why.append(" screen=").append(field("screen").get(activity)).append(" chat=").append(field("chatId").get(activity));
+                why.append(" composer=").append(((android.widget.EditText)field("composer").get(activity)).getText().length()).append("ch");
+                for(String f:new String[]{"translatingOutgoing","sendingText"})try{why.append(" ").append(f).append("=").append(field(f).get(activity));}catch(Exception ignored){}
+                why.append(" checkTranslation=").append(new ChatSettings(ctx).checkTranslation("quality-chat")).append(" quality=").append(QualityTranslation.enabled(ctx));
+                for(String t:new String[]{"Translating","Sending","Tap to undo","Not translated","Waiting"}){android.view.accessibility.AccessibilityNodeInfo n=onScreenContaining(t);if(n!=null)why.append(" shown[").append(n.getText()).append(",visible=").append(n.isVisibleToUser()).append("]");}
+                shoot("shot-quality-translating-missing");
+                check(false,"A message being translated doesn't say so:"+why);}
+            shoot("shot-quality-translating");
             pressText("Translating to Spanish… • Tap to undo");
             check(waitUntil(()->out.forChat("quality-chat").isEmpty(),3000),"Tapping a message that's translating didn't take it back");
             onMainCall(()->{check(((android.widget.EditText)field("composer").get(activity)).getText().toString().startsWith("Actually never mind"),"Taking back a translating message didn't put it back in the message box");
