@@ -1884,6 +1884,14 @@ public final class OnDeviceSmoke extends Instrumentation {
             if(!((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("tab:missed").isSelected())tapTab.accept("missed");
             check(waitUntil(()->missedRow.apply("hourly-unread")!=null&&missedRow.apply("edge-question")!=null,3000),"Missed doesn't show the unread chat and the unanswered question");
             check(missedRow.apply("hourly-read")==null,"A read chat with nothing to answer is under Missed");
+            // On the edge, the panel is flush with it; and it's only as tall as what Missed holds.
+            android.view.WindowManager.LayoutParams onMissed=(android.view.WindowManager.LayoutParams)((android.view.View)field(EdgePanel.class,"panel").get(null)).getLayoutParams();
+            check(onMissed.x==0,"On the edge, the side panel isn't flush with it ("+onMissed.x+")");int missedHeight=onMissed.height;
+            tapTab.accept("all");
+            check(waitUntil(()->((android.view.View)field(EdgePanel.class,"panel").get(null)).getLayoutParams().height>missedHeight,3000),"The side panel didn't grow to fit All chats (it should fit what each tab shows)");
+            check(((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("dismiss-all").getVisibility()!=android.view.View.VISIBLE,"Dismiss all shows on All chats");
+            tapTab.accept("missed");
+            check(waitUntil(()->((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("dismiss-all").getVisibility()==android.view.View.VISIBLE,3000),"Dismiss all isn't at the foot of Missed");
             check(missedRow.apply("edge-private")==null,"A chat snoozed privately is under Missed");
             android.widget.TextView why=(android.widget.TextView)missedRow.apply("edge-question").findViewWithTag("why");
             check(why!=null&&why.getText().toString().startsWith("No reply yet"),"The unanswered question doesn't say it's waiting for a reply");shoot("shot-edge-missed");
@@ -1898,6 +1906,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             EdgePanel.refresh(ctx);
             check(waitUntil(()->missedRow.apply("hourly-unread")==null,3000),"Replying didn't take a chat off Missed");
             store.deleteMessage("hourly-answer");settings.setMarkedUnread("hourly-unread",true);store.chat(store.chat("hourly-unread").put("unread",true));EdgePanel.refresh(ctx);
+            check(waitUntil(()->missedRow.apply("hourly-unread")!=null,3000),"Missed didn't take a chat back when it was unread again");waitForIdleSync();Thread.sleep(300);
             // Held on All chats: stays under Missed until you reply, with a bell on its row.
             tapTab.accept("all");
             check(waitUntil(()->{android.view.View open=(android.view.View)field(EdgePanel.class,"panel").get(null);return open!=null&&viewsOf(open,android.widget.TextView.class).stream().anyMatch(t->t.isShown()&&"Hourly Already Read".contentEquals(t.getText()));},3000),"All chats doesn't list the read chat");
@@ -1928,6 +1937,14 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(waitUntil(()->!EdgePanel.peeking()&&((android.view.View)field(EdgePanel.class,"handle").get(null)).getVisibility()==android.view.View.VISIBLE,3000),"Later didn't put the peek away");
             EdgePanel.peekMs=700;EdgePanel.arrived(ctx,"hourly-unread",said);
             check(waitUntil(EdgePanel::peeking,3000)&&waitUntil(()->!EdgePanel.peeking(),4000),"A peek didn't go by itself");
+            // Banners pop up as usual unless Hide pop-up banners is on; then, with the panel on, new messages sound and wait in the shade (but still pop up in the car).
+            check(!PairedService.MESSAGES_NO_POPUP.equals(PairedService.messageChannel(ctx,"hourly-unread")),"New messages stopped popping up without Hide pop-up banners turned on");
+            prefs.edit().putBoolean(EdgePanel.HIDE_BANNERS,true).commit();
+            check(PairedService.MESSAGES_NO_POPUP.equals(PairedService.messageChannel(ctx,"hourly-unread")),"With Hide pop-up banners on, new messages still pop up");
+            android.app.NotificationChannel quiet=ctx.getSystemService(android.app.NotificationManager.class).getNotificationChannel(PairedService.MESSAGES_NO_POPUP);
+            check(quiet!=null&&quiet.getImportance()==android.app.NotificationManager.IMPORTANCE_DEFAULT,"The no-pop-up channel would still pop up ("+(quiet==null?"missing":quiet.getImportance())+")");
+            CarLink.connectedForTests=true;check(!PairedService.MESSAGES_NO_POPUP.equals(PairedService.messageChannel(ctx,"hourly-unread")),"In the car, new messages don't pop up for Android Auto");CarLink.connectedForTests=null;
+            prefs.edit().remove(EdgePanel.HIDE_BANNERS).commit();check(!PairedService.MESSAGES_NO_POPUP.equals(PairedService.messageChannel(ctx,"hourly-unread")),"Turning Hide pop-up banners off didn't bring them back");
             // Floating chats can be off, leaving the side panel to show what's missed.
             prefs.edit().putString(ChatHeads.STYLE,ChatHeads.OFF).commit();
             check(PairedService.showBubble(ctx,"hourly-unread").contains("Floating chats are off"),"Floating a chat still worked with floating chats off");
