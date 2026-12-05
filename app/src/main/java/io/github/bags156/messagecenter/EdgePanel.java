@@ -113,7 +113,8 @@ final class EdgePanel {
     static boolean showsCount(Context c) { return prefs(c).getBoolean(COUNT, true); }
     /** Whether new messages stop popping up as banners while the panel's on (the handle shows them). Off unless you turn it on. */
     static final String HIDE_BANNERS = "edge_hide_banners";
-    static boolean hidesBanners(Context c) { return prefs(c).getBoolean(HIDE_BANNERS, false); }
+    /** While the panel is on, new messages don't pop up as banners: the panel (and its peek) shows them instead. (There's no setting for it any more.) */
+    static boolean hidesBanners(Context c) { return true; }
     static boolean overlayAllowed(Context c) { return Settings.canDrawOverlays(c); }
     static boolean showing() { return handle != null; }
     static boolean panelOpen() { return panel != null; }
