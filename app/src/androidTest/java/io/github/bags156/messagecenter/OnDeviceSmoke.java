@@ -614,6 +614,9 @@ public final class OnDeviceSmoke extends Instrumentation {
     private android.view.View editorWindow(MarkupEditor e)throws Exception{return ((android.app.Dialog)field(MarkupEditor.class,"dialog").get(e)).getWindow().getDecorView();}
     private android.graphics.RectF cropOf(MarkupEditor e)throws Exception{android.graphics.RectF[] r=new android.graphics.RectF[1];runOnMainSync(()->{try{r[0]=new android.graphics.RectF((android.graphics.RectF)field(MarkupEditor.class,"crop").get(e));}catch(Exception x){throw new RuntimeException(x);}});return r[0];}
     /** A view's place on the screen. */
+    /** Scrolls whatever list holds this view until it's all on screen (the side panel's list is short, so a row can be below the fold). */
+    private android.view.View inView(android.view.View v){runOnMainSync(()->v.requestRectangleOnScreen(new android.graphics.Rect(0,0,v.getWidth(),v.getHeight()),true));waitForIdleSync();
+        try{Thread.sleep(250);}catch(InterruptedException e){Thread.currentThread().interrupt();}return v;}
     private android.graphics.Rect placed(android.view.View v){android.graphics.Rect r=new android.graphics.Rect();runOnMainSync(()->{int[] at=new int[2];v.getLocationOnScreen(at);r.set(at[0],at[1],at[0]+v.getWidth(),at[1]+v.getHeight());});return r;}
     /** Opens the editor by tapping a picked photo in the strip, the way a finger does (left of middle, away from its ✕). */
     private MarkupEditor openEditor(PairedActivity a,String name)throws Exception{android.view.View tile=described(a,"Mark up "+name);check(tile!=null,"The picked photo "+name+" isn't in the strip");
@@ -1879,6 +1882,11 @@ public final class OnDeviceSmoke extends Instrumentation {
         java.util.function.Consumer<String> tapTab=which->{try{android.view.View open=(android.view.View)field(EdgePanel.class,"panel").get(null);android.graphics.Rect r=placed(open.findViewWithTag("tab:"+which));press(r.exactCenterX(),r.exactCenterY());}catch(Exception e){throw new RuntimeException(e);}};
         try{EdgePanel.refresh(ctx);
             check(waitUntil(()->{android.view.View bar=(android.view.View)field(EdgePanel.class,"bar").get(null);return bar!=null&&"missed".equals(bar.getTag());},3000),"The handle didn't turn green with something missed");shoot("shot-edge-green");
+            // Your own color for missed instead of green; back to green after.
+            EdgePanel.setColor(ctx,EdgePanel.MISSED_COLOR,0xff8b5cf6);
+            check(waitUntil(()->{android.view.View bar=(android.view.View)field(EdgePanel.class,"bar").get(null);return bar!=null&&bar.getBackground() instanceof android.graphics.drawable.GradientDrawable
+                &&((android.graphics.drawable.GradientDrawable)bar.getBackground()).getColor().getDefaultColor()==0xff8b5cf6;},3000),"The handle didn't use the color chosen for missed");
+            EdgePanel.setColor(ctx,EdgePanel.MISSED_COLOR,null);
             android.view.View h=(android.view.View)field(EdgePanel.class,"handle").get(null);android.graphics.Rect hr=placed(h);press(hr.exactCenterX(),hr.exactCenterY());
             check(waitUntil(EdgePanel::panelOpen,3000),"Tapping the green handle didn't open the side panel");
             if(!((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("tab:missed").isSelected())tapTab.accept("missed");
@@ -1897,7 +1905,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(missedRow.apply("edge-private")==null,"A chat snoozed privately is under Missed");
             android.widget.TextView why=(android.widget.TextView)missedRow.apply("edge-question").findViewWithTag("why");
             check(why!=null&&why.getText().toString().startsWith("No reply yet"),"The unanswered question doesn't say it's waiting for a reply");shoot("shot-edge-missed");
-            android.graphics.Rect dr=placed(missedRow.apply("edge-question").findViewWithTag("dismiss"));press(dr.exactCenterX(),dr.exactCenterY());
+            android.graphics.Rect dr=placed(inView(missedRow.apply("edge-question").findViewWithTag("dismiss")));press(dr.exactCenterX(),dr.exactCenterY());
             check(waitUntil(()->missedRow.apply("edge-question")==null,3000),"Dismissing a missed chat didn't take it off Missed");
             EdgePanel.refresh(ctx);Thread.sleep(600);check(missedRow.apply("edge-question")==null,"A dismissed chat came back without a new message");
             // Read, but not answered: it stays under Missed (and says so) until you reply.
@@ -1931,7 +1939,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             tapTab.accept("all");
             check(waitUntil(()->{android.view.View open=(android.view.View)field(EdgePanel.class,"panel").get(null);return open!=null&&viewsOf(open,android.widget.TextView.class).stream().anyMatch(t->t.isShown()&&"Hourly Already Read".contentEquals(t.getText()));},3000),"All chats doesn't list the read chat");
             android.view.View panel=(android.view.View)field(EdgePanel.class,"panel").get(null);
-            android.graphics.Rect rr=placed(labelled(panel,"Hourly Already Read"));hold(rr.exactCenterX(),rr.exactCenterY());
+            android.graphics.Rect rr=placed(inView(labelled(panel,"Hourly Already Read")));hold(rr.exactCenterX(),rr.exactCenterY());
             check(waitUntil(()->panel.findViewWithTag("remind-menu")!=null,3000),"Holding a chat in the panel didn't offer reminders");shoot("shot-edge-remind-menu");
             android.widget.TextView keep=labelled(panel,"Keep on the handle until I reply");check(keep!=null,"The reminder menu has no \"Keep on the handle until I reply\"");
             android.graphics.Rect kr=placed(keep);press(kr.exactCenterX(),kr.exactCenterY());
@@ -2115,20 +2123,26 @@ public final class OnDeviceSmoke extends Instrumentation {
                 // Closed by touching outside; opened again by a tap on the handle.
                 android.graphics.Rect pr=placed(panel);boolean left=pr.left>screen.width()/3;press(left?screen.width()*0.1f:screen.width()*0.9f,pr.bottom+40*ctx.getResources().getDisplayMetrics().density);
                 check(waitUntil(()->!EdgePanel.panelOpen()&&EdgePanel.showing(),3000),"Touching outside didn't close the side panel");
-                // Moved anywhere: held and dragged toward the middle of the left half, it stays where it's let go.
+                // Moved: held and dragged most of the way left (and down), it lands on the left edge at that height, never mid-screen.
                 float dp=ctx.getResources().getDisplayMetrics().density;
-                h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));float toX=screen.width()*0.3f,toY=h.exactCenterY()+90*dp;
+                h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));float toX=screen.width()*0.2f,toY=h.exactCenterY()+90*dp;
                 holdAndSlide(h.exactCenterX(),h.exactCenterY(),toX,toY);
-                check(waitUntil(()->EdgePanel.showing()&&!EdgePanel.onRight(ctx)&&EdgePanel.insetShare(ctx)>0,3000),"Dragging the handle to the left half didn't leave it there ("+prefs.getAll().get(EdgePanel.SIDE)+", "+prefs.getAll().get(EdgePanel.IN)+")");
+                check(waitUntil(()->EdgePanel.showing()&&!EdgePanel.onRight(ctx),3000),"Dragging the handle most of the way left didn't put it on the left edge ("+prefs.getAll().get(EdgePanel.SIDE)+")");
                 Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));
-                check(Math.abs(h.exactCenterX()-toX)<24*dp&&Math.abs(h.exactCenterY()-toY)<24*dp,"The handle isn't where it was dropped ("+h+" vs "+toX+","+toY+")");shoot("shot-edge-moved");
+                check(h.left<=screen.left+2&&Math.abs(h.exactCenterY()-toY)<24*dp,"The handle isn't on the left edge at the height it was dropped ("+h+" vs y "+toY+")");shoot("shot-edge-moved");
                 // A plain drag down moves it too (no hold needed), and opening by a tap works where it is now.
                 int spotBefore=EdgePanel.spot(ctx);slide(h.exactCenterX(),h.exactCenterY(),h.exactCenterX(),h.exactCenterY()+120*dp);
                 check(waitUntil(()->EdgePanel.showing()&&EdgePanel.spot(ctx)>spotBefore,3000),"Dragging the handle down didn't move it");
-                // Let go near the right edge, it sits flush with it.
-                Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));holdAndSlide(h.exactCenterX(),h.exactCenterY(),screen.right-8*dp,h.exactCenterY());
-                check(waitUntil(()->EdgePanel.showing()&&EdgePanel.onRight(ctx)&&EdgePanel.insetShare(ctx)==0,3000),"Letting go of the handle near the right edge didn't put it on that edge");
+                // Taken most of the way right, it's on the right edge.
+                Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));holdAndSlide(h.exactCenterX(),h.exactCenterY(),screen.width()*0.8f,h.exactCenterY());
+                check(waitUntil(()->EdgePanel.showing()&&EdgePanel.onRight(ctx),3000),"Taking the handle most of the way right didn't put it on the right edge");
                 Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));check(h.right>=screen.right-2,"The handle isn't flush with the right edge ("+h+")");
+                // Held a moment too long before swiping in: it opens and stays put, rather than being left in the middle.
+                int spotNow=EdgePanel.spot(ctx);android.graphics.Rect was=h;holdAndSlide(h.exactCenterX(),h.exactCenterY(),screen.width()*0.45f,h.exactCenterY()+20*dp);
+                check(waitUntil(EdgePanel::panelOpen,3000),"A swipe in after holding the handle didn't open the side panel");
+                check(EdgePanel.onRight(ctx)&&EdgePanel.spot(ctx)==spotNow,"A swipe in after holding the handle moved it");
+                EdgePanel.close();check(waitUntil(()->!EdgePanel.panelOpen()&&EdgePanel.showing(),3000),"The side panel didn't close");
+                Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));check(Math.abs(h.exactCenterY()-was.exactCenterY())<4*dp&&h.right>=screen.right-2,"The handle didn't go back to its spot after a swipe in ("+h+" vs "+was+")");
                 press(h.exactCenterX(),h.exactCenterY());
                 check(waitUntil(EdgePanel::panelOpen,3000),"Tapping the handle didn't open the side panel");
                 android.widget.TextView chatLabel=labelled((android.view.View)field(EdgePanel.class,"panel").get(null),"Hourly Waiting");check(chatLabel!=null,"Unread chat missing when the panel opened by a tap");
@@ -2163,7 +2177,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         Outbox out=new Outbox(ctx);Drafts drafts=new Drafts(ctx);FloatingChatActivity window=null;
         android.app.Instrumentation.ActivityMonitor monitor=addMonitor(FloatingChatActivity.class.getName(),null,false);
         try{
-            float[] at=middle(row);press(at[0],at[1]);window=(FloatingChatActivity)waitForMonitorWithTimeout(monitor,6000);
+            float[] at=middle(inView(row));press(at[0],at[1]);window=(FloatingChatActivity)waitForMonitorWithTimeout(monitor,6000);
             check(window!=null,"Tapping the unread row didn't open a floating reply window");waitForIdleSync();
             FloatingChatActivity first=window;
             check(waitUntil(()->first.getWindow().getDecorView().isLaidOut()&&first.hasWindowFocus(),3000),"Reply popup didn't finish opening");

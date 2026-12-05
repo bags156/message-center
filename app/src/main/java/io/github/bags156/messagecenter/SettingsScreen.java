@@ -240,12 +240,13 @@ final class SettingsScreen {
                 EdgePanel.setEnabled(host,on);if(on&&!EdgePanel.overlayAllowed(host)){host.toast("Allow Message Center to display over other apps for the side panel.");askOverlay();}settings();});
             if(edgeOn){
                 if(!overlay)settingRow(remind,R.drawable.ic_chat,0xffef4444,"Show above other apps","The side panel needs this to appear over your other apps","Allow",this::askOverlay);
-                settingSwitch(remind,R.drawable.ic_bell,0xff16a34a,"Missed messages","The handle turns green when something from the past week is unread, or someone asked you something and you haven't replied in a few hours. They're under Missed at the top of the panel, where you can dismiss them. Hold a chat in the panel to be reminded later.",EdgeReminders.missed(host),on->{host.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putBoolean(EdgeReminders.MISSED,on).apply();EdgePanel.refresh(host);});
+                settingSwitch(remind,R.drawable.ic_bell,0xff16a34a,"Missed messages","The handle turns green (or your color) when something from the past week is unread, or someone asked you something and you haven't replied in a few hours. They're under Missed at the top of the panel, where you can dismiss them. Hold a chat in the panel to be reminded later.",EdgeReminders.missed(host),on->{host.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putBoolean(EdgeReminders.MISSED,on).apply();EdgePanel.refresh(host);});
                 settingSwitch(remind,R.drawable.ic_eye,0xfff59e0b,"Peek at new texts","The handle slides out the name and first words of a new text for a few seconds. Not while your phone is locked, or when notifications hide the message.",EdgeReminders.peek(host),on->host.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putBoolean(EdgeReminders.PEEK,on).apply());
                 settingSwitch(remind,R.drawable.ic_chat,0xff3b82f6,"Show unread count","The number of unread chats on the handle. Off, the handle still brightens when something's unread.",EdgePanel.showsCount(host),on->EdgePanel.setShowsCount(host,on));
                 settingSwitch(remind,R.drawable.ic_notification,0xff64748b,"Hide pop-up banners","While the side panel is on, new messages sound and wait in the notification shade without popping up over what you're doing; the handle turns green for them. In the car they still pop up, for Android Auto.",EdgePanel.hidesBanners(host),on->host.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putBoolean(EdgePanel.HIDE_BANNERS,on).apply());
-                String where=(EdgePanel.onRight(host)?"Right":"Left")+(EdgePanel.insetShare(host)>0?", in from the edge":"");
-                settingRow(remind,R.drawable.ic_settings,0xff14b8a6,"Side panel position","Drag the handle anywhere. Let go near an edge and it sits flush with it, where Back still works along the rest of that edge.",where,()->host.menuSheet("Side panel position",
+                settingRow(remind,R.drawable.ic_palette,0xffec4899,"Side panel colors","The handle's color when something's missed, when something's unread, and when there's nothing new",edgeColorName(EdgePanel.MISSED_COLOR)+" · "+edgeColorName(EdgePanel.UNREAD_COLOR)+" · "+edgeColorName(EdgePanel.IDLE_COLOR),this::chooseEdgeColors);
+                String where=EdgePanel.onRight(host)?"Right edge":"Left edge";
+                settingRow(remind,R.drawable.ic_settings,0xff14b8a6,"Side panel position","Drag the handle up or down its edge, or most of the way across to switch edges. It always lands on an edge, so it stays out of your way; Back still works along the rest of that edge.",where,()->host.menuSheet("Side panel position",
                     java.util.Arrays.asList("Right edge","Left edge","Put it back where it started"),java.util.Arrays.<Runnable>asList(()->{EdgePanel.setSide(host,true);settings();},()->{EdgePanel.setSide(host,false);settings();},()->{EdgePanel.resetSpot(host);host.toast("The handle is back on the right edge, a third of the way down.");settings();})));
             }
             int nudge=Nudges.minutes(host);
@@ -357,6 +358,32 @@ final class SettingsScreen {
                 if(!ChatHeads.allowed(host)){host.toast("Allow Message Center to display over other apps for chat heads.");askOverlay();}},
             ()->{host.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putString(ChatHeads.STYLE,ChatHeads.OFF).apply();PairedService.floatingStyleChanged(host);settings();
                 if(!EdgePanel.enabled(host))host.toast("Floating chats are off. Turn on the side panel below to see who's waiting on its handle.");}));}
+    /** Colors you can choose for the side panel's handle. */
+    private static final String[] EDGE_COLOR_NAMES={"Green","Blue","Purple","Pink","Red","Orange","Yellow","Teal","White","Gray"};
+    private static final int[] EDGE_COLORS={0xff22c55e,0xff3b82f6,0xff8b5cf6,0xffec4899,0xffef4444,0xfff97316,0xfffacc15,0xff14b8a6,0xffffffff,0xffa8b0bc};
+    String edgeColorName(String which){int c=EdgePanel.color(host,which);for(int i=0;i<EDGE_COLORS.length;i++)if(EDGE_COLORS[i]==c)return EDGE_COLOR_NAMES[i];return "Custom";}
+    /** Settings → Notifications → Side panel colors: missed, unread and nothing new, each with its color. */
+    void chooseEdgeColors(){LinearLayout list=host.vertical();android.app.Dialog[] dialog=new android.app.Dialog[1];
+        TextView heading=host.text("Side panel colors",18,host.ink,true);heading.setPadding(host.dp(8),0,host.dp(8),host.dp(6));list.addView(heading);
+        TextView sub=host.text("The handle shows these, and the panel uses them for missed and unread chats.",13,host.muted,false);sub.setPadding(host.dp(8),0,host.dp(8),host.dp(8));list.addView(sub);
+        String[] keys={EdgePanel.MISSED_COLOR,EdgePanel.UNREAD_COLOR,EdgePanel.IDLE_COLOR};String[] labels={"Something's missed","Something's unread","Nothing new"};
+        for(int i=0;i<keys.length;i++){String key=keys[i],label=labels[i];LinearLayout r=host.row();r.setPadding(host.dp(16),host.dp(10),host.dp(16),host.dp(10));PairedActivity.pressable(r);r.setTag("edge-color:"+key);
+            View swatch=new View(host);swatch.setBackground(host.oval(EdgePanel.color(host,key)));r.addView(swatch,new LinearLayout.LayoutParams(host.dp(28),host.dp(28)));
+            TextView name=host.text(label,16,host.ink,false);name.setPadding(host.dp(16),0,0,0);r.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+            r.addView(host.text(edgeColorName(key),14,host.muted,false));r.setContentDescription(label+": "+edgeColorName(key));
+            r.setOnClickListener(v->{dialog[0].dismiss();chooseEdgeColor(key,label);});list.addView(r);}
+        TextView reset=host.text("Use the usual colors",15,0xff3b82f6,true);reset.setPadding(host.dp(16),host.dp(14),host.dp(16),host.dp(10));PairedActivity.pressable(reset);
+        reset.setOnClickListener(v->{for(String k:keys)EdgePanel.setColor(host,k,null);dialog[0].dismiss();settings();});list.addView(reset);
+        dialog[0]=host.sheet(list);}
+    void chooseEdgeColor(String key,String label){LinearLayout list=host.vertical();android.app.Dialog[] dialog=new android.app.Dialog[1];
+        TextView heading=host.text(label,18,host.ink,true);heading.setPadding(host.dp(8),0,host.dp(8),host.dp(6));list.addView(heading);
+        int now=EdgePanel.color(host,key);
+        for(int i=0;i<EDGE_COLORS.length;i++){int value=EDGE_COLORS[i];String name=EDGE_COLOR_NAMES[i];LinearLayout r=host.row();r.setPadding(host.dp(16),host.dp(10),host.dp(16),host.dp(10));PairedActivity.pressable(r);r.setTag("edge-pick:"+name);
+            View swatch=new View(host);GradientDrawable sw=host.oval(value);sw.setStroke(Math.max(1,host.dp(1)),0x33808080);swatch.setBackground(sw);r.addView(swatch,new LinearLayout.LayoutParams(host.dp(28),host.dp(28)));
+            TextView t=host.text(name,16,host.ink,value==now);t.setPadding(host.dp(16),0,0,0);r.addView(t,new LinearLayout.LayoutParams(0,-2,1));
+            if(value==now)r.addView(host.text("✓",18,host.ink,true));r.setContentDescription(name+(value==now?", chosen":""));
+            r.setOnClickListener(v->{EdgePanel.setColor(host,key,value);dialog[0].dismiss();settings();chooseEdgeColors();});list.addView(r);}
+        dialog[0]=host.sheet(list);}
     void askOverlay(){try{host.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+host.getPackageName())));}catch(Exception e){host.toast("Open Settings → Apps → Message Center → Display over other apps.");}}
     /** Settings → Notifications, with chat heads on: how see-through they are, the permission, and which chats float. */
     void chatHeadSettings(LinearLayout content){LinearLayout group=settingsGroup(content,"Chat heads");

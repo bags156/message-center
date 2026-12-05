@@ -31,24 +31,20 @@ final class EdgePanelPlan {
         return Math.hypot(dx, dy) >= moveAt ? MOVE : NONE;
     }
 
-    /** Where the handle ended up after a drag, across the screen: which half it's in, and how far in from that edge. */
-    static final class Across {
-        final boolean right; final int inset;
-        Across(boolean right, int inset) { this.right = right; this.inset = inset; }
-    }
     /**
-     * Its left side at left: on the side of the screen its middle is on, and flush with that edge when
-     * let go within snap of it (otherwise right where it was dropped).
+     * Which edge the handle lands on when let go, its left side at left: the other edge only once it's
+     * most of the way there (its middle in the third of the screen by that edge), otherwise its own.
      */
-    static Across across(int left, int width, int screenWidth, int snap) {
+    static boolean landsOnRight(boolean right, int left, int width, int screenWidth) {
         left = Math.max(0, Math.min(screenWidth - width, left));
-        boolean right = left + width / 2f > screenWidth / 2f;
-        int inset = right ? screenWidth - width - left : left;
-        return new Across(right, inset <= snap ? 0 : inset);
+        float middle = left + width / 2f;
+        return right ? middle > screenWidth / 3f : middle > screenWidth * 2f / 3f;
     }
-    /** How far in from its edge, in thousandths of the screen's width (so it stays put when the phone turns). */
-    static int insetShare(int inset, int screenWidth) { return screenWidth <= 0 ? 0 : Math.max(0, Math.min(500, Math.round(inset * 1000f / screenWidth))); }
-    static int inset(int share, int width, int screenWidth) { return Math.max(0, Math.min(screenWidth - width, Math.round(share * screenWidth / 1000f))); }
+    /** A move that was really a swipe in: far enough in from its edge, and more sideways than up or down. */
+    static boolean meantToOpen(boolean right, float dx, float dy, float min) {
+        float in = right ? -dx : dx;
+        return in >= min && in > Math.abs(dy);
+    }
 
     /** The panel opens beside the handle, kept on screen. */
     static int panelInset(int handleInset, int panelWidth, int screenWidth, int margin) {
