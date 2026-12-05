@@ -2911,6 +2911,13 @@ public final class OnDeviceSmoke extends Instrumentation {
                 for(String f:new String[]{"translatingOutgoing","sendingText"})try{why.append(" ").append(f).append("=").append(field(f).get(activity));}catch(Exception ignored){}
                 why.append(" checkTranslation=").append(new ChatSettings(ctx).checkTranslation("quality-chat")).append(" quality=").append(QualityTranslation.enabled(ctx));
                 for(String t:new String[]{"Translating","Sending","Tap to undo","Not translated","Waiting"}){android.view.accessibility.AccessibilityNodeInfo n=onScreenContaining(t);if(n!=null)why.append(" shown[").append(n.getText()).append(",visible=").append(n.isVisibleToUser()).append("]");}
+                // In the activity itself: any text saying Translating, whether it's shown, and whether the chat can still scroll down to it.
+                java.util.ArrayList<android.view.View> labels=new java.util.ArrayList<>();runOnMainSync(()->activity.getWindow().getDecorView().findViewsWithText(labels,"Translating",android.view.View.FIND_VIEWS_WITH_TEXT));
+                for(android.view.View v:labels){android.graphics.Rect r=new android.graphics.Rect();boolean on=v.getGlobalVisibleRect(r);why.append(" view[").append(((android.widget.TextView)v).getText()).append(",shown=").append(v.isShown()).append(",onScreen=").append(on).append(",").append(r.toShortString()).append("]");}
+                Object list=null;for(String f:new String[]{"messageList","messagesScroll","thread","scroll"})try{list=field(f).get(activity);break;}catch(Exception ignored){}
+                if(list instanceof android.view.View)why.append(" listCanScrollDown=").append(((android.view.View)list).canScrollVertically(1));
+                why.append(" activeWindow=").append(getUiAutomation().getRootInActiveWindow()==null?"none":String.valueOf(getUiAutomation().getRootInActiveWindow().getPackageName()));
+                for(android.view.accessibility.AccessibilityWindowInfo w:getUiAutomation().getWindows())why.append(" window[").append(w.getType()).append(",").append(w.getTitle()).append("]");
                 shoot("shot-quality-translating-missing");
                 check(false,"A message being translated doesn't say so:"+why);}
             shoot("shot-quality-translating");
