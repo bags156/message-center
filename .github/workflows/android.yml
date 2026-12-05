@@ -92,6 +92,8 @@ jobs:
           path: app/src/main/jniLibs/*/libmessage-quality.so
           key: quality-native-ndk28-${{ hashFiles('quality-native/*.cpp', 'quality-native/*.h', 'quality-native/CMakeLists.txt', 'tools/fetch_quality_engine.sh', 'tools/build_quality_engine.sh') }}
       - name: Test, lint, and build Android APK
+        env:
+          GIPHY_KEY: ${{ secrets.GIPHY_KEY }}
         run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Verify native libraries for 16 KB Android pages
         run: python3 tools/check_apk_native_alignment.py app/build/outputs/apk/release/app-release-unsigned.apk

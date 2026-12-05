@@ -15,6 +15,8 @@ android {
         versionName appVersion.versionName
         testInstrumentationRunner 'io.github.bags156.messagecenter.OnDeviceSmoke'
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
+        // GIF search's GIPHY key, from the repository secret GIPHY_KEY. Empty in a build without it: the app then asks for one.
+        buildConfigField 'String', 'GIPHY_KEY', "\"${(System.getenv('GIPHY_KEY') ?: '').replaceAll('[^A-Za-z0-9]', '')}\""
     }
     buildFeatures { buildConfig true }
     buildTypes { release { minifyEnabled false } }

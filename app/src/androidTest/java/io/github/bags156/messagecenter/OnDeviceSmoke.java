@@ -107,10 +107,17 @@ public final class OnDeviceSmoke extends Instrumentation {
                 if(w.equals("+2"))more[0]=true;if(w.equals("Here are the pics"))texts[0]=true;if(w.equals("That's all of them"))texts[1]=true;}});
             check(more[0],"The album doesn't show +2 for the photos past the first four");
             check(texts[0]&&texts[1],"The texts before and after the photos went missing from the chat");shoot("shot-photo-album");
-            // GIFs: the button beside ⊕ asks for a GIPHY key first; with one, the sheet opens and credits GIPHY.
-            String keyWas=GifSearch.key(ctx);GifSearch.setKey(ctx,"");
+            // GIFs: with the app's own key, the button beside ⊕ opens GIPHY's trending GIFs straight away (which checks the
+            // key works); without one, it explains how to set one up. With a key GIPHY won't take, the sheet says so.
+            String keyWas=GifSearch.ownKey(ctx);GifSearch.setKey(ctx,"");
             try{runOnMainSync(()->{for(android.view.View v:viewsOf(a.getWindow().getDecorView(),android.view.View.class))if("gif-button".equals(v.getTag()))v.performClick();});
-                check(waitForText("Get a free key",4000,true),"The GIF button didn't explain how to set up GIF search");shoot("shot-gif-key");pressText("Cancel");
+                if(GifSearch.builtIn()){
+                    check(waitUntil(()->field("shownGifSheet").get(a)!=null,3000),"The GIF button didn't open the GIFs");
+                    android.view.View trending=((android.app.Dialog)field("shownGifSheet").get(a)).getWindow().getDecorView();
+                    check(waitUntil(()->trending.findViewWithTag("gif")!=null||!String.valueOf(((android.widget.TextView)trending.findViewWithTag("gif-status")).getText()).startsWith("Loading"),20000)&&trending.findViewWithTag("gif")!=null,
+                        "The app's GIPHY key didn't bring up trending GIFs ("+((android.widget.TextView)trending.findViewWithTag("gif-status")).getText()+")");
+                    Thread.sleep(1500);shoot("shot-gif-trending");runOnMainSync(()->{try{((android.app.Dialog)field("shownGifSheet").get(a)).dismiss();}catch(Exception x){throw new RuntimeException(x);}});}
+                else{check(waitForText("Get a free key",4000,true),"The GIF button didn't explain how to set up GIF search");shoot("shot-gif-key");pressText("Cancel");}
                 GifSearch.setKey(ctx,"check-not-a-real-key");runOnMainSync(()->{try{PairedActivity.class.getDeclaredMethod("gifSheet").invoke(a);}catch(Exception x){throw new RuntimeException(x);}});
                 check(waitUntil(()->field("shownGifSheet").get(a)!=null,3000),"The GIF sheet didn't open");
                 android.view.View sheet=((android.app.Dialog)field("shownGifSheet").get(a)).getWindow().getDecorView();
