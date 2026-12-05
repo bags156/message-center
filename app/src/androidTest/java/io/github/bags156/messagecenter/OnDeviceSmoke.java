@@ -1907,6 +1907,24 @@ public final class OnDeviceSmoke extends Instrumentation {
                 .put("messageStatus",new JSONObject().put("status","OUTGOING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","On my way")))),0,true);
             EdgePanel.refresh(ctx);
             check(waitUntil(()->missedRow.apply("hourly-unread")==null,3000),"Replying didn't take a chat off Missed");
+            // Reactions aren't something to answer: theirs to your message doesn't put a chat under Missed, and yours to theirs answers it, as does a reply still on its way.
+            java.util.function.Predicate<String> isMissed=id->{try{for(Object x:(java.util.List<?>)field(EdgePanel.class,"missedList").get(null))if(id.equals(field(x.getClass(),"id").get(x)))return true;return false;}catch(Exception e){throw new RuntimeException(e);}};
+            long rx=System.currentTimeMillis();Outbox rxBox=new Outbox(ctx);String[] rxChats={"rx-control","rx-tapback","rx-reacted","rx-pending"};
+            for(String rid:rxChats){store.chat(new JSONObject("{conversationID:'"+rid+"',name:'Rx "+rid+"',status:'ACTIVE',unread:true,participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'rx-person',number:'+15550106666'},fullName:'Rx Person'}]}").put("lastMessageTimestamp",(rx-60_000)*1000));settings.setMarkedUnread(rid,true);}
+            java.util.function.BiConsumer<String,JSONObject[]> addTo=(rid,ms)->{for(JSONObject m:ms)try{store.message(m.put("conversationID",rid),0,true);}catch(Exception e){throw new RuntimeException(e);}};
+            java.util.function.Function<Object[],JSONObject> rxMsg=v->{try{return new JSONObject().put("messageID",(String)v[0]).put("participantID",(String)v[1]).put("timestamp",((Long)v[2])*1000)
+                .put("messageStatus",new JSONObject().put("status","me".equals(v[1])?"OUTGOING_COMPLETE":"INCOMING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",(String)v[3]))));}catch(Exception e){throw new RuntimeException(e);}};
+            addTo.accept("rx-control",new JSONObject[]{rxMsg.apply(new Object[]{"rx-c1","rx-person",rx-120_000L,"Are you coming tonight?"})});
+            addTo.accept("rx-tapback",new JSONObject[]{rxMsg.apply(new Object[]{"rx-t1","rx-person",rx-300_000L,"Want to grab lunch?"}),rxMsg.apply(new Object[]{"rx-t2","me",rx-200_000L,"Can't all make it today"}),rxMsg.apply(new Object[]{"rx-t3","rx-person",rx-100_000L,"Laughed at \u201cCan't all make it today\u201d"})});
+            JSONObject rxTheirs=rxMsg.apply(new Object[]{"rx-r1","rx-person",rx-100_000L,"Did you see the game?"});rxTheirs.put("reactions",new org.json.JSONArray().put(new JSONObject().put("data",new JSONObject().put("type","LIKE")).put("participantIDs",new org.json.JSONArray().put("me"))));
+            addTo.accept("rx-reacted",new JSONObject[]{rxTheirs});
+            addTo.accept("rx-pending",new JSONObject[]{rxMsg.apply(new Object[]{"rx-p1","rx-person",rx-100_000L,"Call me when you can"})});String pendingId=rxBox.add("rx-pending","Will do","",60_000).optString("id");
+            try{EdgePanel.refresh(ctx);
+                check(waitUntil(()->isMissed.test("rx-control"),3000),"An unread question isn't under Missed");
+                check(!isMissed.test("rx-tapback"),"A reaction to your message put the chat under Missed");
+                check(!isMissed.test("rx-reacted"),"A message you reacted to is still under Missed");
+                check(!isMissed.test("rx-pending"),"A message you've answered (the reply still on its way) is still under Missed");
+            }finally{rxBox.remove(pendingId);for(String rid:rxChats){settings.setMarkedUnread(rid,false);store.deleteChat(rid);}EdgePanel.refresh(ctx);}
             store.deleteMessage("hourly-answer");settings.setMarkedUnread("hourly-unread",true);store.chat(store.chat("hourly-unread").put("unread",true));EdgePanel.refresh(ctx);
             check(waitUntil(()->missedRow.apply("hourly-unread")!=null,3000),"Missed didn't take a chat back when it was unread again");waitForIdleSync();Thread.sleep(300);
             // Held on All chats: stays under Missed until you reply, with a bell on its row.
