@@ -1,6 +1,10 @@
-Message Center 1.5.121.
+Message Center 1.5.122.
 
-- Photos sent together show as one album in the chat, like on an iPhone. Separate photo messages from the same person, sent within a few minutes of each other with no text, become one tile. It's two side by side, three, or four with "+N" for the rest. Tap any photo to open it full screen, then swipe sideways through the whole batch and the rest of the chat's photos. Hold a photo for that photo's own options.
-- A photo with a reaction, or one that failed to send, still shows on its own so you can see the reaction or retry it.
+- Missed now holds everything from the past week that's waiting on you, until you reply, react or tap its ×:
+  - It counts whether or not you've read it, and groups count too. Before, it only counted unread messages, questions after 3 hours, and group messages that mentioned you.
+  - Read messages say "Read, not answered", and questions say "No reply yet".
+  - Muted and snoozed chats, and automated senders like your carrier's short codes, are still left out.
+- Hide pop-up banners now also covers chats with their own notification settings, like ones marked Priority. Those used to keep popping up alongside the panel. They keep their own sound and vibration.
+- The side panel's handle no longer goes missing. If the panel or a peek closed in an unusual way, the handle could stay hidden until you locked the phone. It now comes back as soon as nothing is covering it, and it's checked whenever the screen turns on or you unlock.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.

@@ -170,7 +170,7 @@ final class EdgePanel {
     /** Counts again (and redraws an open panel). Cheap; called when chats change. Any thread. */
     static void refresh(Context context) {
         Context c = context.getApplicationContext();
-        if (handle == null && panel == null) return;
+        if (handle == null && panel == null) { reattach(c); return; }
         reads.execute(() -> {
             List<JSONObject> chats = new ArrayList<>(); int loud = 0, all = 0;
             Map<String, Bitmap> f = new HashMap<>(); Map<String, Preview> l = new HashMap<>(); List<String[]> todo = new ArrayList<>(); List<String> unknown = new ArrayList<>();
@@ -196,8 +196,8 @@ final class EdgePanel {
                         JSONObject m = lastWord(store, chat, id);
                         long at = m == null ? PairedProtocol.time(chat) : Math.max(PairedProtocol.time(m), 1);
                         boolean incoming = m != null && !PairedProtocol.outgoing(m, chat) && !answered(chat, m, outbox);
-                        // Automated senders (short codes like your carrier's) and groups that aren't talking to you don't count as missed.
-                        boolean leftOut = quiet || automated(chat, settings) || (incoming && Avatars.isGroup(chat) && !toYou(c, store, chat, m));
+                        // Automated senders (short codes like your carrier's, which can't be answered) don't count as missed.
+                        boolean leftOut = quiet || automated(chat, settings);
                         // Unread only counts when they have the last word: not for a reaction to your message, or one you've answered.
                         facts.add(new EdgePanelPlan.Facts(id, isUnread && (m == null || incoming), leftOut, incoming, at, m == null ? "" : CarReading.words(m),
                             dismissed.getOrDefault(id, 0L), reminders.getOrDefault(id, 0L), wasMissed.getOrDefault(id, 0L)));
@@ -237,7 +237,7 @@ final class EdgePanel {
             main.post(() -> {
                 boolean changed = !next.equals(drawn);
                 conversations = chats; faces = f; lines = l; count = counted; unread = total; bells = reminded;
-                missedList = missing; missedChats = missingChats; showCount();
+                missedList = missing; missedChats = missingChats; showCount(); heal();
                 if (peek != null && peeking != null) updatePeek();
                 if (panel != null && changed) redraw(c);
             });
@@ -294,15 +294,6 @@ final class EdgePanel {
         if (settings.pinned(chat) || Avatars.isGroup(chat)) return false;
         JSONObject other = PairedProtocol.other(chat);
         return other != null && !PairedProtocol.known(other) && SmartText.shortCodeSender(PairedProtocol.number(other));
-    }
-    /** A group message for you: it mentions you, or replies to something you said. */
-    private static boolean toYou(Context c, PairedStore store, JSONObject chat, JSONObject m) {
-        try {
-            if (ChatText.mentions(PairedProtocol.text(m), PairedService.mentionNames(c, chat))) return true;
-            String target = ReplyReferences.primary(m);
-            JSONObject said = target.isEmpty() ? null : store.message(target);
-            return said != null && PairedProtocol.outgoing(said, chat);
-        } catch (Exception e) { return false; }
     }
 
     /** The chat's photo as the inbox shows it (a group's own photo or its members'), or a colored initial; round. */
@@ -463,7 +454,32 @@ final class EdgePanel {
         p.y = EdgePanelPlan.top(screenH, safe.top, safe.bottom, h, spot(c));
         p.setTitle("Message Center unread side panel handle");
         try { windows.addView(root, p); handle = root; showCount(); }
-        catch (RuntimeException e) { handle = null; Diagnostics.note("Side panel handle unavailable: " + e.getClass().getSimpleName()); }
+        catch (RuntimeException e) {
+            handle = null; Diagnostics.note("Side panel handle unavailable: " + e.getClass().getSimpleName());
+            // Android can refuse it for a moment (while another app hides overlays, say): try again shortly, a few times.
+            if (attachTries++ < 5) main.postDelayed(() -> { if (handle == null && watcher != null) show(c); }, 3000L * attachTries);
+            return;
+        }
+        attachTries = 0;
+    }
+
+    private static int attachTries;
+    private static long reattachedAt;
+    /** The handle should be up (the panel's on) but isn't: put it back, at most every half minute. */
+    private static void reattach(Context c) {
+        if (watcher == null) return; // turned off or taken down on purpose
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - reattachedAt < 30_000L) return;
+        reattachedAt = now; attachTries = 0; show(c);
+    }
+    /**
+     * The handle hides while the panel or a peek is out. If either went away without closing (Android
+     * removed its window, say), the handle would stay hidden; this brings it back. Main thread.
+     */
+    private static void heal() {
+        if (panel != null && !panel.isAttachedToWindow()) closePanel();
+        if (peek != null && !peek.isAttachedToWindow()) closePeek();
+        if (handle != null && panel == null && peek == null && handle.getVisibility() != View.VISIBLE) handle.setVisibility(View.VISIBLE);
     }
 
     private static void detachHandle() {
@@ -1019,9 +1035,13 @@ final class EdgePanel {
     private static void watch(Context c) {
         if (watcher != null) return;
         watcher = new BroadcastReceiver() { @Override public void onReceive(Context context, Intent intent) {
-            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) closePanel(); else show(c);
+            String what = intent.getAction();
+            if (Intent.ACTION_SCREEN_OFF.equals(what)) closePanel();
+            // Screen on or unlocked: the handle's back if anything had left it hidden or gone.
+            else if (Intent.ACTION_SCREEN_ON.equals(what) || Intent.ACTION_USER_PRESENT.equals(what)) { if (handle == null && panel == null) { attachTries = 0; show(c); } else heal(); }
+            else show(c);
         }};
-        IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_OFF); f.addAction(Intent.ACTION_CONFIGURATION_CHANGED);
+        IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_OFF); f.addAction(Intent.ACTION_CONFIGURATION_CHANGED); f.addAction(Intent.ACTION_SCREEN_ON); f.addAction(Intent.ACTION_USER_PRESENT);
         c.registerReceiver(watcher, f, Context.RECEIVER_NOT_EXPORTED);
     }
 

@@ -1914,11 +1914,11 @@ public final class OnDeviceSmoke extends Instrumentation {
             if(!((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("tab:missed").isSelected())tapTab.accept("missed");
             check(waitUntil(()->missedRow.apply("hourly-unread")!=null&&missedRow.apply("edge-question")!=null,3000),"Missed doesn't show the unread chat and the unanswered question");
             check(missedRow.apply("hourly-read")==null,"A read chat with nothing to answer is under Missed");
-            // As tall as what it shows: Missed (a few chats) is shorter than All chats; switching tabs keeps the top in place.
+            // As tall as what it shows, up to its most (Missed holds more now, so both tabs can be at it); switching tabs keeps the top in place.
             android.view.WindowManager.LayoutParams onMissed=(android.view.WindowManager.LayoutParams)((android.view.View)field(EdgePanel.class,"panel").get(null)).getLayoutParams();
             int missedHeight=onMissed.height,missedTop=onMissed.y;
             tapTab.accept("all");
-            check(waitUntil(()->((android.view.View)field(EdgePanel.class,"panel").get(null)).getLayoutParams().height>missedHeight,3000),"The side panel didn't grow to fit All chats ("+missedHeight+")");
+            check(waitUntil(()->((android.view.View)field(EdgePanel.class,"panel").get(null)).getLayoutParams().height>=missedHeight,3000),"The side panel shrank for All chats ("+missedHeight+")");
             android.view.WindowManager.LayoutParams onAll=(android.view.WindowManager.LayoutParams)((android.view.View)field(EdgePanel.class,"panel").get(null)).getLayoutParams();
             android.graphics.Rect wholeScreen=ctx.getSystemService(android.view.WindowManager.class).getCurrentWindowMetrics().getBounds();
             check(onAll.y<=missedTop&&onAll.y+onAll.height<=wholeScreen.height(),"Growing for All chats moved the side panel down or off the screen ("+onAll.y+"+"+onAll.height+")");
@@ -1939,7 +1939,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(waitUntil(()->missedRow.apply("hourly-unread")==null,3000),"Replying didn't take a chat off Missed");
             // Reactions aren't something to answer: theirs to your message doesn't put a chat under Missed, and yours to theirs answers it, as does a reply still on its way.
             java.util.function.Predicate<String> isMissed=id->{try{for(Object x:(java.util.List<?>)field(EdgePanel.class,"missedList").get(null))if(id.equals(field(x.getClass(),"id").get(x)))return true;return false;}catch(Exception e){throw new RuntimeException(e);}};
-            long rx=System.currentTimeMillis();Outbox rxBox=new Outbox(ctx);String[] rxChats={"rx-control","rx-tapback","rx-reacted","rx-pending"};
+            long rx=System.currentTimeMillis();Outbox rxBox=new Outbox(ctx);String[] rxChats={"rx-control","rx-tapback","rx-reacted","rx-pending","rx-group"};
             for(String rid:rxChats){store.chat(new JSONObject("{conversationID:'"+rid+"',name:'Rx "+rid+"',status:'ACTIVE',unread:true,participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'rx-person',number:'+15550106666'},fullName:'Rx Person'}]}").put("lastMessageTimestamp",(rx-60_000)*1000));settings.setMarkedUnread(rid,true);}
             java.util.function.BiConsumer<String,JSONObject[]> addTo=(rid,ms)->{for(JSONObject m:ms)try{store.message(m.put("conversationID",rid),0,true);}catch(Exception e){throw new RuntimeException(e);}};
             java.util.function.Function<Object[],JSONObject> rxMsg=v->{try{return new JSONObject().put("messageID",(String)v[0]).put("participantID",(String)v[1]).put("timestamp",((Long)v[2])*1000)
@@ -1948,12 +1948,16 @@ public final class OnDeviceSmoke extends Instrumentation {
             addTo.accept("rx-tapback",new JSONObject[]{rxMsg.apply(new Object[]{"rx-t1","rx-person",rx-300_000L,"Want to grab lunch?"}),rxMsg.apply(new Object[]{"rx-t2","me",rx-200_000L,"Can't all make it today"}),rxMsg.apply(new Object[]{"rx-t3","rx-person",rx-100_000L,"Laughed at \u201cCan't all make it today\u201d"})});
             JSONObject rxTheirs=rxMsg.apply(new Object[]{"rx-r1","rx-person",rx-100_000L,"Did you see the game?"});rxTheirs.put("reactions",new org.json.JSONArray().put(new JSONObject().put("data",new JSONObject().put("type","LIKE")).put("participantIDs",new org.json.JSONArray().put("me"))));
             addTo.accept("rx-reacted",new JSONObject[]{rxTheirs});
-            addTo.accept("rx-pending",new JSONObject[]{rxMsg.apply(new Object[]{"rx-p1","rx-person",rx-100_000L,"Call me when you can"})});String pendingId=rxBox.add("rx-pending","Will do","",60_000).optString("id");
+            addTo.accept("rx-pending",new JSONObject[]{rxMsg.apply(new Object[]{"rx-p1","rx-person",rx-100_000L,"Call me when you can"})});
+            // A group message that isn't to you, read and not answered: it's under Missed too.
+            store.chat(store.chat("rx-group").put("isGroupChat",true).put("unread",false));settings.setMarkedUnread("rx-group",false);
+            addTo.accept("rx-group",new JSONObject[]{rxMsg.apply(new Object[]{"rx-g1","rx-person",rx-100_000L,"Heading to the lake this weekend"})});String pendingId=rxBox.add("rx-pending","Will do","",60_000).optString("id");
             try{EdgePanel.refresh(ctx);
                 check(waitUntil(()->isMissed.test("rx-control"),3000),"An unread question isn't under Missed");
                 check(!isMissed.test("rx-tapback"),"A reaction to your message put the chat under Missed");
                 check(!isMissed.test("rx-reacted"),"A message you reacted to is still under Missed");
                 check(!isMissed.test("rx-pending"),"A message you've answered (the reply still on its way) is still under Missed");
+                check(isMissed.test("rx-group"),"A group message you read but didn't answer isn't under Missed");
             }finally{rxBox.remove(pendingId);for(String rid:rxChats){settings.setMarkedUnread(rid,false);store.deleteChat(rid);}EdgePanel.refresh(ctx);}
             store.deleteMessage("hourly-answer");settings.setMarkedUnread("hourly-unread",true);store.chat(store.chat("hourly-unread").put("unread",true));EdgePanel.refresh(ctx);
             check(waitUntil(()->missedRow.apply("hourly-unread")!=null,3000),"Missed didn't take a chat back when it was unread again");waitForIdleSync();Thread.sleep(300);
@@ -1972,7 +1976,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             EdgeReminders.replied(ctx,"hourly-read");EdgePanel.refresh(ctx);
             check(waitUntil(()->missedRow.apply("hourly-read")==null&&!EdgeReminders.reminding(ctx,"hourly-read"),3000),"Replying didn't end the reminder");
             // Dismiss all.
-            android.graphics.Rect ar=placed(((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("dismiss-all"));press(ar.exactCenterX(),ar.exactCenterY());
+            android.graphics.Rect ar=placed(inView(((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("dismiss-all")));press(ar.exactCenterX(),ar.exactCenterY());
             check(waitUntil(()->missedRow.apply("hourly-unread")==null&&missedRow.apply("edge-older")==null,3000),"Dismiss all left chats under Missed");
             onMainCall(()->{java.lang.reflect.Method close=EdgePanel.class.getDeclaredMethod("closePanel");close.setAccessible(true);close.invoke(null);return null;});
             // A peek, when turned on: name and words, gone with Later, or by itself.
