@@ -47,22 +47,32 @@ public final class PairedService extends Service {
     /**
      * Where a chat's notification goes: if you've chosen to hide banners while the side panel is on screen,
      * a new message sounds and waits in the shade without popping up over what you're doing (the panel's
-     * handle turns green for it). Not in the car (Android Auto reads out what pops up), and not for a chat
-     * you gave its own notification settings.
+     * handle turns green for it). Not in the car (Android Auto reads out what pops up). A chat with its own
+     * notification settings keeps its sound and vibration, without the pop-up.
      */
     /** Whether a chat has its own notification settings (Android answers with the general channel when it doesn't). */
     private static boolean ownChannel(NotificationManager nm,String chatId){NotificationChannel ch=nm.getNotificationChannel(MESSAGES,"chat-"+chatId);return ch!=null&&("chat-"+chatId).equals(ch.getConversationId());}
     static String messageChannel(Context c,String chatId){
         try{NotificationManager nm=c.getSystemService(NotificationManager.class);
             if(!EdgePanel.enabled(c)||!EdgePanel.overlayAllowed(c)||!EdgePanel.hidesBanners(c)||CarLink.connected(c))return MESSAGES;
-            if(chatId!=null&&!chatId.isEmpty()&&ownChannel(nm,chatId))return MESSAGES;
             if(nm.getNotificationChannel(MESSAGES_NO_POPUP)==null){
                 NotificationChannel parent=nm.getNotificationChannel(MESSAGES);
                 NotificationChannel quiet=new NotificationChannel(MESSAGES_NO_POPUP,"Incoming messages, no pop-up",NotificationManager.IMPORTANCE_DEFAULT);
                 quiet.setDescription("Used while the side panel is on and Hide pop-up banners is turned on: new messages sound and wait in the notification shade without popping up, and the side panel's handle turns green for them.");
                 if(parent!=null){quiet.setSound(parent.getSound(),parent.getAudioAttributes());quiet.enableVibration(parent.shouldVibrate());if(parent.getVibrationPattern()!=null)quiet.setVibrationPattern(parent.getVibrationPattern());quiet.setShowBadge(parent.canShowBadge());}
                 nm.createNotificationChannel(quiet);}
-            return nm.getNotificationChannel(MESSAGES_NO_POPUP).getImportance()==NotificationManager.IMPORTANCE_NONE?MESSAGES:MESSAGES_NO_POPUP;
+            if(nm.getNotificationChannel(MESSAGES_NO_POPUP).getImportance()==NotificationManager.IMPORTANCE_NONE)return MESSAGES;
+            // A chat with its own settings (marked Priority, or its own sound): one that pops up gets a quiet copy of
+            // them under the no-pop-up channel, with its sound and vibration, so it doesn't pop up over the panel either.
+            // Android picks a conversation's own channel under the channel it's posted to.
+            if(chatId!=null&&!chatId.isEmpty()&&ownChannel(nm,chatId)){NotificationChannel own=nm.getNotificationChannel(MESSAGES,"chat-"+chatId);
+                if(own.getImportance()<NotificationManager.IMPORTANCE_HIGH)return MESSAGES; // it doesn't pop up anyway: left as you set it
+                String quietId="chat-quiet-"+chatId;
+                if(nm.getNotificationChannel(quietId)==null){NotificationChannel copy=new NotificationChannel(quietId,own.getName(),NotificationManager.IMPORTANCE_DEFAULT);
+                    copy.setConversationId(MESSAGES_NO_POPUP,"chat-"+chatId);copy.setSound(own.getSound(),own.getAudioAttributes());copy.enableVibration(own.shouldVibrate());
+                    if(own.getVibrationPattern()!=null)copy.setVibrationPattern(own.getVibrationPattern());copy.setShowBadge(own.canShowBadge());copy.setBypassDnd(own.canBypassDnd());nm.createNotificationChannel(copy);}
+                NotificationChannel copy=nm.getNotificationChannel(quietId);return copy!=null&&copy.getImportance()==NotificationManager.IMPORTANCE_NONE?MESSAGES:MESSAGES_NO_POPUP;}
+            return MESSAGES_NO_POPUP;
         }catch(Exception e){return MESSAGES;}
     }
     /** The quiet "running" notification Android requires, and the alert shown only when the connection is lost. */

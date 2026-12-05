@@ -52,9 +52,9 @@ final class EdgePanelPlan {
         return in >= threshold && in > Math.abs(dy);
     }
 
-    /** What the panel's Missed tab looks back over, and how long a question waits for a reply before it counts. */
-    static final long MISSED_DAYS_MS = 7L * 24 * 60 * 60 * 1000, QUESTION_WAIT_MS = 3L * 60 * 60 * 1000;
-    /** Why a chat is under Missed: unread; asked you something hours ago; a reminder you set; or read since, but not answered. */
+    /** What the panel's Missed tab looks back over. */
+    static final long MISSED_DAYS_MS = 7L * 24 * 60 * 60 * 1000;
+    /** Why a chat is under Missed: unread; asked you something you haven't answered; a reminder you set; or read, but not answered. */
     static final int UNREAD = 0, QUESTION = 1, REMINDER = 2, UNANSWERED = 3;
 
     /** What's known about a chat to tell whether it was missed. */
@@ -87,9 +87,9 @@ final class EdgePanelPlan {
     }
     /**
      * Missed, newest first: a reminder you set that's due; else, from the past week and not muted or
-     * snoozed (nor an automated sender, nor a group that isn't talking to you), a chat that's still
-     * unread or was and hasn't been answered, or one whose newest message asks you something you
-     * haven't answered for a few hours. Replying clears it; dismissing hides it until a newer message comes.
+     * snoozed (nor an automated sender), every chat that's unread or whose newest message is theirs and
+     * unanswered, read or not, groups included. Replying (or reacting) clears it; dismissing hides it
+     * until a newer message comes.
      */
     static java.util.List<Missed> missed(java.util.List<Facts> chats, long now) {
         java.util.List<Missed> out = new java.util.ArrayList<>();
@@ -99,7 +99,8 @@ final class EdgePanelPlan {
             if (f.unread) out.add(new Missed(f.id, UNREAD, f.newestAt));
             // Read since it was under Missed, but not answered: it stays until you reply or dismiss it.
             else if (f.newestIncoming && f.missedAt > 0 && f.missedAt >= f.newestAt) out.add(new Missed(f.id, UNANSWERED, f.newestAt));
-            else if (f.newestIncoming && question(f.newestText) && now - f.newestAt >= QUESTION_WAIT_MS) out.add(new Missed(f.id, QUESTION, f.newestAt));
+            // Theirs is the last word and you haven't answered: a question says so, anything else is read but not answered.
+            else if (f.newestIncoming) out.add(new Missed(f.id, question(f.newestText) ? QUESTION : UNANSWERED, f.newestAt));
         }
         out.sort((a, b) -> Long.compare(b.at, a.at));
         return out;
