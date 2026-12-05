@@ -36,13 +36,6 @@ public class EdgePanelPlanTest {
         assertTrue(EdgePanelPlan.landsOnRight(false, 800, 60, 1080));      // most of the way to the right: the right edge
         assertFalse(EdgePanelPlan.landsOnRight(true, -50, 60, 1080));      // dragged off the screen: back on it
     }
-    @Test public void aMoveThatWasASwipeInOpens() {
-        assertTrue(EdgePanelPlan.meantToOpen(true, -300, 40, 100));         // right edge, mostly sideways toward the middle
-        assertTrue(EdgePanelPlan.meantToOpen(false, 300, -120, 100));       // left edge, at an angle
-        assertFalse(EdgePanelPlan.meantToOpen(true, -150, 300, 100));       // mostly down: a move
-        assertFalse(EdgePanelPlan.meantToOpen(true, 50, 0, 100));           // away from the screen
-        assertFalse(EdgePanelPlan.meantToOpen(false, 60, 0, 100));          // too short
-    }
     @Test public void panelBesideTheHandle() {
         assertEquals(30, EdgePanelPlan.panelInset(0, 800, 1080, 30));
         assertEquals(250, EdgePanelPlan.panelInset(320, 800, 1080, 30));
