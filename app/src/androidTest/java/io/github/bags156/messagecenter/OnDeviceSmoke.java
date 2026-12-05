@@ -2204,6 +2204,11 @@ public final class OnDeviceSmoke extends Instrumentation {
                 Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));check(EdgePanel.onRight(ctx)&&h.right>=screen.right-2,"The handle didn't land back on the right edge ("+h+")");
                 press(h.exactCenterX(),h.exactCenterY());
                 check(waitUntil(EdgePanel::panelOpen,3000),"Tapping the handle didn't open the side panel");
+                // The unread chip: a tap offers to mark everything read (a second tap would); left alone, it goes back.
+                {android.widget.TextView readAll=(android.widget.TextView)((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("read-all");
+                    if(readAll!=null&&readAll.getText().toString().endsWith("unread")){runOnMainSync(readAll::performClick);
+                        check(readAll.getText().toString().startsWith("Tap again"),"Tapping the unread chip didn't offer to mark all read ("+readAll.getText()+")");
+                        check(waitUntil(()->readAll.getText().toString().endsWith("unread"),6000),"The unread chip didn't go back after a moment ("+readAll.getText()+")");}}
                 android.widget.TextView chatLabel=labelled((android.view.View)field(EdgePanel.class,"panel").get(null),"Hourly Waiting");check(chatLabel!=null,"Unread chat missing when the panel opened by a tap");
                 checkHourlyReply(a,chatLabel);
                 check(!EdgePanel.panelOpen(),"Opening the reply popup left the side panel open behind it");

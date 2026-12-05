@@ -715,6 +715,7 @@ final class EdgePanel {
         chip = text(c, "", 12, mix(unreadColor, Color.WHITE, 0.5f, 0xff), true); chip.setPadding(dp(c, 9), dp(c, 3), dp(c, 9), dp(c, 3));
         GradientDrawable pill = new GradientDrawable(); pill.setColor(mix(unreadColor, Color.WHITE, 0f, 0x2e)); pill.setCornerRadius(dp(c, 12)); chip.setBackground(pill);
         LinearLayout.LayoutParams chipAt = new LinearLayout.LayoutParams(-2, -2); chipAt.setMarginStart(dp(c, 10)); top.addView(chip, chipAt);
+        chip.setTag("read-all"); chip.setOnClickListener(v -> readAll(c)); confirmingReadAll = false;
         top.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1));
         top.addView(control(c, R.drawable.ic_close, "Close side panel", EdgePanel::closePanel), new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48)));
         card.addView(top);
@@ -818,11 +819,28 @@ final class EdgePanel {
         if (h != p.height || y != p.y) { p.height = h; p.y = y; try { windows.updateViewLayout(panel, p); } catch (RuntimeException ignored) { /* detached */ } }
     }
     private static TextView chip;
-    /** The header's chip: how many are unread, or that everything's read. */
+    /** The unread chip was tapped once: a second tap within a few seconds marks everything read. */
+    private static boolean confirmingReadAll;
+    private static final Runnable stopConfirming = () -> { confirmingReadAll = false; showHeading(); };
+    /** The header's chip: how many are unread, or that everything's read; tapped, it offers to mark them all read. */
     private static void showHeading() {
         if (chip == null) return;
+        if (confirmingReadAll && unread > 0) { chip.setText("Tap again: mark all read"); chip.setContentDescription("Tap again to mark all " + unread + " as read"); return; }
         chip.setText(unread == 0 ? "All read" : unread > 999 ? "999+ unread" : unread + " unread");
-        chip.setContentDescription(unread == 0 ? "No unread conversations" : unread + (unread == 1 ? " unread conversation" : " unread conversations"));
+        chip.setContentDescription(unread == 0 ? "No unread conversations" : unread + (unread == 1 ? " unread conversation" : " unread conversations") + ". Tap to mark all read.");
+    }
+    /** Tap the unread chip, then tap again: every unread chat is marked read, as the inbox's Mark all as read does. */
+    private static void readAll(Context c) {
+        if (unread == 0) return;
+        if (!confirmingReadAll) { confirmingReadAll = true; showHeading(); main.removeCallbacks(stopConfirming); main.postDelayed(stopConfirming, 4000); return; }
+        confirmingReadAll = false; main.removeCallbacks(stopConfirming); chip.setText("Marking read…");
+        Context app = c.getApplicationContext();
+        reads.execute(() -> {
+            List<String> ids = new ArrayList<>(); ChatSettings settings = new ChatSettings(app);
+            try (PairedStore store = new PairedStore(app)) { for (JSONObject chat : store.chats("", 1)) if (settings.unread(chat)) ids.add(chat.optString("conversationID")); }
+            catch (RuntimeException e) { Diagnostics.note("Side panel mark all read: " + e.getClass().getSimpleName()); }
+            main.post(() -> { for (String id : ids) PairedService.markReadFromNotification(app, id, () -> {}); refresh(app); });
+        });
     }
     /** A section's label, like the app's settings headings. */
     private static TextView section(Context c, String label) {
