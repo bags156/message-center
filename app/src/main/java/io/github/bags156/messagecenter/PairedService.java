@@ -50,10 +50,12 @@ public final class PairedService extends Service {
      * handle turns green for it). Not in the car (Android Auto reads out what pops up), and not for a chat
      * you gave its own notification settings.
      */
+    /** Whether a chat has its own notification settings (Android answers with the general channel when it doesn't). */
+    private static boolean ownChannel(NotificationManager nm,String chatId){NotificationChannel ch=nm.getNotificationChannel(MESSAGES,"chat-"+chatId);return ch!=null&&("chat-"+chatId).equals(ch.getConversationId());}
     static String messageChannel(Context c,String chatId){
         try{NotificationManager nm=c.getSystemService(NotificationManager.class);
             if(!EdgePanel.enabled(c)||!EdgePanel.overlayAllowed(c)||!EdgePanel.hidesBanners(c)||CarLink.connected(c))return MESSAGES;
-            if(chatId!=null&&!chatId.isEmpty()&&nm.getNotificationChannel(MESSAGES,"chat-"+chatId)!=null)return MESSAGES;
+            if(chatId!=null&&!chatId.isEmpty()&&ownChannel(nm,chatId))return MESSAGES;
             if(nm.getNotificationChannel(MESSAGES_NO_POPUP)==null){
                 NotificationChannel parent=nm.getNotificationChannel(MESSAGES);
                 NotificationChannel quiet=new NotificationChannel(MESSAGES_NO_POPUP,"Incoming messages, no pop-up",NotificationManager.IMPORTANCE_DEFAULT);
@@ -1032,7 +1034,7 @@ public final class PairedService extends Service {
      */
     static void openConversationSettings(Context context,String id,String title) {
         NotificationManager nm=context.getSystemService(NotificationManager.class);String shortcut="chat-"+id;
-        if(nm.getNotificationChannel(MESSAGES,shortcut)==null){
+        if(!ownChannel(nm,id)){
             NotificationChannel parent=nm.getNotificationChannel(MESSAGES);
             NotificationChannel conv=new NotificationChannel(MESSAGES+":"+id,title,parent==null?NotificationManager.IMPORTANCE_HIGH:parent.getImportance());
             conv.setConversationId(MESSAGES,shortcut);if(parent!=null){conv.setSound(parent.getSound(),parent.getAudioAttributes());conv.enableVibration(parent.shouldVibrate());}
