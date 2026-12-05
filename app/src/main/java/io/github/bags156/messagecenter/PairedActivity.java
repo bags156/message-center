@@ -2995,7 +2995,7 @@ public class PairedActivity extends Activity {
         LinearLayout top=row();top.addView(text("GIFs",18,ink,true),new LinearLayout.LayoutParams(0,-2,1));
         // GIPHY asks that anything using its search say so where it's used.
         TextView powered=text("Powered by GIPHY",12,muted,true);powered.setTag("gif-attribution");top.addView(powered);content.addView(top);
-        EditText search=input("Search GIPHY");search.setSingleLine(true);search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);search.setTag("gif-search");
+        EditText search=input("Search GIPHY");search.setSingleLine(true);search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);search.setTag("gif-search");search.setBackground(shape(surface,22));
         LinearLayout.LayoutParams sl=new LinearLayout.LayoutParams(-1,-2);sl.topMargin=dp(10);content.addView(search,sl);
         TextView status=text("Loading…",13,muted,false);status.setPadding(dp(4),dp(10),dp(4),dp(6));status.setTag("gif-status");content.addView(status);
         ScrollView sc=new ScrollView(this);sc.setVerticalScrollBarEnabled(false);LinearLayout grid=vertical();grid.setTag("gif-grid");sc.addView(grid);
@@ -3050,7 +3050,7 @@ public class PairedActivity extends Activity {
             +"The key stays on this phone. What you search for goes to GIPHY. A free key allows 100 searches an hour.",14,ink,false);box.addView(how);
         TextView get=text("Get a free key",15,BLUE,true);get.setPadding(0,dp(12),0,dp(8));pressable(get);
         get.setOnClickListener(v->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(GifSearch.SIGN_UP)));}catch(Exception e){toast("Open developers.giphy.com in your browser.");}});box.addView(get);
-        EditText key=input("Paste your GIPHY key");key.setSingleLine(true);key.setText(now);key.setTag("gif-key");box.addView(key,new LinearLayout.LayoutParams(-1,-2));
+        EditText key=input("Paste your GIPHY key");key.setSingleLine(true);key.setText(now);key.setTag("gif-key");key.setBackground(shape(surface,18));box.addView(key,new LinearLayout.LayoutParams(-1,-2));
         AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("GIF search").setView(box).setNegativeButton("Cancel",null).setPositiveButton("Save",null);
         if(!now.isEmpty())b.setNeutralButton("Remove key",(x,w)->{GifSearch.setKey(this,"");toast("GIF search is off.");if(screen.equals("settings"))settings();});
         AlertDialog dialog=b.show();
