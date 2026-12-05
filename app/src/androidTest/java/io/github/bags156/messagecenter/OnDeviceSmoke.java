@@ -614,6 +614,9 @@ public final class OnDeviceSmoke extends Instrumentation {
     private android.view.View editorWindow(MarkupEditor e)throws Exception{return ((android.app.Dialog)field(MarkupEditor.class,"dialog").get(e)).getWindow().getDecorView();}
     private android.graphics.RectF cropOf(MarkupEditor e)throws Exception{android.graphics.RectF[] r=new android.graphics.RectF[1];runOnMainSync(()->{try{r[0]=new android.graphics.RectF((android.graphics.RectF)field(MarkupEditor.class,"crop").get(e));}catch(Exception x){throw new RuntimeException(x);}});return r[0];}
     /** A view's place on the screen. */
+    /** Scrolls whatever list holds this view until it's all on screen (the side panel's list is short, so a row can be below the fold). */
+    private android.view.View inView(android.view.View v){runOnMainSync(()->v.requestRectangleOnScreen(new android.graphics.Rect(0,0,v.getWidth(),v.getHeight()),true));waitForIdleSync();
+        try{Thread.sleep(250);}catch(InterruptedException e){Thread.currentThread().interrupt();}return v;}
     private android.graphics.Rect placed(android.view.View v){android.graphics.Rect r=new android.graphics.Rect();runOnMainSync(()->{int[] at=new int[2];v.getLocationOnScreen(at);r.set(at[0],at[1],at[0]+v.getWidth(),at[1]+v.getHeight());});return r;}
     /** Opens the editor by tapping a picked photo in the strip, the way a finger does (left of middle, away from its ✕). */
     private MarkupEditor openEditor(PairedActivity a,String name)throws Exception{android.view.View tile=described(a,"Mark up "+name);check(tile!=null,"The picked photo "+name+" isn't in the strip");
@@ -1902,7 +1905,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(missedRow.apply("edge-private")==null,"A chat snoozed privately is under Missed");
             android.widget.TextView why=(android.widget.TextView)missedRow.apply("edge-question").findViewWithTag("why");
             check(why!=null&&why.getText().toString().startsWith("No reply yet"),"The unanswered question doesn't say it's waiting for a reply");shoot("shot-edge-missed");
-            android.graphics.Rect dr=placed(missedRow.apply("edge-question").findViewWithTag("dismiss"));press(dr.exactCenterX(),dr.exactCenterY());
+            android.graphics.Rect dr=placed(inView(missedRow.apply("edge-question").findViewWithTag("dismiss")));press(dr.exactCenterX(),dr.exactCenterY());
             check(waitUntil(()->missedRow.apply("edge-question")==null,3000),"Dismissing a missed chat didn't take it off Missed");
             EdgePanel.refresh(ctx);Thread.sleep(600);check(missedRow.apply("edge-question")==null,"A dismissed chat came back without a new message");
             // Read, but not answered: it stays under Missed (and says so) until you reply.
@@ -1936,7 +1939,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             tapTab.accept("all");
             check(waitUntil(()->{android.view.View open=(android.view.View)field(EdgePanel.class,"panel").get(null);return open!=null&&viewsOf(open,android.widget.TextView.class).stream().anyMatch(t->t.isShown()&&"Hourly Already Read".contentEquals(t.getText()));},3000),"All chats doesn't list the read chat");
             android.view.View panel=(android.view.View)field(EdgePanel.class,"panel").get(null);
-            android.graphics.Rect rr=placed(labelled(panel,"Hourly Already Read"));hold(rr.exactCenterX(),rr.exactCenterY());
+            android.graphics.Rect rr=placed(inView(labelled(panel,"Hourly Already Read")));hold(rr.exactCenterX(),rr.exactCenterY());
             check(waitUntil(()->panel.findViewWithTag("remind-menu")!=null,3000),"Holding a chat in the panel didn't offer reminders");shoot("shot-edge-remind-menu");
             android.widget.TextView keep=labelled(panel,"Keep on the handle until I reply");check(keep!=null,"The reminder menu has no \"Keep on the handle until I reply\"");
             android.graphics.Rect kr=placed(keep);press(kr.exactCenterX(),kr.exactCenterY());
@@ -2174,7 +2177,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         Outbox out=new Outbox(ctx);Drafts drafts=new Drafts(ctx);FloatingChatActivity window=null;
         android.app.Instrumentation.ActivityMonitor monitor=addMonitor(FloatingChatActivity.class.getName(),null,false);
         try{
-            float[] at=middle(row);press(at[0],at[1]);window=(FloatingChatActivity)waitForMonitorWithTimeout(monitor,6000);
+            float[] at=middle(inView(row));press(at[0],at[1]);window=(FloatingChatActivity)waitForMonitorWithTimeout(monitor,6000);
             check(window!=null,"Tapping the unread row didn't open a floating reply window");waitForIdleSync();
             FloatingChatActivity first=window;
             check(waitUntil(()->first.getWindow().getDecorView().isLaidOut()&&first.hasWindowFocus(),3000),"Reply popup didn't finish opening");
