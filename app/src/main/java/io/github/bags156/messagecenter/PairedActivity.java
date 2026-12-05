@@ -1161,6 +1161,8 @@ public class PairedActivity extends Activity {
         tapbacks=new HashMap<>();messages=placeTapbacks(messages,tapbacks);
         // Calls with this person (from the phone's call log, shown only here) go among the messages by time.
         if(!group&&callsChat.equals(chatId)&&!chatCalls.isEmpty()&&callsOn())messages=withCalls(messages,chatCalls,moreSaved&&!messages.isEmpty()?PairedProtocol.time(messages.get(0)):0);
+        // Photos sent together (one message each) are one album, as on an iPhone. One that's reacted to, or failed to send, ends its album.
+        List<JSONObject> unjoined=messages;messages=PhotoAlbums.join(messages,c,x->!reactorsOf(x).isEmpty()||PairedProtocol.failed(x));
         if(messages.isEmpty()){TextView empty=text(PairedService.ready()?"No messages have synced for this conversation yet.":"Messages will appear once the connection is ready.",14,muted,false);empty.setGravity(Gravity.CENTER);empty.setPadding(dp(24),dp(48),dp(24),dp(24));items.addView(empty);}
         else if(store.page("messages:"+chatId,false).isEmpty()&&!store.page("messages:"+chatId,true).isEmpty()){TextView end=text(store.page("messages:"+chatId,true),12,muted,false);end.setGravity(Gravity.CENTER);end.setPadding(dp(16),dp(8),dp(16),dp(8));items.addView(end);}
         Perf.end("messages: read",perf);perf=Perf.start();
@@ -1176,7 +1178,7 @@ public class PairedActivity extends Activity {
         int lastOut=-1;for(int i=n-1;i>=0;i--)if(out[i]&&line[i]==null){lastOut=i;break;}
         // Opening a chat or loading older messages draws without motion; so does a catch-up that brings many at once.
         boolean fresh=!chatId.equals(motionChat)||anchorOlder;if(!chatId.equals(motionChat)){motionChat=chatId;motionSeen.clear();motionOutbox.clear();motionReactions.clear();motionRunning.clear();motionOutboxBefore=0;}
-        int arriving=0;for(JSONObject m:messages)if(!motionSeen.contains(m.optString("messageID")))arriving++;
+        int arriving=0;for(JSONObject m:messages)if(!motionSeen.contains(m.optString(PhotoAlbums.FIRST,m.optString("messageID"))))arriving++;
         motionReady=!fresh&&android.animation.ValueAnimator.areAnimatorsEnabled();boolean animate=motionReady&&arriving<=4;
         Map<String,JSONObject> remindersById=new HashMap<>();for(JSONObject r:Reminders.all(this))remindersById.put(r.optString("message"),r);
         // Read receipts on: when (or whether) the receipt went out, under the message it's for.
@@ -1184,7 +1186,7 @@ public class PairedActivity extends Activity {
         // Link previews open the page, which tells its owner you looked; only do that for people you know or have written to.
         boolean wrote=false;for(boolean o:out)wrote|=o;chatTrusted=c!=null&&(PairedProtocol.allKnown(c)||wrote);
         TimeZone zone=TimeZone.getDefault();String[] screenEffect=null;Perf.end("messages: prepare",perf);perf=Perf.start();
-        for(int i=0;i<n;i++){JSONObject m=messages.get(i);String mid=m.optString("messageID");boolean isNew=motionSeen.add(mid);
+        for(int i=0;i<n;i++){JSONObject m=messages.get(i);String mid=m.optString("messageID"),motionKey=m.optString(PhotoAlbums.FIRST,mid);boolean isNew=motionSeen.add(motionKey);
             boolean sep=InboxOrder.separator(i==0?0:at[i-1],at[i],zone);
             if(sep){TextView s=text(separatorStamp(at[i]),13,muted,false);s.setGravity(Gravity.CENTER);s.setPadding(0,dp(i==0?8:20),0,dp(10));items.addView(s,new LinearLayout.LayoutParams(-1,-2));}
             if(CallLines.isCall(m)){if(!sep&&i>0)gap(items,8);items.addView(callLine(m),new LinearLayout.LayoutParams(-1,-2));continue;}
@@ -1202,13 +1204,13 @@ public class PairedActivity extends Activity {
                 unreadCount=count;unreadDivider=newMessagesLine(count);items.addView(unreadDivider);}
             if(group&&!out[i]&&!joinPrev&&!replyTo[i]){TextView sender=text(senderName(m,c),12,muted,false);sender.setPadding(dp(14),0,0,dp(4));items.addView(sender);}
             long perfB=Perf.start();View bub=bubble(m,c,theme,out[i],joinPrev,joinNext);Perf.end("bubble: build",perfB);perfB=Perf.start();
-            View b=timed(swipeToReply(bub,m),at[i],out[i]);if(selecting)b=selectable(b,m);items.addView(b);messageViews.put(m.optString("messageID"),b);Perf.end("bubble: wrap",perfB);perfB=Perf.start();
+            View b=timed(swipeToReply(bub,m),at[i],out[i]);if(selecting)b=selectable(b,m);items.addView(b);messageViews.put(m.optString("messageID"),b);for(JSONObject member:PhotoAlbums.members(m))messageViews.put(member.optString("messageID"),b);Perf.end("bubble: wrap",perfB);perfB=Perf.start();
             // A new message's effect (an iPhone's Slam or Balloons, or "Happy birthday"): bubble effects replace the usual slide in.
             String fx=animate&&isNew&&!out[i]&&effectsOn()?effectOf(m):"";
             if(Effects.fullScreen(fx))screenEffect=new String[]{fx,mid,PairedProtocol.text(m)};
             int kind=Effects.SLAM.equals(fx)?SLAM:Effects.LOUD.equals(fx)?LOUD:Effects.GENTLE.equals(fx)?GENTLE:SLIDE;
             // A sent message already lifted in as its "Sending…" row, so it doesn't animate again when Google confirms it.
-            motion(b,"m:"+mid,kind,animate&&isNew&&(!out[i]||motionOutboxBefore==0));
+            motion(b,"m:"+motionKey,kind,animate&&isNew&&(!out[i]||motionOutboxBefore==0));
             List<String[]> reactors=reactorsOf(m);
             if(!reactors.isEmpty()){LinearLayout.LayoutParams rl=new LinearLayout.LayoutParams(-1,-2);rl.topMargin=-dp(7);View pill=reactionPill(m,c,reactors,out[i]);items.addView(pill,rl);
                 Integer had=motionReactions.put(mid,reactors.size());motion(((ViewGroup)pill).getChildAt(0),"r:"+mid,POP,motionReady&&!isNew&&(had==null||reactors.size()>had));}
@@ -1224,7 +1226,7 @@ public class PairedActivity extends Activity {
         Perf.end("messages: bubbles",perf);perf=Perf.start();
         renderOutbox(theme,OutboxEcho.toDraw(queued,messages,System.currentTimeMillis()));renderPendingMedia(theme);renderScheduled(theme);renderArrivals(theme);if(inline!=null&&!inlineSeen)stopInline();
         int pendingHere=0;for(PendingMedia p:pendingMedia)if(p.chat.equals(chatId))pendingHere++;motionOutboxBefore=outbox.forChat(chatId).size()+pendingHere;
-        watchSending(messages,c);
+        watchSending(unjoined,c);
         // Played once the chat is laid out, so it can find the message on screen.
         if(screenEffect!=null){String[] fx=screenEffect;ui.post(()->{if(screen.equals("chat"))playEffect(fx[0],fx[1],fx[2]);});}
         // Count messages that arrived while scrolled up, for the ↓ button.
@@ -1312,9 +1314,13 @@ public class PairedActivity extends Activity {
         PendingMedia waiting=media.isEmpty()?echoFor(m.optString("messageID")):null;if(waiting!=null)wrap.addView(pendingThumb(waiting,theme),new LinearLayout.LayoutParams(-1,-2));
         String target=store.replyTarget(m);
         if(ReplyReferences.isReply(m))addReplyContext(wrap,m,c,theme,outgoing,target);
+        // Photos sent one message each, together: one album grid of them all (each photo's long-press is for its own message).
+        if(m.has(PhotoAlbums.MEMBERS)){List<JSONObject> parts=new ArrayList<>(),owners=new ArrayList<>();
+            for(JSONObject member:PhotoAlbums.members(m))for(JSONObject a:PairedProtocol.media(member)){parts.add(a);owners.add(member);}
+            wrap.addView(albumView(m,parts,outgoing,owners),new LinearLayout.LayoutParams(-1,-2));wrap.setTag("photo-album");return wrap;}
         // Several photos or videos sent together become one album grid; anything else is shown on its own.
         List<JSONObject> visual=new ArrayList<>(),rest=new ArrayList<>();for(JSONObject a:media){String k=PairedProtocol.mediaKind(a);if((k.equals("image")||k.equals("video"))&&!PairedProtocol.contactCard(a))visual.add(a);else rest.add(a);}
-        if(visual.size()>=2){wrap.addView(albumView(m,visual,outgoing),new LinearLayout.LayoutParams(-1,-2));if(!rest.isEmpty())gap(wrap,4);}else rest=media;
+        if(visual.size()>=2){wrap.addView(albumView(m,visual,outgoing,null),new LinearLayout.LayoutParams(-1,-2));if(!rest.isEmpty())gap(wrap,4);}else rest=media;
         for(int k=0;k<rest.size();k++){if(k>0)gap(wrap,4);wrap.addView(mediaView(m,rest.get(k),outgoing,theme),new LinearLayout.LayoutParams(-1,-2));}
         JSONObject place=PairedProtocol.location(m);if(place!=null){if(!media.isEmpty())gap(wrap,4);wrap.addView(locationCard(m,place,outgoing,theme),new LinearLayout.LayoutParams(-1,-2));}
         if((!media.isEmpty()||place!=null)&&(fallback!=null?fallback:body).isEmpty())return wrap;
@@ -2745,22 +2751,23 @@ public class PairedActivity extends Activity {
         TextView t=text(count==1?"1 new message":count+" new messages",12,BLUE,true);t.setPadding(dp(10),0,dp(10),0);r.addView(t);
         View right=new View(this);right.setBackgroundColor((BLUE&0x00ffffff)|0x66000000);r.addView(right,new LinearLayout.LayoutParams(0,Math.max(1,dp(1)),1));return r;}
     /** Photos and videos sent together: a grid of up to four in one rounded block, "+N" on the last when there are more. */
-    private View albumView(JSONObject m,List<JSONObject> parts,boolean outgoing){
+    /** A grid of photos: two side by side, three, or four with "+N" for the rest. owners, when not null, is each photo's own message. */
+    private View albumView(JSONObject m,List<JSONObject> parts,boolean outgoing,List<JSONObject> owners){
         if(parts.size()>4&&PairedService.ready())for(JSONObject hidden:parts.subList(4,parts.size()))
             if(PairedProtocol.mediaKind(hidden).equals("image")&&MediaCache.needsPhone(hidden)&&!PairedService.missingOnPhone(this,hidden)&&(fullPhotos()||!MediaCache.hasThumbnail(hidden))&&!MediaCache.file(this,hidden,false).isFile())PairedService.requestFullMedia(hidden,false,(v,e)->{});
         int width=Math.round(getResources().getDisplayMetrics().widthPixels*0.66f),gap=dp(3),half=(width-gap)/2,n=parts.size();
         LinearLayout line=row();line.setGravity(outgoing?Gravity.END:Gravity.START);LinearLayout grid=vertical();
         grid.setOutlineProvider(new ViewOutlineProvider(){@Override public void getOutline(View v,Outline o){o.setRoundRect(0,0,v.getWidth(),v.getHeight(),dp(20));}});grid.setClipToOutline(true);
-        if(n==2){int h=Math.round(width*0.62f);LinearLayout r=row();r.addView(albumCell(m,parts,0,0),new LinearLayout.LayoutParams(half,h));
-            LinearLayout.LayoutParams second=new LinearLayout.LayoutParams(half,h);second.setMarginStart(gap);r.addView(albumCell(m,parts,1,0),second);grid.addView(r);}
-        else if(n==3){grid.addView(albumCell(m,parts,0,0),new LinearLayout.LayoutParams(width,Math.round(width*0.56f)));int h=Math.round(half*0.9f);
-            LinearLayout r=row();LinearLayout.LayoutParams rl=new LinearLayout.LayoutParams(-1,-2);rl.topMargin=gap;r.addView(albumCell(m,parts,1,0),new LinearLayout.LayoutParams(half,h));
-            LinearLayout.LayoutParams third=new LinearLayout.LayoutParams(half,h);third.setMarginStart(gap);r.addView(albumCell(m,parts,2,0),third);grid.addView(r,rl);}
+        if(n==2){int h=Math.round(width*0.62f);LinearLayout r=row();r.addView(albumCell(m,parts,owners,0,0),new LinearLayout.LayoutParams(half,h));
+            LinearLayout.LayoutParams second=new LinearLayout.LayoutParams(half,h);second.setMarginStart(gap);r.addView(albumCell(m,parts,owners,1,0),second);grid.addView(r);}
+        else if(n==3){grid.addView(albumCell(m,parts,owners,0,0),new LinearLayout.LayoutParams(width,Math.round(width*0.56f)));int h=Math.round(half*0.9f);
+            LinearLayout r=row();LinearLayout.LayoutParams rl=new LinearLayout.LayoutParams(-1,-2);rl.topMargin=gap;r.addView(albumCell(m,parts,owners,1,0),new LinearLayout.LayoutParams(half,h));
+            LinearLayout.LayoutParams third=new LinearLayout.LayoutParams(half,h);third.setMarginStart(gap);r.addView(albumCell(m,parts,owners,2,0),third);grid.addView(r,rl);}
         else for(int rr=0;rr<2;rr++){LinearLayout r=row();LinearLayout.LayoutParams rl=new LinearLayout.LayoutParams(-1,-2);if(rr>0)rl.topMargin=gap;
-            for(int col=0;col<2;col++){int i=rr*2+col;LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(half,half);if(col>0)cl.setMarginStart(gap);r.addView(albumCell(m,parts,i,i==3&&n>4?n-4:0),cl);}
+            for(int col=0;col<2;col++){int i=rr*2+col;LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(half,half);if(col>0)cl.setMarginStart(gap);r.addView(albumCell(m,parts,owners,i,i==3&&n>4?n-4:0),cl);}
             grid.addView(r,rl);}
         line.addView(grid,new LinearLayout.LayoutParams(width,-2));return line;}
-    private View albumCell(JSONObject m,List<JSONObject> parts,int i,int more){JSONObject media=parts.get(i);boolean video=PairedProtocol.mediaKind(media).equals("video");
+    private View albumCell(JSONObject album,List<JSONObject> parts,List<JSONObject> owners,int i,int more){JSONObject media=parts.get(i),m=owners==null?album:owners.get(more>0&&parts.size()>4?3:i);boolean video=PairedProtocol.mediaKind(media).equals("video");
         FrameLayout cell=new FrameLayout(this);cell.setTag("album");cell.setBackgroundColor(surface);ImageView img=new ImageView(this);img.setScaleType(ImageView.ScaleType.CENTER_CROP);cell.addView(img,new FrameLayout.LayoutParams(-1,-1));
         if(video&&more==0){ImageView play=new ImageView(this);play.setImageResource(R.drawable.ic_play);play.setPadding(dp(10),dp(10),dp(9),dp(10));play.setBackground(oval(0x8C000000));cell.addView(play,new FrameLayout.LayoutParams(dp(40),dp(40),Gravity.CENTER));}
         TextView state=text("",11,Color.WHITE,false);state.setPadding(dp(8),dp(4),dp(8),dp(4));state.setBackground(shape(0x99000000,10));state.setVisibility(View.GONE);

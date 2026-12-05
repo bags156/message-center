@@ -87,6 +87,27 @@ public final class OnDeviceSmoke extends Instrumentation {
      * A GIF keeps playing through chat redraws: the redrawn chat gets the very same playing GIF at
      * once, instead of the still preview and a fresh decode (which flashed and restarted it).
      */
+    /** Photos sent one message each, together, are one album in the chat: four tiles with "+2" for six photos, between the texts before and after. */
+    private void checkPhotoAlbum(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
+        try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'album-check',name:'Album Check',type:'RCS',participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'ab',number:'+15550105555'},fullName:'Album Check'}]}"));
+            java.util.function.BiFunction<String,Long,JSONObject> said=(words,at)->{try{return new JSONObject().put("messageID","album-"+at).put("conversationID","album-check").put("participantID","ab").put("timestamp",at*1000)
+                .put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",words))));}catch(Exception e){throw new RuntimeException(e);}};
+            store.message(said.apply("Here are the pics",now-60_000L),0,true);
+            for(int k=1;k<=6;k++)store.message(new JSONObject().put("messageID","album-photo-"+k).put("conversationID","album-check").put("participantID","ab").put("timestamp",(now-50_000L+k*1000L)*1000)
+                .put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("actionMessageID","album-part-"+k)
+                    .put("mediaContent",new JSONObject().put("mediaID","album-media-"+k).put("mimeType","image/jpeg").put("mediaName","IMG_000"+k+".jpg")))),0,true);
+            store.message(said.apply("That's all of them",now-30_000L),0,true);}
+        java.lang.reflect.Method openChat=PairedActivity.class.getDeclaredMethod("thread",String.class),leaveChat=PairedActivity.class.getDeclaredMethod("inbox");openChat.setAccessible(true);leaveChat.setAccessible(true);
+        java.util.function.Function<String,Integer> tagged=tag->{int[] n={0};runOnMainSync(()->{for(android.view.View v:viewsOf(a.getWindow().getDecorView(),android.view.View.class))if(tag.equals(v.getTag()))n[0]++;});return n[0];};
+        try{runOnMainSync(()->{try{openChat.invoke(a,"album-check");}catch(Exception x){throw new RuntimeException(x);}});waitForIdleSync();
+            long until=System.currentTimeMillis()+5000;while(tagged.apply("photo-album")<1&&System.currentTimeMillis()<until)Thread.sleep(150);
+            int albums=tagged.apply("photo-album"),tiles=tagged.apply("album");
+            check(albums==1&&tiles==4,"Six photos sent together aren't one album of four tiles ("+albums+" albums, "+tiles+" tiles)");
+            boolean[] more={false},texts={false,false};runOnMainSync(()->{for(android.widget.TextView t:viewsOf(a.getWindow().getDecorView(),android.widget.TextView.class)){String w=t.getText().toString();
+                if(w.equals("+2"))more[0]=true;if(w.equals("Here are the pics"))texts[0]=true;if(w.equals("That's all of them"))texts[1]=true;}});
+            check(more[0],"The album doesn't show +2 for the photos past the first four");
+            check(texts[0]&&texts[1],"The texts before and after the photos went missing from the chat");shoot("shot-photo-album");}
+        finally{runOnMainSync(()->{try{leaveChat.invoke(a);}catch(Exception x){throw new RuntimeException(x);}});try(PairedStore store=new PairedStore(ctx)){store.deleteChat("album-check");}}}
     private void checkGifSurvivesRedraw(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
         byte[] gif=android.util.Base64.decode("R0lGODlhEAAQAIEAANweHgAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQADAAAACwAAAAAEAAQAAAIHQABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFgQEBACH5BAEMAAEALAAAAAAQABAAgR4e3AAAAAAAAAAAAAgdAAEIHEiwoMGDCBMqXMiwocOHECNKnEixosWBAQEAIfkEAQwAAQAsAAAAABAAEACBHsg8AAAAAAAAAAAACB0AAQgcSLCgwYMIEypcyLChw4cQI0qcSLGixYEBAQA7",android.util.Base64.DEFAULT);
         JSONObject media=new JSONObject().put("mediaID","gif-check-media").put("mimeType","image/gif").put("mediaName","check.gif").put("size",gif.length).put("decryptionKey","AAAA");
@@ -3289,6 +3310,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkCustomFont((PairedActivity)activity);
         checkChatHeads((PairedActivity)activity);
         checkGifSurvivesRedraw((PairedActivity)activity);
+        checkPhotoAlbum((PairedActivity)activity);
         checkSentPhotoKept();
         checkSnoozeUntilQuiet();
         checkSentTextStays((PairedActivity)activity);
