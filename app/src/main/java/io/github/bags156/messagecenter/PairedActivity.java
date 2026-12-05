@@ -984,6 +984,7 @@ public class PairedActivity extends Activity {
         content.addView(tiles,new LinearLayout.LayoutParams(-1,-2));gap(content,14);
         // This chat's settings.
         LinearLayout settings=menuGroup(content);
+        menuRow(settings,R.drawable.ic_sparkle,0xffa855f7,"Catch me up",SummaryModel.ready(this)?"A few lines on what was said":"Summaries written on this phone",false,closing.apply(this::catchUp));
         menuSwitch(settings,R.drawable.ic_pin,0xfff59e0b,"Pin to top",chatSettings.pinned(c),on->togglePin(store.chat(id)));
         String notify=chatSettings.muted(id)?"Muted":chatSettings.snoozed(id)?"Snoozed until "+snoozeLabel(id):"On";
         menuRow(settings,R.drawable.ic_bell,0xff8b5cf6,"Notifications",notify,false,closing.apply(()->notificationChoices(id)));
@@ -2746,10 +2747,66 @@ public class PairedActivity extends Activity {
         sheetAction(content,"Open in another app",()->{d[0].dismiss();withFile(media,"Getting the contact…",file->openExternally(file,media));});
         d[0]=sheet(content);}
     private long unreadSince=-1;private boolean unreadJump;private View unreadDivider;private int unreadCount;
+    /** New messages from which the "new messages" line offers Catch me up. */
+    static final int CATCH_UP_AT=10;
+    /** The open Catch me up sheet, for the on-device test. */
+    Dialog shownCatchUp;
+    /**
+     * Catch me up: a few bullet points on what was said in this chat, written on this phone by the summary
+     * model (Gemma 3), so the messages never leave it. What's new since you opened the chat when there's
+     * enough of it, otherwise the latest messages. First time: the one-time download, on Wi-Fi.
+     */
+    void catchUp(){String id=chatId;JSONObject c=store.chat(id);if(c==null||!screen.equals("chat"))return;
+        LinearLayout content=vertical();Dialog[] d=new Dialog[1];boolean[] open={true};
+        LinearLayout top=row();top.setGravity(Gravity.CENTER_VERTICAL);ImageView sp=new ImageView(this);sp.setImageResource(R.drawable.ic_sparkle);sp.setImageTintList(ColorStateList.valueOf(0xffa855f7));
+        top.addView(sp,new LinearLayout.LayoutParams(dp(22),dp(22)));TextView title=text("Catch me up",19,ink,true);title.setPadding(dp(10),0,0,0);top.addView(title);content.addView(top);
+        TextView body=text("",16,ink,false);body.setTag("catch-up-text");body.setLineSpacing(dp(5),1f);body.setPadding(dp(2),dp(14),dp(2),dp(8));body.setTextIsSelectable(true);content.addView(body);
+        TextView note=text("",12,muted,false);note.setTag("catch-up-note");note.setPadding(dp(2),0,dp(2),dp(4));content.addView(note);
+        TextView action=text("",15,BLUE,true);action.setTag("catch-up-action");action.setPadding(dp(2),dp(14),dp(2),dp(6));pressable(action);action.setVisibility(View.GONE);content.addView(action);
+        // What to summarize: what came since you opened the chat, if there's a fair amount; otherwise the latest.
+        List<JSONObject> all=store.messages(id,240);long since=unreadSince;List<JSONObject> fresh=new ArrayList<>();int freshIn=0;
+        if(since>0)for(JSONObject m:all)if(PairedProtocol.time(m)>since){fresh.add(m);if(!PairedProtocol.outgoing(m,c))freshIn++;}
+        boolean recent=freshIn<3;List<JSONObject> use=recent?all.subList(Math.max(0,all.size()-80),all.size()):fresh;
+        Runnable[] run=new Runnable[1],waitForModel=new Runnable[1];
+        run[0]=()->{action.setVisibility(View.GONE);int count=Summaries.transcript(use,c,Integer.MAX_VALUE).total;
+            body.setText(count==0?"There's nothing here to summarize yet.":"Reading "+(count==1?"1 message":count+" messages")+" on this phone…");note.setText(count==0?"":"This takes a few seconds the first time.");
+            if(count==0)return;long began=System.currentTimeMillis();
+            Translation.worker.urgent(()->{String said=null,problem=null;
+                try{said=Summaries.summarize(this,use,c,()->!open[0]);}
+                catch(java.util.concurrent.CancellationException e){return;}
+                catch(Summaries.Problem e){problem=e.getMessage();}catch(Exception e){problem="The summary couldn't be finished. Try again.";}
+                String s=said,p=problem;int covered=Summaries.lastCovered,total=Summaries.lastTotal;long took=System.currentTimeMillis()-began;
+                ui.post(()->{if(!open[0])return;
+                    if(p!=null){body.setText(p);note.setText("");action.setText("Try again");action.setOnClickListener(v->run[0].run());action.setVisibility(View.VISIBLE);return;}
+                    body.setText(s);
+                    note.setText((recent?"The latest messages":"What's new since you opened the chat")+(covered<total?" · the newest "+covered+" of "+total:"")
+                        +". Written on this phone by Gemma in "+Math.max(1,Math.round(took/1000f))+" s. It can get things wrong.");});});};
+        waitForModel[0]=()->{if(!open[0])return;if(SummaryModel.ready(this)){run[0].run();return;}note.setText(SummaryModel.status(this));
+            action.setVisibility(SummaryModel.pending(this)?View.GONE:View.VISIBLE);ui.postDelayed(waitForModel[0],2000);};
+        if(SummaryModel.ready(this))run[0].run();
+        else if(!SummaryModel.supported()){body.setText("This phone's processor can't run summaries.");}
+        else{body.setText("Summaries are written on this phone, so your messages never leave it. That takes a one-time "+SummaryModel.SIZE_LABEL+" download of Gemma 3, a model from Google, on Wi-Fi.");
+            action.setText("Download ("+SummaryModel.SIZE_LABEL+")");action.setVisibility(View.VISIBLE);
+            action.setOnClickListener(v->{try{SummaryModel.start(this);toast("Downloading on Wi-Fi. You can close this; it'll be ready when you come back.");}catch(Exception e){toast(e.getMessage()==null?"Couldn't start the download.":e.getMessage());}waitForModel[0].run();});
+            if(SummaryModel.pending(this))waitForModel[0].run();else note.setText(SummaryModel.status(this));}
+        d[0]=sheet(content);shownCatchUp=d[0];
+        d[0].setOnDismissListener(x->{open[0]=false;ui.removeCallbacks(waitForModel[0]);if(shownCatchUp==d[0])shownCatchUp=null;});}
+    /** Settings → Messages → Catch-me-up summaries: the model, downloaded or not, and removing it. */
+    void summarySettings(){LinearLayout box=vertical();box.setPadding(dp(20),dp(4),dp(20),0);
+        box.addView(text("Catch me up writes a few lines on what was said in a chat. Find it in a chat's ⋮ menu, or on the \"new messages\" line when there are ten or more.\n\n"
+            +"It runs on this phone with Gemma 3, a model from Google, so your messages never leave it. The model is a one-time "+SummaryModel.SIZE_LABEL+" download, on Wi-Fi.",14,ink,false));
+        TextView st=text(SummaryModel.status(this),14,muted,false);st.setPadding(0,dp(12),0,0);box.addView(st);
+        AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("Catch-me-up summaries").setView(box).setNegativeButton("Close",null);
+        if(SummaryModel.ready(this)||SummaryModel.stored(this))b.setNeutralButton("Remove model",(x,w)->{SummaryModel.remove(this);toast("Summary model removed.");settings();});
+        if(!SummaryModel.ready(this)&&!SummaryModel.pending(this)&&SummaryModel.supported())b.setPositiveButton("Download",(x,w)->{try{SummaryModel.start(this);toast("Downloading on Wi-Fi.");}catch(Exception e){toast(e.getMessage()==null?"Couldn't start the download.":e.getMessage());}settings();});
+        b.show();}
     /** "3 new messages", across the chat where the unread ones start. */
     private View newMessagesLine(int count){LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(8),dp(14),dp(8),dp(10));
         View left=new View(this);left.setBackgroundColor((BLUE&0x00ffffff)|0x66000000);r.addView(left,new LinearLayout.LayoutParams(0,Math.max(1,dp(1)),1));
         TextView t=text(count==1?"1 new message":count+" new messages",12,BLUE,true);t.setPadding(dp(10),0,dp(10),0);r.addView(t);
+        // Lots to read: a summary of them, one tap away.
+        if(count>=CATCH_UP_AT&&SummaryModel.supported()){TextView up=text("Catch me up",12,BLUE,true);up.setTag("catch-up-chip");up.setPadding(dp(10),dp(4),dp(10),dp(4));up.setBackground(shape((BLUE&0x00ffffff)|0x22000000,12));pressable(up);
+            up.setContentDescription("Catch me up on "+count+" new messages");up.setOnClickListener(v->catchUp());LinearLayout.LayoutParams ul=new LinearLayout.LayoutParams(-2,-2);ul.setMarginEnd(dp(10));r.addView(up,ul);}
         View right=new View(this);right.setBackgroundColor((BLUE&0x00ffffff)|0x66000000);r.addView(right,new LinearLayout.LayoutParams(0,Math.max(1,dp(1)),1));return r;}
     /** Photos and videos sent together: a grid of up to four in one rounded block, "+N" on the last when there are more. */
     /** A grid of photos: two side by side, three, or four with "+N" for the rest. owners, when not null, is each photo's own message. */

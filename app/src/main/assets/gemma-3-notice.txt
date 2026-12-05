@@ -1,0 +1,3 @@
+Gemma is provided under and subject to the Gemma Terms of Use found at https://ai.google.dev/gemma/terms.
+
+Catch-me-up summaries use Gemma 3 4B (instruction-tuned), provided by Google under the Gemma Terms of Use and Prohibited Use Policy (see translategemma-terms.txt, the same Gemma Terms of Use). The separately downloaded file is Unsloth's Q4_K_M quantization of google/gemma-3-4b-it (huggingface.co/unsloth/gemma-3-4b-it-GGUF), a modified version of the model. It is downloaded by Android from Hugging Face, checked by its SHA-256, and run on this phone only.

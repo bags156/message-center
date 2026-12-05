@@ -5,14 +5,18 @@ import pathlib
 import re
 import shlex
 import subprocess
+import sys
 import urllib.request
 
 PACKAGE = "io.github.bags156.messagecenter"
-source = pathlib.Path("app/src/main/java/io/github/bags156/messagecenter/QualityTranslation.java").read_text()
-size = int(re.search(r"SIZE=(\d+)L", source)[1])
-sha = re.search(r'SHA="([a-f0-9]{64})"', source)[1]
-url = re.search(r'URL="([^"\n]+)"', source)[1]
-prepared = subprocess.check_output(["adb", "shell", "am", "instrument", "-w", "-e", "quality", "prepare", PACKAGE + ".test/" + PACKAGE + ".OnDeviceSmoke"], text=True)
+# Which model: the stronger translator (default), or another pinned one: its Java class, and the test's prepare mode.
+model_class = sys.argv[1] if len(sys.argv) > 1 else "QualityTranslation"
+prepare_mode = sys.argv[2] if len(sys.argv) > 2 else "prepare"
+source = pathlib.Path(f"app/src/main/java/io/github/bags156/messagecenter/{model_class}.java").read_text()
+size = int(re.search(r"SIZE\s*=\s*(\d+)L", source)[1])
+sha = re.search(r'SHA\s*=\s*"([a-f0-9]{64})"', source)[1]
+url = re.search(r'URL\s*=\s*"([^"\n]+)"', source)[1]
+prepared = subprocess.check_output(["adb", "shell", "am", "instrument", "-w", "-e", "quality", prepare_mode, PACKAGE + ".test/" + PACKAGE + ".OnDeviceSmoke"], text=True)
 match = re.search(r"QUALITY_MODEL_PATH=([^\r\n]+)", prepared)
 if not match:
     raise RuntimeError("Emulator model folder was not prepared: " + prepared[-600:])
