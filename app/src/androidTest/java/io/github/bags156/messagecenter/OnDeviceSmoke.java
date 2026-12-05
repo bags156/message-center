@@ -2120,9 +2120,15 @@ public final class OnDeviceSmoke extends Instrumentation {
                 }else note("side panel fonts not checked: fewer than two fonts on this phone");
                 check(labelled(panel,"Edge Private Visitor")==null,"The side panel shows a chat snoozed privately");
                 check(labelled(panel,"Edge Hidden Name")==null&&labelled(panel,"Edge secret words")==null,"The side panel shows the name or words of a chat whose notifications hide them");
-                // Closed by touching outside; opened again by a tap on the handle.
-                android.graphics.Rect pr=placed(panel);boolean left=pr.left>screen.width()/3;press(left?screen.width()*0.1f:screen.width()*0.9f,pr.bottom+40*ctx.getResources().getDisplayMetrics().density);
-                check(waitUntil(()->!EdgePanel.panelOpen()&&EdgePanel.showing(),3000),"Touching outside didn't close the side panel");
+                // Closed by touching outside, and that touch only closes it: the app underneath doesn't get it too. Opened again by a tap on the handle.
+                android.view.Window.Callback was=a.getWindow().getCallback();boolean[] reached={false};
+                android.view.Window.Callback spy=(android.view.Window.Callback)java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),new Class<?>[]{android.view.Window.Callback.class},(proxy,m,args)->{
+                    if("dispatchTouchEvent".equals(m.getName()))reached[0]=true;try{return m.invoke(was,args);}catch(java.lang.reflect.InvocationTargetException x){throw x.getCause();}});
+                runOnMainSync(()->a.getWindow().setCallback(spy));
+                try{android.graphics.Rect pr=placed(panel);boolean left=pr.left>screen.width()/3;press(left?screen.width()*0.1f:screen.width()*0.9f,pr.bottom+40*ctx.getResources().getDisplayMetrics().density);
+                    check(waitUntil(()->!EdgePanel.panelOpen()&&EdgePanel.showing(),3000),"Touching outside didn't close the side panel");
+                    Thread.sleep(300);check(!reached[0],"Touching outside the side panel to close it also touched the app underneath");}
+                finally{runOnMainSync(()->a.getWindow().setCallback(was));}
                 // Moved: held and dragged most of the way left (and down), it lands on the left edge at that height, never mid-screen.
                 float dp=ctx.getResources().getDisplayMetrics().density;
                 h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));float toX=screen.width()*0.2f,toY=h.exactCenterY()+90*dp;
@@ -2137,12 +2143,11 @@ public final class OnDeviceSmoke extends Instrumentation {
                 Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));holdAndSlide(h.exactCenterX(),h.exactCenterY(),screen.width()*0.8f,h.exactCenterY());
                 check(waitUntil(()->EdgePanel.showing()&&EdgePanel.onRight(ctx),3000),"Taking the handle most of the way right didn't put it on the right edge");
                 Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));check(h.right>=screen.right-2,"The handle isn't flush with the right edge ("+h+")");
-                // Held a moment too long before swiping in: it opens and stays put, rather than being left in the middle.
-                int spotNow=EdgePanel.spot(ctx);android.graphics.Rect was=h;holdAndSlide(h.exactCenterX(),h.exactCenterY(),screen.width()*0.45f,h.exactCenterY()+20*dp);
-                check(waitUntil(EdgePanel::panelOpen,3000),"A swipe in after holding the handle didn't open the side panel");
-                check(EdgePanel.onRight(ctx)&&EdgePanel.spot(ctx)==spotNow,"A swipe in after holding the handle moved it");
-                EdgePanel.close();check(waitUntil(()->!EdgePanel.panelOpen()&&EdgePanel.showing(),3000),"The side panel didn't close");
-                Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));check(Math.abs(h.exactCenterY()-was.exactCenterY())<4*dp&&h.right>=screen.right-2,"The handle didn't go back to its spot after a swipe in ("+h+" vs "+was+")");
+                // Held, then dragged partway in and down: it's moving, so the panel doesn't open, and it lands back on its own edge, lower.
+                int spotNow=EdgePanel.spot(ctx);holdAndSlide(h.exactCenterX(),h.exactCenterY(),screen.width()*0.45f,h.exactCenterY()+60*dp);
+                check(waitUntil(()->EdgePanel.showing()&&EdgePanel.spot(ctx)>spotNow,3000),"Holding the handle and dragging it partway in didn't move it");
+                check(!EdgePanel.panelOpen(),"Moving the handle opened the side panel");
+                Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));check(EdgePanel.onRight(ctx)&&h.right>=screen.right-2,"The handle didn't land back on the right edge ("+h+")");
                 press(h.exactCenterX(),h.exactCenterY());
                 check(waitUntil(EdgePanel::panelOpen,3000),"Tapping the handle didn't open the side panel");
                 android.widget.TextView chatLabel=labelled((android.view.View)field(EdgePanel.class,"panel").get(null),"Hourly Waiting");check(chatLabel!=null,"Unread chat missing when the panel opened by a tap");

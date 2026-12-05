@@ -40,11 +40,6 @@ final class EdgePanelPlan {
         float middle = left + width / 2f;
         return right ? middle > screenWidth / 3f : middle > screenWidth * 2f / 3f;
     }
-    /** A move that was really a swipe in: far enough in from its edge, and more sideways than up or down. */
-    static boolean meantToOpen(boolean right, float dx, float dy, float min) {
-        float in = right ? -dx : dx;
-        return in >= min && in > Math.abs(dy);
-    }
 
     /** The panel opens beside the handle, kept on screen. */
     static int panelInset(int handleInset, int panelWidth, int screenWidth, int margin) {

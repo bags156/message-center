@@ -1,9 +1,6 @@
-Message Center 1.5.118.
+Message Center 1.5.119.
 
-- Side panel handle:
-  - It always lands on an edge, never the middle of the screen. Drag it up or down its edge. To switch edges, drag it most of the way across.
-  - A swipe in that starts as a move, because you held the handle a moment too long, now opens the panel. The handle stays where it was.
-- Side panel colors: Settings → Notifications → Side panel colors. Choose the handle's color for "Something's missed" (green by default), "Something's unread" (blue) and "Nothing new" (gray). The panel's unread dots and times and the Missed tab use the same colors.
-- The panel is smaller. All chats shows about four and a half rows, then scrolls. Missed still fits what's there.
+- Side panel: tapping outside the panel now only closes it. The tap no longer also opens or toggles whatever is underneath, like an app, a link or a setting. While the panel is open, the rest of the screen dims slightly to show that a tap there closes it.
+- Moving the handle no longer opens the panel. Hold it, then drag: the bar widens to show it's moving, and it lands on its edge wherever you let go. Drag it most of the way across to switch edges. A quick swipe in, without holding, still opens the panel.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.
