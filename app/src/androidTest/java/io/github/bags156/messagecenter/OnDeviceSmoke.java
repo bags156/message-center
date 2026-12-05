@@ -2822,6 +2822,8 @@ public final class OnDeviceSmoke extends Instrumentation {
         try{box.dispatchTouchEvent(event);}finally{event.recycle();}});}
     /** Separate large-model run: real pinned weights, no account, pairing or network message sends. */
     private void qualitySmoke(){Bundle result=new Bundle();android.content.Context ctx=getTargetContext();try{
+        // The stronger model keeps the emulator busy enough that the system sometimes says something "isn't responding" over the app; answer Wait, and see every window, as the main check does.
+        watchForSystemDialogs();
         java.io.File model=QualityTranslation.file(ctx);check(model!=null,"Model storage is unavailable");model.getParentFile().mkdirs();
         // DownloadManager cancellation may finish deleting its destination after remove returns.
         // Exercise enqueue/cancel at the end of the run, never against the streamed fixture.
