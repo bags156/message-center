@@ -50,11 +50,13 @@ public class SummariesTest {
             Summaries.tidy("Here's a summary:\n\n* **Peyton** set dinner for 7.\n- Kyle sent a photo.\n"));
         assertEquals("• One\n• Two", Summaries.tidy("1. One\n2) Two"));
         assertEquals("Nothing much happened.", Summaries.tidy("Nothing much happened."));
+        assertEquals("• Peyton asked you to bring the cooler.", Summaries.tidy("• You: Peyton asked you to bring the cooler."));
     }
     @Test public void theInstructionUsesGemmasTurns() {
         String p = Summaries.prefix("Torta \"Tots\"", true);
         assertTrue(p.startsWith("<start_of_turn>user\n"));
         assertTrue(p.contains("the group chat \"Torta  Tots\""));
         assertTrue(Summaries.SUFFIX.endsWith("<start_of_turn>model\n"));
+        assertTrue(Summaries.prefix("Lake", true, "Will").contains("I'm the reader, Will:"));
     }
 }

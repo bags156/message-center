@@ -2912,7 +2912,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         Translation.worker.submit(()->{SummaryModel.verify(ctx,()->false);return null;}).get(180,java.util.concurrent.TimeUnit.SECONDS);
         check(SummaryModel.ready(ctx),"The summary model didn't verify");
         long now=System.currentTimeMillis();
-        JSONObject chat=new JSONObject("{conversationID:'sum-check',name:'Lake Weekend',isGroupChat:true,type:'RCS',participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'sp',number:'+15550101111'},firstName:'Peyton',fullName:'Peyton Lane'},{ID:{participantID:'sk',number:'+15550102222'},firstName:'Kyle',fullName:'Kyle Harrison'}]}");
+        JSONObject chat=new JSONObject("{conversationID:'sum-check',name:'Lake Weekend',isGroupChat:true,type:'RCS',participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true,firstName:'Will',fullName:'Will B'},{ID:{participantID:'sp',number:'+15550101111'},firstName:'Peyton',fullName:'Peyton Lane'},{ID:{participantID:'sk',number:'+15550102222'},firstName:'Kyle',fullName:'Kyle Harrison'}]}");
         String[][] said={{"sp","Are we still doing the lake this Saturday?"},{"sk","Yes! Leaving at 9am from my place"},{"sp","Will, can you bring the cooler?"},{"sk","I'll grab ice and burgers"},{"sp","Forecast says sunny and 80 degrees"},{"sk","Parking is $10 so bring cash"}};
         java.util.List<JSONObject> msgs=new java.util.ArrayList<>();
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject(chat.toString()).put("lastMessageTimestamp",now*1000));
@@ -2924,6 +2924,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         android.util.Log.i("SummarySmoke","Summary in "+(System.currentTimeMillis()-began)+" ms:\n"+direct);result.putString("summary",direct);
         check(direct.startsWith("• "),"The summary isn't bullet points: "+direct);
         check(direct.toLowerCase(java.util.Locale.ROOT).contains("cooler"),"The summary left out what Peyton asked you: "+direct);
+        check(!direct.contains("• You:"),"The summary's bullets start with the transcript's \"You:\" label: "+direct);
         check(!direct.contains("<start_of_turn>")&&!direct.contains("<end_of_turn>"),"The summary has the model's markup in it: "+direct);
         // Through the chat: ⋮ → Catch me up writes it into the sheet.
         PairedActivity activity=(PairedActivity)startActivitySync(new Intent(ctx,PairedActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));waitForIdleSync();

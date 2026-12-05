@@ -73,14 +73,31 @@ final class Summaries {
         } catch (RuntimeException e) { return null; }
     }
 
-    /** The instruction before the transcript (Gemma's chat format; the model adds nothing of its own before it). */
-    static String prefix(String chatTitle, boolean group) {
+    /**
+     * The instruction before the transcript (Gemma's chat format; the model adds nothing of its own before it).
+     * reader: your first name when the chat knows it, so "Will, can you…" is understood as asked of you.
+     */
+    static String prefix(String chatTitle, boolean group, String reader) {
+        String me = clean(reader);
         return "<start_of_turn>user\n"
             + "Below are recent text messages from " + (group ? "the group chat \"" + clean(chatTitle) + "\"" : "a conversation with " + clean(chatTitle)) + ". "
-            + "Lines from the person reading this summary start with \"You:\".\n"
-            + "Summarize what was said in 2 to 5 short bullet points, each starting with \"• \". "
-            + "Name who said what by first name. Put first anything someone asked You or needs from You, and any plan, time or place You should know. "
+            + "I'm the reader" + (me.isEmpty() ? "" : ", " + me) + ": my own messages are the lines starting with \"You:\".\n"
+            + "Summarize for me what was said, in 2 to 5 short bullet points, each starting with \"• \" and written as a plain sentence. "
+            + "Say who said what by first name, and call me \"you\". Put first anything someone asked me or needs from me, then any plan, time or place I should know. "
             + "Use only what is in the messages. Don't add an introduction or a closing line.\n\nMessages:\n";
+    }
+    static String prefix(String chatTitle, boolean group) { return prefix(chatTitle, group, ""); }
+    /** Your first name as this chat has it (Google sends it for you in some chats), or "". */
+    static String reader(JSONObject chat) {
+        if (chat == null) return "";
+        org.json.JSONArray people = chat.optJSONArray("participants");
+        if (people != null) for (int i = 0; i < people.length(); i++) {
+            JSONObject p = people.optJSONObject(i); if (p == null || !p.optBoolean("isMe")) continue;
+            String name = p.optString("firstName", "").trim(); if (name.isEmpty()) name = p.optString("fullName", "").trim();
+            if (name.isEmpty() || !Character.isLetter(name.charAt(0))) return "";
+            return name.split("\\s+")[0];
+        }
+        return "";
     }
     static final String SUFFIX = "<end_of_turn>\n<start_of_turn>model\n";
     private static String clean(String s) { return s == null ? "" : s.replaceAll("[\\r\\n\"<>]", " ").trim(); }
@@ -93,7 +110,8 @@ final class Summaries {
             String l = raw.trim().replace("**", "");
             if (l.isEmpty()) continue;
             java.util.regex.Matcher b = java.util.regex.Pattern.compile("^(?:[•\\-*·]|\\d+[.)])\\s+(.*)$").matcher(l);
-            if (b.matches()) { String t = b.group(1).trim(); if (!t.isEmpty()) bullets.add("• " + t); }
+            // A bullet that copied the transcript's "You:" label: just the sentence.
+            if (b.matches()) { String t = b.group(1).trim().replaceFirst("^(?i)(you|me)\\s*:\\s*", ""); if (!t.isEmpty()) bullets.add("• " + Character.toUpperCase(t.charAt(0)) + t.substring(1)); }
             else other.add(l);
         }
         if (bullets.isEmpty()) return String.join("\n", other).trim();
@@ -116,7 +134,7 @@ final class Summaries {
             Transcript t = transcript(messages, chat, budget);
             if (t.used == 0) throw new Problem("There's nothing here to summarize yet.");
             byte[] answer;
-            try { answer = QualityNative.translate(utf8(prefix(title, group)), utf8(t.text), utf8(SUFFIX), utf8(SummaryModel.file(c).getAbsolutePath()), cancelled); }
+            try { answer = QualityNative.translate(utf8(prefix(title, group, reader(chat))), utf8(t.text), utf8(SUFFIX), utf8(SummaryModel.file(c).getAbsolutePath()), cancelled); }
             catch (IllegalStateException e) {
                 if (cancelled.getAsBoolean()) throw new CancellationException();
                 String why = String.valueOf(e.getMessage());
