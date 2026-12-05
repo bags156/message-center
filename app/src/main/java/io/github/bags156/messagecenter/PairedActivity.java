@@ -3044,15 +3044,18 @@ public class PairedActivity extends Activity {
      * Setting up GIF search: GIPHY needs a free key of your own. It's checked before it's saved, stays on this
      * phone (not in backups), and can be removed. thenOpen: go on to the GIFs once it works.
      */
-    void gifKey(boolean thenOpen){String now=GifSearch.key(this);LinearLayout box=vertical();box.setPadding(dp(20),dp(4),dp(20),0);
-        TextView how=text("GIF search uses GIPHY. Google's Tenor, which apps used for GIFs, closed to apps in June 2026. GIPHY asks for a free key:\n\n"
+    void gifKey(boolean thenOpen){String now=GifSearch.ownKey(this);LinearLayout box=vertical();box.setPadding(dp(20),dp(4),dp(20),0);
+        String intro=GifSearch.builtIn()
+            ?"GIF search works with this app's own GIPHY key, shared by everyone using the app (100 searches an hour between you). To have your own 100 an hour, add your own free key:\n\n"
+            :"GIF search uses GIPHY. Google's Tenor, which apps used for GIFs, closed to apps in June 2026. GIPHY asks for a free key:\n\n";
+        TextView how=text(intro
             +"1. Tap Get a free key, then sign in or make a GIPHY account.\n2. Tap Create an API Key, choose API (not SDK), and give it any name.\n3. Copy the key and paste it below.\n\n"
-            +"The key stays on this phone. What you search for goes to GIPHY. A free key allows 100 searches an hour.",14,ink,false);box.addView(how);
+            +"Your key stays on this phone. What you search for goes to GIPHY.",14,ink,false);box.addView(how);
         TextView get=text("Get a free key",15,BLUE,true);get.setPadding(0,dp(12),0,dp(8));pressable(get);
         get.setOnClickListener(v->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(GifSearch.SIGN_UP)));}catch(Exception e){toast("Open developers.giphy.com in your browser.");}});box.addView(get);
         EditText key=input("Paste your GIPHY key");key.setSingleLine(true);key.setText(now);key.setTag("gif-key");key.setBackground(shape(surface,18));box.addView(key,new LinearLayout.LayoutParams(-1,-2));
         AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("GIF search").setView(box).setNegativeButton("Cancel",null).setPositiveButton("Save",null);
-        if(!now.isEmpty())b.setNeutralButton("Remove key",(x,w)->{GifSearch.setKey(this,"");toast("GIF search is off.");if(screen.equals("settings"))settings();});
+        if(!now.isEmpty())b.setNeutralButton("Remove key",(x,w)->{GifSearch.setKey(this,"");toast(GifSearch.builtIn()?"GIF search uses the app's key again.":"GIF search is off.");if(screen.equals("settings"))settings();});
         AlertDialog dialog=b.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String k=key.getText().toString().trim();if(k.isEmpty()){toast("Paste the key from GIPHY first.");return;}
             v.setEnabled(false);toast("Checking the key…");

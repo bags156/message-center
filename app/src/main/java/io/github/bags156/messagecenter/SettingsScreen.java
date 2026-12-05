@@ -200,7 +200,7 @@ final class SettingsScreen {
         case "media":{LinearLayout send=settingsGroup(content,"What you send");
             settingRow(send,R.drawable.ic_gallery,0xfff59e0b,"Photo quality","Photos prepare on this phone while you type",PhotoQuality.label(host.photoQuality()),host::choosePhotoQuality);
             settingRow(send,R.drawable.ic_videocam,0xffef4444,"Video quality",VideoPlan.describe(host.videoQuality()),PhotoQuality.label(host.videoQuality()),host::chooseVideoQuality);
-            settingRow(send,R.drawable.ic_gif,0xff8b5cf6,"GIF search","Search GIPHY with the GIF button beside ⊕. Needs your free GIPHY key; what you search for goes to GIPHY",GifSearch.key(host).isEmpty()?"Not set up":"On",()->host.gifKey(false));
+            settingRow(send,R.drawable.ic_gif,0xff8b5cf6,"GIF search","Search GIPHY with the GIF button beside ⊕. What you search for goes to GIPHY",!GifSearch.ownKey(host).isEmpty()?"Your key":GifSearch.builtIn()?"On":"Not set up",()->host.gifKey(false));
             settingRow(send,R.drawable.ic_file,0xff64748b,"Saved attachments","Queued photos and videos survive closing the app; unconfirmed sends wait for review",String.valueOf(new MediaOutbox(host).all().size()),host::savedAttachments);
             LinearLayout get=settingsGroup(content,"What you receive");
             settingSwitch(get,R.drawable.ic_download,0xff3b82f6,"Download full-quality photos","Off shows previews only and uses less data",host.fullPhotos(),on->prefs.edit().putBoolean("full_photos",on).apply());

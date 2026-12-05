@@ -18,8 +18,9 @@ import java.util.List;
 
 /**
  * GIF search through GIPHY (Google's Tenor API, which keyboards and apps used, closed in June 2026).
- * It needs your own free GIPHY key, kept on this phone only (not in backups). What you search for goes
- * to GIPHY; nothing else does.
+ * It uses the app's own GIPHY key, built in from the repository secret GIPHY_KEY (shared by everyone
+ * using the app), or your own key if you've added one, kept on this phone only (not in backups). What
+ * you search for goes to GIPHY; nothing else does.
  */
 final class GifSearch {
     private GifSearch() {}
@@ -29,7 +30,12 @@ final class GifSearch {
     /** Results a page. */
     static final int PAGE = 24;
 
-    static String key(Context c) { return c.getSharedPreferences("paired", Context.MODE_PRIVATE).getString(KEY, "").trim(); }
+    /** Your own key if you've added one, else the app's. */
+    static String key(Context c) { String own = ownKey(c); return own.isEmpty() ? BuildConfig.GIPHY_KEY.trim() : own; }
+    /** A key you added yourself ("" if none). */
+    static String ownKey(Context c) { return c.getSharedPreferences("paired", Context.MODE_PRIVATE).getString(KEY, "").trim(); }
+    /** Whether this build has the app's own key, so GIF search works without setting anything up. */
+    static boolean builtIn() { return !BuildConfig.GIPHY_KEY.trim().isEmpty(); }
     static void setKey(Context c, String key) {
         String k = key == null ? "" : key.trim();
         if (k.isEmpty()) c.getSharedPreferences("paired", Context.MODE_PRIVATE).edit().remove(KEY).apply();
@@ -110,7 +116,7 @@ final class GifSearch {
         try {
             int code = h.getResponseCode();
             if (code == 401 || code == 403) throw new Problem("GIPHY didn't accept the key. Check it in Settings → Photos & media → GIF search.");
-            if (code == 429) throw new Problem("You've used this hour's GIF searches (GIPHY allows 100 an hour on a free key). Try again later.");
+            if (code == 429) throw new Problem("This hour's GIF searches are used up (GIPHY allows 100 an hour on a free key). Try again later.");
             if (code / 100 != 2) throw new Problem("GIPHY had a problem (" + code + "). Try again in a moment.");
             try (InputStream in = h.getInputStream()) {
                 ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] buf = new byte[16384]; int n; long total = 0;
