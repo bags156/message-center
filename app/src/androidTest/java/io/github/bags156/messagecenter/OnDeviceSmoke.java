@@ -1884,6 +1884,16 @@ public final class OnDeviceSmoke extends Instrumentation {
             if(!((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("tab:missed").isSelected())tapTab.accept("missed");
             check(waitUntil(()->missedRow.apply("hourly-unread")!=null&&missedRow.apply("edge-question")!=null,3000),"Missed doesn't show the unread chat and the unanswered question");
             check(missedRow.apply("hourly-read")==null,"A read chat with nothing to answer is under Missed");
+            // As tall as what it shows: Missed (a few chats) is shorter than All chats; switching tabs keeps the top in place.
+            android.view.WindowManager.LayoutParams onMissed=(android.view.WindowManager.LayoutParams)((android.view.View)field(EdgePanel.class,"panel").get(null)).getLayoutParams();
+            int missedHeight=onMissed.height,missedTop=onMissed.y;
+            tapTab.accept("all");
+            check(waitUntil(()->((android.view.View)field(EdgePanel.class,"panel").get(null)).getLayoutParams().height>missedHeight,3000),"The side panel didn't grow to fit All chats ("+missedHeight+")");
+            android.view.WindowManager.LayoutParams onAll=(android.view.WindowManager.LayoutParams)((android.view.View)field(EdgePanel.class,"panel").get(null)).getLayoutParams();
+            android.graphics.Rect wholeScreen=ctx.getSystemService(android.view.WindowManager.class).getCurrentWindowMetrics().getBounds();
+            check(onAll.y<=missedTop&&onAll.y+onAll.height<=wholeScreen.height(),"Growing for All chats moved the side panel down or off the screen ("+onAll.y+"+"+onAll.height+")");
+            tapTab.accept("missed");
+            check(waitUntil(()->((android.view.View)field(EdgePanel.class,"panel").get(null)).getLayoutParams().height==missedHeight,3000),"The side panel didn't shrink back to fit Missed");
             check(missedRow.apply("edge-private")==null,"A chat snoozed privately is under Missed");
             android.widget.TextView why=(android.widget.TextView)missedRow.apply("edge-question").findViewWithTag("why");
             check(why!=null&&why.getText().toString().startsWith("No reply yet"),"The unanswered question doesn't say it's waiting for a reply");shoot("shot-edge-missed");

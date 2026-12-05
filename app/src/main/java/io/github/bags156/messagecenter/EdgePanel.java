@@ -584,10 +584,9 @@ final class EdgePanel {
         android.graphics.Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
         int screenW = metrics.getBounds().width(), screenH = metrics.getBounds().height();
         int width = Math.min(dp(c, 336), screenW - safe.left - safe.right - dp(c, 32));
-        int rows = Math.max(1, Math.min(7, conversations.size()));
-        int height = Math.min(dp(c, 196 + rows * 62), screenH - safe.top - safe.bottom - dp(c, 32));
-        if (width < dp(c, 180) || height < dp(c, 150)) return;
-        LinearLayout card = new LinearLayout(c); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(c, 6), dp(c, 6), dp(c, 6), dp(c, 8));
+        int limit = screenH - safe.top - safe.bottom - dp(c, 32);
+        if (width < dp(c, 180) || limit < dp(c, 150)) return;
+        LinearLayout card = new LinearLayout(c); EdgePanel.card = card; card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(c, 6), dp(c, 6), dp(c, 6), dp(c, 8));
         GradientDrawable bg = new GradientDrawable(); bg.setColor(0xff161a21); bg.setCornerRadius(dp(c, 24)); bg.setStroke(1, 0x1affffff); card.setBackground(bg); card.setElevation(dp(c, 10));
         // Header: the title, a chip with how many are unread, and close.
         LinearLayout top = new LinearLayout(c); top.setGravity(Gravity.CENTER_VERTICAL); top.setPadding(dp(c, 14), dp(c, 4), 0, dp(c, 2));
@@ -627,6 +626,8 @@ final class EdgePanel {
         frame.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { closePanel(); return true; } return false; });
         // Your fonts: titles for the header, the chat list's for the rest.
         Fonts.follow(c, frame, "list");
+        // As tall as what it shows: short with one missed chat, up to about eight rows, then it scrolls.
+        int height = fittedHeight(c, width, limit);
         WindowManager.LayoutParams p = overlay(width, height);
         p.flags |= WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
         int handleInset = handle == null ? 0 : ((WindowManager.LayoutParams) handle.getLayoutParams()).x;
@@ -636,7 +637,8 @@ final class EdgePanel {
         p.setTitle("Message Center side panel");
         try {
             closePeek();
-            windows.addView(frame, p); panel = frame; shown = true; drawnRows = rows; refresh(c);
+            windows.addView(frame, p); panel = frame; shown = true; refresh(c);
+            frame.post(() -> refit(c)); // once your fonts are on, which can change the height a little
             if (slide && ValueAnimator.areAnimatorsEnabled()) { frame.setTranslationX(right ? width : -width); frame.setAlpha(0f); frame.animate().translationX(0).alpha(1f).setDuration(180).start(); }
             if (handle != null) handle.setVisibility(View.INVISIBLE);
         } catch (RuntimeException e) { panel = null; Diagnostics.note("Side panel unavailable: " + e.getClass().getSimpleName()); }
@@ -644,11 +646,39 @@ final class EdgePanel {
 
     private static void closePanel() {
         if (panel != null && windows != null) try { windows.removeView(panel); } catch (RuntimeException ignored) { /* already gone */ }
-        panel = null; items = null; title = null; chip = null; shown = false; menu = null; menuScrim = null; missedChip = null; allChip = null;
+        panel = null; items = null; title = null; chip = null; shown = false; menu = null; menuScrim = null; missedChip = null; allChip = null; card = null;
         if (handle != null) handle.setVisibility(View.VISIBLE);
     }
 
-    private static int drawnRows;
+    private static LinearLayout card;
+    /** How tall the panel is for what it shows: header, tabs and button, plus the list up to about eight rows (then it scrolls). */
+    private static int fittedHeight(Context c, int width, int limit) {
+        if (card == null || items == null) return limit;
+        int inner = width - card.getPaddingLeft() - card.getPaddingRight(), any = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+        int total = card.getPaddingTop() + card.getPaddingBottom();
+        for (int i = 0; i < card.getChildCount(); i++) {
+            View v = card.getChildAt(i); boolean list = v instanceof ScrollView;
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) v.getLayoutParams();
+            View measured = list ? items : v;
+            measured.measure(View.MeasureSpec.makeMeasureSpec(Math.max(0, inner - lp.leftMargin - lp.rightMargin), View.MeasureSpec.EXACTLY),
+                !list && lp.height > 0 ? View.MeasureSpec.makeMeasureSpec(lp.height, View.MeasureSpec.EXACTLY) : any);
+            int h = measured.getMeasuredHeight();
+            if (list) h = Math.min(h, dp(c, 8 * 62 + 40));
+            total += h + lp.topMargin + lp.bottomMargin;
+        }
+        return Math.min(total, limit);
+    }
+    /** Fits the open panel to what it now shows, growing or shrinking at the bottom (its top, and the tabs, stay put). */
+    private static void refit(Context c) {
+        if (panel == null || windows == null) return;
+        WindowManager.LayoutParams p = (WindowManager.LayoutParams) panel.getLayoutParams();
+        android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
+        android.graphics.Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        int screenH = metrics.getBounds().height(), floor = screenH - safe.bottom - dp(c, 8);
+        int h = fittedHeight(c, p.width, screenH - safe.top - safe.bottom - dp(c, 32));
+        int y = Math.max(safe.top + dp(c, 8), Math.min(p.y, floor - h));
+        if (h != p.height || y != p.y) { p.height = h; p.y = y; try { windows.updateViewLayout(panel, p); } catch (RuntimeException ignored) { /* detached */ } }
+    }
     private static TextView chip;
     /** The header's chip: how many are unread, or that everything's read. */
     private static void showHeading() {
@@ -665,7 +695,7 @@ final class EdgePanel {
     private static String missedKey() { StringBuilder k = new StringBuilder(); for (EdgePanelPlan.Missed x : missedList) k.append(x.id).append(':').append(x.at).append(','); return k.toString(); }
     private static TextView tabChip(Context c, String which) {
         TextView t = text(c, "", 14, Color.WHITE, true); t.setGravity(Gravity.CENTER); t.setPadding(dp(c, 14), 0, dp(c, 14), 0); t.setTag("tab:" + which);
-        t.setOnClickListener(v -> { tabShown = which; showTabs(c); fill(c); });
+        t.setOnClickListener(v -> { tabShown = which; showTabs(c); fill(c); refit(c); });
         return t;
     }
     /** The tabs' labels (with how many are missed) and which is chosen. */
@@ -716,14 +746,14 @@ final class EdgePanel {
         drawn = key(c, conversations, lines, faces) + bells + "|" + missedKeyWhy();
     }
     private static String missedKeyWhy() { StringBuilder k = new StringBuilder(); for (EdgePanelPlan.Missed x : missedList) k.append(x.id).append(':').append(x.why).append(','); return k.toString(); }
-    /** Shows what changed: in place (keeping your place in the list) unless the panel needs to be a different size. */
+    /** Shows what changed, in place (keeping your place in the list), and fits the panel to it. */
     private static void redraw(Context c) {
         if (panel == null) return;
-        if (Math.max(1, Math.min(7, conversations.size())) != drawnRows) { closePanel(); openPanel(c, onRight(c), false); return; }
         showHeading();
         if (missedList.isEmpty() && "missed".equals(tabShown)) tabShown = "all";
         showTabs(c);
         fill(c);
+        refit(c);
     }
 
     /** When a chat's newest message came, as the inbox shows it: a time today, then a weekday, a date. Formats made once per redraw. */
