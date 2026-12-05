@@ -1906,6 +1906,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             EdgePanel.refresh(ctx);
             check(waitUntil(()->missedRow.apply("hourly-unread")==null,3000),"Replying didn't take a chat off Missed");
             store.deleteMessage("hourly-answer");settings.setMarkedUnread("hourly-unread",true);store.chat(store.chat("hourly-unread").put("unread",true));EdgePanel.refresh(ctx);
+            check(waitUntil(()->missedRow.apply("hourly-unread")!=null,3000),"Missed didn't take a chat back when it was unread again");waitForIdleSync();Thread.sleep(300);
             // Held on All chats: stays under Missed until you reply, with a bell on its row.
             tapTab.accept("all");
             check(waitUntil(()->{android.view.View open=(android.view.View)field(EdgePanel.class,"panel").get(null);return open!=null&&viewsOf(open,android.widget.TextView.class).stream().anyMatch(t->t.isShown()&&"Hourly Already Read".contentEquals(t.getText()));},3000),"All chats doesn't list the read chat");

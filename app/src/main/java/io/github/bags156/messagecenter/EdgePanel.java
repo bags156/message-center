@@ -671,11 +671,14 @@ final class EdgePanel {
         p.height = height;
         p.y = EdgePanelPlan.panelTop(screenH, safe.top + dp(c, 8), safe.bottom + dp(c, 8), height, handleY + dp(c, EdgePanelPlan.HEIGHT_DP) / 2);
     }
-    /** Fits the open panel to what it now shows. */
+    /** Fits the open panel to what it now shows, growing or shrinking at the bottom (the tabs stay put under your finger). */
     private static void refit(Context c) {
         if (panel == null || windows == null) return;
         WindowManager.LayoutParams p = (WindowManager.LayoutParams) panel.getLayoutParams();
         int was = p.height, wasY = p.y; place(c, p);
+        android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
+        int floor = metrics.getBounds().height() - metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()).bottom - dp(c, 8);
+        p.y = Math.max(0, Math.min(wasY, floor - p.height));
         if (p.height != was || p.y != wasY) try { windows.updateViewLayout(panel, p); } catch (RuntimeException ignored) { /* detached */ }
     }
 
