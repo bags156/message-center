@@ -106,7 +106,18 @@ public final class OnDeviceSmoke extends Instrumentation {
             boolean[] more={false},texts={false,false};runOnMainSync(()->{for(android.widget.TextView t:viewsOf(a.getWindow().getDecorView(),android.widget.TextView.class)){String w=t.getText().toString();
                 if(w.equals("+2"))more[0]=true;if(w.equals("Here are the pics"))texts[0]=true;if(w.equals("That's all of them"))texts[1]=true;}});
             check(more[0],"The album doesn't show +2 for the photos past the first four");
-            check(texts[0]&&texts[1],"The texts before and after the photos went missing from the chat");shoot("shot-photo-album");}
+            check(texts[0]&&texts[1],"The texts before and after the photos went missing from the chat");shoot("shot-photo-album");
+            // GIFs: the button beside ⊕ asks for a GIPHY key first; with one, the sheet opens and credits GIPHY.
+            String keyWas=GifSearch.key(ctx);GifSearch.setKey(ctx,"");
+            try{runOnMainSync(()->{for(android.view.View v:viewsOf(a.getWindow().getDecorView(),android.view.View.class))if("gif-button".equals(v.getTag()))v.performClick();});
+                check(waitForText("Get a free key",4000,true),"The GIF button didn't explain how to set up GIF search");shoot("shot-gif-key");pressText("Cancel");
+                GifSearch.setKey(ctx,"check-not-a-real-key");runOnMainSync(()->{try{PairedActivity.class.getDeclaredMethod("gifSheet").invoke(a);}catch(Exception x){throw new RuntimeException(x);}});
+                check(waitUntil(()->field("shownGifSheet").get(a)!=null,3000),"The GIF sheet didn't open");
+                android.view.View sheet=((android.app.Dialog)field("shownGifSheet").get(a)).getWindow().getDecorView();
+                check(sheet.findViewWithTag("gif-attribution")!=null&&sheet.findViewWithTag("gif-search")!=null,"The GIF sheet has no search box or doesn't credit GIPHY");
+                check(waitUntil(()->{android.widget.TextView st=(android.widget.TextView)sheet.findViewWithTag("gif-status");return st!=null&&!st.getText().toString().startsWith("Loading");},20000),"The GIF sheet kept loading with a key GIPHY won't accept");
+                shoot("shot-gif-sheet");runOnMainSync(()->{try{((android.app.Dialog)field("shownGifSheet").get(a)).dismiss();}catch(Exception x){throw new RuntimeException(x);}});}
+            finally{GifSearch.setKey(ctx,keyWas);}}
         finally{runOnMainSync(()->{try{leaveChat.invoke(a);}catch(Exception x){throw new RuntimeException(x);}});try(PairedStore store=new PairedStore(ctx)){store.deleteChat("album-check");}}}
     private void checkGifSurvivesRedraw(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
         byte[] gif=android.util.Base64.decode("R0lGODlhEAAQAIEAANweHgAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQADAAAACwAAAAAEAAQAAAIHQABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFgQEBACH5BAEMAAEALAAAAAAQABAAgR4e3AAAAAAAAAAAAAgdAAEIHEiwoMGDCBMqXMiwocOHECNKnEixosWBAQEAIfkEAQwAAQAsAAAAABAAEACBHsg8AAAAAAAAAAAACB0AAQgcSLCgwYMIEypcyLChw4cQI0qcSLGixYEBAQA7",android.util.Base64.DEFAULT);

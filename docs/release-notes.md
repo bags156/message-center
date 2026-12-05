@@ -1,10 +1,10 @@
-Message Center 1.5.122.
+Message Center 1.5.123.
 
-- Missed now holds everything from the past week that's waiting on you, until you reply, react or tap its ×:
-  - It counts whether or not you've read it, and groups count too. Before, it only counted unread messages, questions after 3 hours, and group messages that mentioned you.
-  - Read messages say "Read, not answered", and questions say "No reply yet".
-  - Muted and snoozed chats, and automated senders like your carrier's short codes, are still left out.
-- Hide pop-up banners now also covers chats with their own notification settings, like ones marked Priority. Those used to keep popping up alongside the panel. They keep their own sound and vibration.
-- The side panel's handle no longer goes missing. If the panel or a peek closed in an unusual way, the handle could stay hidden until you locked the phone. It now comes back as soon as nothing is covering it, and it's checked whenever the screen turns on or you unlock.
+- GIF search: a GIF button sits beside ⊕, and GIF is also in the ⊕ menu.
+  - It shows what's trending on GIPHY, with a search box. Results appear as you type. Tap a GIF to add it to your message like a photo, then send it with or without words.
+  - Text (SMS/MMS) chats get a smaller GIF, since carriers take much less than RCS.
+  - GIPHY needs a free key of your own. The first tap walks you through getting one, which takes about a minute. You can change or remove it in Settings → Photos & media → GIF search.
+  - The key stays on this phone and isn't in backups. What you search for goes to GIPHY. A free key allows 100 searches an hour.
+  - Google's Tenor, which most apps used for GIFs, shut off for apps in June 2026, so GIPHY is the option. Your keyboard's GIFs (Gboard) still work too.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.

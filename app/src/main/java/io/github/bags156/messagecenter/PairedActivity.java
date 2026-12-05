@@ -936,6 +936,7 @@ public class PairedActivity extends Activity {
         outgoingTranslateStatus=text("",12,muted,false);outgoingTranslateStatus.setPadding(dp(16),dp(3),dp(16),dp(3));outgoingTranslateStatus.setMaxLines(2);outgoingTranslateStatus.setVisibility(View.GONE);root.addView(outgoingTranslateStatus);
         LinearLayout compose=row();compose.setPadding(dp(4),dp(4),dp(8),0);composeRow=compose;Fonts.area(compose,"composer");
         compose.addView(icon(R.drawable.ic_add,ink,"Attach photos, videos, or files",this::attach));
+        {ImageView gif=icon(R.drawable.ic_gif,ink,"Search GIFs",this::gifSheet);gif.setPadding(dp(8),dp(12),dp(8),dp(12));gif.setLayoutParams(new LinearLayout.LayoutParams(dp(40),dp(48)));gif.setTag("gif-button");compose.addView(gif);}
         composerHint=PairedProtocol.rcs(c)?"RCS message":"Text message";composer=new EditText(this);composer.setHint(composerHint);composer.setTextColor(ink);composer.setHintTextColor(muted);composer.setTextSize(17*textScale);
         composer.setBackground(shape(surface,28));composer.setPadding(dp(22),dp(14),dp(22),dp(14));composer.setMaxLines(5);
         composer.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);composer.setText(drafts.getOrDefault(id,""));composer.setSelection(composer.length());
@@ -2976,9 +2977,88 @@ public class PairedActivity extends Activity {
         attachTile(more,R.drawable.ic_contact,"Contact",()->{d[0].dismiss();pickContact();});
         attachTile(more,R.drawable.ic_arrive,"Text on arrival",()->{d[0].dismiss();arrivalText(chatId);});
         attachTile(more,R.drawable.ic_play,"Song playing",()->{d[0].dismiss();shareNowPlaying();});
-        // A space keeps the tiles the same size as the ones in the row above.
-        more.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        attachTile(more,R.drawable.ic_gif,"GIF",()->{d[0].dismiss();gifSheet();});
         content.addView(more,new LinearLayout.LayoutParams(-1,-2));d[0]=sheet(content);}
+    // ---- GIFs (GIPHY) ----
+    private static final java.util.concurrent.ExecutorService gifLoads=java.util.concurrent.Executors.newFixedThreadPool(4);
+    /** The open GIF sheet, for the on-device test. */
+    Dialog shownGifSheet;
+    /**
+     * The GIF button (or ⊕ → GIF): what's trending on GIPHY, a search box, and a grid of GIFs. Tapping one
+     * adds it to the message like a photo, to send with or without words. A text (SMS/MMS) chat gets a
+     * smaller GIF, since carriers take much less than RCS. First time: how to get the free GIPHY key.
+     */
+    void gifSheet(){if(composer==null||!screen.equals("chat"))return;
+        if(GifSearch.key(this).isEmpty()){gifKey(true);return;}
+        String forChat=chatId;JSONObject c=store.chat(forChat);boolean small=c!=null&&!PairedProtocol.rcs(c);
+        LinearLayout content=vertical();Dialog[] d=new Dialog[1];boolean[] open={true};int[] gen={0},offset={0};String[] words={""};
+        LinearLayout top=row();top.addView(text("GIFs",18,ink,true),new LinearLayout.LayoutParams(0,-2,1));
+        // GIPHY asks that anything using its search say so where it's used.
+        TextView powered=text("Powered by GIPHY",12,muted,true);powered.setTag("gif-attribution");top.addView(powered);content.addView(top);
+        EditText search=input("Search GIPHY");search.setSingleLine(true);search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);search.setTag("gif-search");search.setBackground(shape(surface,22));
+        LinearLayout.LayoutParams sl=new LinearLayout.LayoutParams(-1,-2);sl.topMargin=dp(10);content.addView(search,sl);
+        TextView status=text("Loading…",13,muted,false);status.setPadding(dp(4),dp(10),dp(4),dp(6));status.setTag("gif-status");content.addView(status);
+        ScrollView sc=new ScrollView(this);sc.setVerticalScrollBarEnabled(false);LinearLayout grid=vertical();grid.setTag("gif-grid");sc.addView(grid);
+        content.addView(sc,new LinearLayout.LayoutParams(-1,Math.round(getResources().getDisplayMetrics().heightPixels*0.45f)));
+        java.util.function.Consumer<GifSearch.Gif> pick=g->{d[0].dismiss();addGif(g,forChat);};
+        Runnable[] load=new Runnable[1];
+        load[0]=()->{int mine=++gen[0];int off=offset[0];String q=words[0];if(off==0)grid.removeAllViews();status.setText(off==0?"Loading…":"Loading more…");status.setVisibility(View.VISIBLE);
+            gifLoads.execute(()->{List<GifSearch.Gif> found;String problem=null;
+                try{found=GifSearch.find(this,q,off,small);}catch(Exception e){found=new ArrayList<>();problem=e instanceof GifSearch.Problem?e.getMessage():"Couldn't load GIFs.";}
+                List<GifSearch.Gif> f=found;String p=problem;
+                ui.post(()->{if(!open[0]||mine!=gen[0])return;
+                    if(p!=null){status.setText(p);return;}
+                    if(f.isEmpty()&&off==0){status.setText(q.isEmpty()?"Nothing's trending right now.":"No GIFs for “"+q+"”.");return;}
+                    status.setVisibility(View.GONE);gifRows(grid,f,pick,open);
+                    if(f.size()>=GifSearch.PAGE){TextView more=text("More GIFs",15,BLUE,true);more.setGravity(Gravity.CENTER);more.setPadding(0,dp(14),0,dp(14));pressable(more);
+                        more.setOnClickListener(v->{grid.removeView(more);offset[0]+=GifSearch.PAGE;load[0].run();});grid.addView(more,new LinearLayout.LayoutParams(-1,-2));}});});};
+        // Searches as you type (after a pause, as GIPHY's free key allows 100 searches an hour), or at once with the keyboard's search key.
+        Runnable searchNow=()->{String q=search.getText().toString().trim();if(q.equals(words[0])&&gen[0]>0)return;words[0]=q;offset[0]=0;load[0].run();};
+        search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int b,int c2){}public void onTextChanged(CharSequence s,int a,int b,int c2){ui.removeCallbacks(searchNow);ui.postDelayed(searchNow,900);}public void afterTextChanged(Editable e){}});
+        search.setOnEditorActionListener((v,action,e)->{ui.removeCallbacks(searchNow);searchNow.run();InputMethodManager im=getSystemService(InputMethodManager.class);if(im!=null)im.hideSoftInputFromWindow(v.getWindowToken(),0);return true;});
+        d[0]=sheet(content,WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);shownGifSheet=d[0];
+        d[0].setOnDismissListener(x->{open[0]=false;ui.removeCallbacks(searchNow);if(shownGifSheet==d[0])shownGifSheet=null;
+            for(View v:allViews(grid))if(v instanceof ImageView&&((ImageView)v).getDrawable() instanceof android.graphics.drawable.AnimatedImageDrawable)((android.graphics.drawable.AnimatedImageDrawable)((ImageView)v).getDrawable()).stop();});
+        load[0].run();}
+    /** Every view under root. */
+    private static List<View> allViews(View root){List<View> out=new ArrayList<>();java.util.ArrayDeque<View> q=new java.util.ArrayDeque<>();q.add(root);
+        while(!q.isEmpty()){View v=q.poll();out.add(v);if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++)q.add(((ViewGroup)v).getChildAt(i));}return out;}
+    /** GIFs three to a row, each loading (and playing) on its own. */
+    private void gifRows(LinearLayout grid,List<GifSearch.Gif> gifs,java.util.function.Consumer<GifSearch.Gif> pick,boolean[] open){int gap=dp(4),h=dp(104);
+        for(int i=0;i<gifs.size();i+=3){LinearLayout r=row();LinearLayout.LayoutParams rl=new LinearLayout.LayoutParams(-1,h);rl.bottomMargin=gap;
+            for(int k=i;k<i+3;k++){if(k>=gifs.size()){r.addView(new View(this),new LinearLayout.LayoutParams(0,h,1));continue;}GifSearch.Gif g=gifs.get(k);
+                FrameLayout cell=new FrameLayout(this);cell.setBackground(shape(surface,12));cell.setClipToOutline(true);cell.setTag("gif");cell.setContentDescription(g.title.isEmpty()?"GIF":g.title);
+                ImageView img=new ImageView(this);img.setScaleType(ImageView.ScaleType.CENTER_CROP);cell.addView(img,new FrameLayout.LayoutParams(-1,-1));pressDim(cell);cell.setOnClickListener(v->pick.accept(g));
+                LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(0,h,1);if(k>i)cl.setMarginStart(gap);r.addView(cell,cl);
+                gifLoads.execute(()->{try{byte[] bytes=GifSearch.preview(g);if(!open[0])return;
+                    android.graphics.drawable.Drawable dr=android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes)));
+                    ui.post(()->{if(!open[0])return;img.setImageDrawable(dr);if(dr instanceof android.graphics.drawable.AnimatedImageDrawable)((android.graphics.drawable.AnimatedImageDrawable)dr).start();});}
+                    catch(Exception ignored){/* that one stays blank */}});}
+            grid.addView(r,rl);}}
+    /** Downloads the chosen GIF and adds it to the message (for the chat it was picked in). */
+    private void addGif(GifSearch.Gif g,String forChat){toast("Adding the GIF…");
+        gifLoads.execute(()->{try{File f=GifSearch.download(g,new File(getCacheDir(),"outgoing"));
+                ui.post(()->{if(composer==null||!screen.equals("chat")||!chatId.equals(forChat)){f.delete();return;}outgoingChat=chatId;outgoing.add(new Outgoing(f,"GIF-"+g.id+".gif","image/gif"));renderAttachments();});}
+            catch(Exception e){String m=e instanceof GifSearch.Problem?e.getMessage():"Couldn't get that GIF.";ui.post(()->toast(m));}});}
+    /**
+     * Setting up GIF search: GIPHY needs a free key of your own. It's checked before it's saved, stays on this
+     * phone (not in backups), and can be removed. thenOpen: go on to the GIFs once it works.
+     */
+    void gifKey(boolean thenOpen){String now=GifSearch.key(this);LinearLayout box=vertical();box.setPadding(dp(20),dp(4),dp(20),0);
+        TextView how=text("GIF search uses GIPHY. Google's Tenor, which apps used for GIFs, closed to apps in June 2026. GIPHY asks for a free key:\n\n"
+            +"1. Tap Get a free key, then sign in or make a GIPHY account.\n2. Tap Create an API Key, choose API (not SDK), and give it any name.\n3. Copy the key and paste it below.\n\n"
+            +"The key stays on this phone. What you search for goes to GIPHY. A free key allows 100 searches an hour.",14,ink,false);box.addView(how);
+        TextView get=text("Get a free key",15,BLUE,true);get.setPadding(0,dp(12),0,dp(8));pressable(get);
+        get.setOnClickListener(v->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(GifSearch.SIGN_UP)));}catch(Exception e){toast("Open developers.giphy.com in your browser.");}});box.addView(get);
+        EditText key=input("Paste your GIPHY key");key.setSingleLine(true);key.setText(now);key.setTag("gif-key");key.setBackground(shape(surface,18));box.addView(key,new LinearLayout.LayoutParams(-1,-2));
+        AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("GIF search").setView(box).setNegativeButton("Cancel",null).setPositiveButton("Save",null);
+        if(!now.isEmpty())b.setNeutralButton("Remove key",(x,w)->{GifSearch.setKey(this,"");toast("GIF search is off.");if(screen.equals("settings"))settings();});
+        AlertDialog dialog=b.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String k=key.getText().toString().trim();if(k.isEmpty()){toast("Paste the key from GIPHY first.");return;}
+            v.setEnabled(false);toast("Checking the key…");
+            gifLoads.execute(()->{String problem=null;try{GifSearch.check(k);}catch(Exception e){problem=e instanceof GifSearch.Problem?e.getMessage():"Couldn't check the key.";}
+                String p=problem;ui.post(()->{v.setEnabled(true);if(p!=null){toast(p.startsWith("GIPHY didn't accept")?"GIPHY didn't accept that key. Check you copied all of it.":p);return;}
+                    GifSearch.setKey(this,k);dialog.dismiss();toast("GIF search is ready.");if(screen.equals("settings"))settings();else if(thenOpen)gifSheet();});});});}
     private static final int PICK_CONTACT=87,SHARE_CONTACT_PERMISSION=88;
     /**
      * ⊕ → Contact: a searchable list of your contacts, each person once, then "Name: number" goes
