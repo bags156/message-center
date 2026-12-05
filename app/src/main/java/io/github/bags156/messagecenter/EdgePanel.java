@@ -107,7 +107,6 @@ final class EdgePanel {
     /** How far down the edge the handle sits, as a percent of the screen's height. */
     static int spot(Context c) { return EdgePanelPlan.clampSpot(prefs(c).getInt(SPOT, EdgePanelPlan.DEFAULT_SPOT)); }
     /** How far in from its edge, in thousandths of the screen's width; 0 is flush with the edge. */
-    static int insetShare(Context c) { return Math.max(0, Math.min(500, prefs(c).getInt(IN, 0))); }
     /** Whether the handle shows the number of unread chats. */
     static boolean showsCount(Context c) { return prefs(c).getBoolean(COUNT, true); }
     /** Whether new messages stop popping up as banners while the panel's on (the handle shows them). Off unless you turn it on. */
@@ -388,7 +387,7 @@ final class EdgePanel {
         android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
         android.graphics.Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
         int screenW = metrics.getBounds().width(), screenH = metrics.getBounds().height(), w = dp(c, EdgePanelPlan.TOUCH_DP), h = dp(c, EdgePanelPlan.HEIGHT_DP);
-        int inset = EdgePanelPlan.inset(insetShare(c), w, screenW);
+        int inset = 0; // always on an edge
         FrameLayout root = new FrameLayout(c);
         bar = new View(c);
         // On the edge, the bar hugs it; placed elsewhere, it's in the middle of its touch area.
@@ -417,14 +416,34 @@ final class EdgePanel {
     }
 
     /** Green while something's missed (unread from the past week, a question waiting for your reply, a reminder that's due). */
-    static final int MISSED_GREEN = 0xff22c55e;
+    static final int MISSED_GREEN = 0xff22c55e, UNREAD_BLUE = 0xff3b82f6, IDLE_GRAY = 0xffa8b0bc;
+    /** Your colors for the handle and the panel's marks: when something's missed, when something's unread, and when there's nothing new. */
+    static final String MISSED_COLOR = "edge_color_missed", UNREAD_COLOR = "edge_color_unread", IDLE_COLOR = "edge_color_idle";
+    static int color(Context c, String which) {
+        int fallback = MISSED_COLOR.equals(which) ? MISSED_GREEN : UNREAD_COLOR.equals(which) ? UNREAD_BLUE : IDLE_GRAY;
+        return c == null ? fallback : prefs(c).getInt(which, fallback);
+    }
+    /** Sets one of your colors (null: back to the usual one) and repaints the handle. */
+    static void setColor(Context context, String which, Integer color) {
+        Context c = context.getApplicationContext();
+        if (color == null) prefs(c).edit().remove(which).apply(); else prefs(c).edit().putInt(which, color | 0xff000000).apply();
+        main.post(EdgePanel::showCount);
+    }
+    /** A color moved part way toward another (white to lighten, black to darken), with this opacity. */
+    static int mix(int color, int toward, float share, int alpha) {
+        int r = Math.round(Color.red(color) + (Color.red(toward) - Color.red(color)) * share), g = Math.round(Color.green(color) + (Color.green(toward) - Color.green(color)) * share);
+        int b = Math.round(Color.blue(color) + (Color.blue(toward) - Color.blue(color)) * share);
+        return Color.argb(alpha, r, g, b);
+    }
     /** The handle: a slim bar with the unread count, green while something's missed, brighter while something is unread. */
     private static void showCount() {
         if (handle == null || app == null) return;
         boolean missed = !missedList.isEmpty();
         GradientDrawable look = new GradientDrawable(); look.setCornerRadius(dp(app, 3));
-        look.setColor(missed ? MISSED_GREEN : count > 0 ? 0xcc8eb8ff : 0x66a8b0bc); bar.setBackground(look); bar.setTag(missed ? "missed" : "plain");
-        GradientDrawable dot = new GradientDrawable(); dot.setShape(GradientDrawable.OVAL); dot.setColor(missed ? 0xff16a34a : 0xff3b82f6); badge.setBackground(dot);
+        int missedColor = color(app, MISSED_COLOR), unreadColor = color(app, UNREAD_COLOR);
+        look.setColor(missed ? missedColor : count > 0 ? mix(unreadColor, Color.WHITE, 0.4f, 0xcc) : mix(color(app, IDLE_COLOR), Color.WHITE, 0f, 0x66));
+        bar.setBackground(look); bar.setTag(missed ? "missed" : "plain");
+        GradientDrawable dot = new GradientDrawable(); dot.setShape(GradientDrawable.OVAL); dot.setColor(missed ? mix(missedColor, Color.BLACK, 0.15f, 0xff) : unreadColor); badge.setBackground(dot);
         badge.setVisibility(count > 0 && showsCount(app) ? View.VISIBLE : View.GONE); badge.setText(count > 99 ? "99+" : String.valueOf(count));
         handle.setContentDescription((missed ? missedList.size() + " missed in the past week. " : "")
             + (count == 0 ? "No unread conversations" : count + (count == 1 ? " unread conversation" : " unread conversations")) + ". Side panel: swipe in or tap to open.");
@@ -582,8 +601,16 @@ final class EdgePanel {
                         android.graphics.Rect screen = windows.getCurrentWindowMetrics().getBounds();
                         WindowManager.LayoutParams p = (WindowManager.LayoutParams) v.getLayoutParams();
                         int left = right ? screen.width() - v.getWidth() - p.x : p.x;
-                        EdgePanelPlan.Across at = EdgePanelPlan.across(left, v.getWidth(), screen.width(), dp(c, 28));
-                        prefs(c).edit().putString(SIDE, at.right ? "right" : "left").putInt(IN, EdgePanelPlan.insetShare(at.inset, screen.width()))
+                        boolean toRight = EdgePanelPlan.rightHalf(left, v.getWidth(), screen.width());
+                        float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                        if (toRight == right && EdgePanelPlan.meantToOpen(right, dx, dy, dp(c, 40))) {
+                            // A swipe in that started as a move: put it back and open, rather than leave it mid-screen.
+                            p.x = startX; p.y = startY; try { windows.updateViewLayout(v, p); } catch (RuntimeException ignored) { /* detached */ }
+                            if (e.getActionMasked() == MotionEvent.ACTION_UP) openPanel(c, right, true);
+                            return true;
+                        }
+                        // It always lands on an edge: whichever side of the screen it was let go on.
+                        prefs(c).edit().putString(SIDE, toRight ? "right" : "left").remove(IN)
                             .putInt(SPOT, EdgePanelPlan.spotFor(p.y, v.getHeight(), screen.height())).apply();
                         show(c);
                     } else if (!opened && e.getActionMasked() == MotionEvent.ACTION_UP
@@ -617,8 +644,9 @@ final class EdgePanel {
         LinearLayout top = new LinearLayout(c); top.setGravity(Gravity.CENTER_VERTICAL); top.setPadding(dp(c, 14), dp(c, 4), 0, dp(c, 2));
         title = text(c, "Messages", 20, Color.WHITE, true); title.setAccessibilityHeading(true); Fonts.area(title, "titles");
         top.addView(title, new LinearLayout.LayoutParams(-2, -2));
-        chip = text(c, "", 12, 0xff9cc2ff, true); chip.setPadding(dp(c, 9), dp(c, 3), dp(c, 9), dp(c, 3));
-        GradientDrawable pill = new GradientDrawable(); pill.setColor(0x2e3b82f6); pill.setCornerRadius(dp(c, 12)); chip.setBackground(pill);
+        int unreadColor = color(c, UNREAD_COLOR);
+        chip = text(c, "", 12, mix(unreadColor, Color.WHITE, 0.5f, 0xff), true); chip.setPadding(dp(c, 9), dp(c, 3), dp(c, 9), dp(c, 3));
+        GradientDrawable pill = new GradientDrawable(); pill.setColor(mix(unreadColor, Color.WHITE, 0f, 0x2e)); pill.setCornerRadius(dp(c, 12)); chip.setBackground(pill);
         LinearLayout.LayoutParams chipAt = new LinearLayout.LayoutParams(-2, -2); chipAt.setMarginStart(dp(c, 10)); top.addView(chip, chipAt);
         top.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1));
         top.addView(control(c, R.drawable.ic_close, "Close side panel", EdgePanel::closePanel), new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48)));
@@ -651,7 +679,7 @@ final class EdgePanel {
         frame.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { closePanel(); return true; } return false; });
         // Your fonts: titles for the header, the chat list's for the rest.
         Fonts.follow(c, frame, "list");
-        // As tall as what it shows: short with one missed chat, up to about eight rows, then it scrolls.
+        // As tall as what it shows: short with one missed chat, up to about four and a half rows, then it scrolls.
         int height = fittedHeight(c, width, limit);
         WindowManager.LayoutParams p = overlay(width, height);
         p.flags |= WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
@@ -676,7 +704,9 @@ final class EdgePanel {
     }
 
     private static LinearLayout card;
-    /** How tall the panel is for what it shows: header, tabs and button, plus the list up to about eight rows (then it scrolls). */
+    /** The list's most: a heading and four and a half rows, so the half row shows there's more. */
+    static final int LIST_MAX_DP = 36 + 62 * 4 + 31;
+    /** How tall the panel is for what it shows: header, tabs and button, plus the list up to about four and a half rows (then it scrolls). */
     private static int fittedHeight(Context c, int width, int limit) {
         if (card == null || items == null) return limit;
         int inner = width - card.getPaddingLeft() - card.getPaddingRight(), any = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
@@ -688,7 +718,7 @@ final class EdgePanel {
             measured.measure(View.MeasureSpec.makeMeasureSpec(Math.max(0, inner - lp.leftMargin - lp.rightMargin), View.MeasureSpec.EXACTLY),
                 !list && lp.height > 0 ? View.MeasureSpec.makeMeasureSpec(lp.height, View.MeasureSpec.EXACTLY) : any);
             int h = measured.getMeasuredHeight();
-            if (list) h = Math.min(h, dp(c, 8 * 62 + 40));
+            if (list) h = Math.min(h, dp(c, LIST_MAX_DP));
             total += h + lp.topMargin + lp.bottomMargin;
         }
         return Math.min(total, limit);
@@ -732,8 +762,9 @@ final class EdgePanel {
             boolean on = ("tab:" + tabShown).equals(t.getTag());
             GradientDrawable look = new GradientDrawable(); look.setCornerRadius(dp(c, 18));
             boolean green = t == missedChip && n > 0;
-            look.setColor(on ? (green ? 0x3322c55e : 0x2e3b82f6) : 0x00000000); if (!on) look.setStroke(Math.max(1, dp(c, 1)), 0x26ffffff);
-            t.setBackground(look); t.setTextColor(on ? (green ? 0xff86efac : 0xff9cc2ff) : 0xffaeb8c9); t.setSelected(on);
+            int mine = color(c, MISSED_COLOR);
+            look.setColor(on ? (green ? mix(mine, Color.WHITE, 0f, 0x33) : 0x2e3b82f6) : 0x00000000); if (!on) look.setStroke(Math.max(1, dp(c, 1)), 0x26ffffff);
+            t.setBackground(look); t.setTextColor(on ? (green ? mix(mine, Color.WHITE, 0.5f, 0xff) : 0xff9cc2ff) : 0xffaeb8c9); t.setSelected(on);
             t.setContentDescription(t.getText() + (on ? ", chosen" : ""));
         }
     }
@@ -825,7 +856,8 @@ final class EdgePanel {
             LinearLayout.LayoutParams bellAt = new LinearLayout.LayoutParams(dp(c, 14), dp(c, 14)); bellAt.setMarginStart(dp(c, 6)); first.addView(bell, bellAt);
         }
         String when = stamps.of(PairedProtocol.time(chat));
-        TextView at = text(c, when, 12, isUnread ? 0xff9cc2ff : 0xff8d97a8, isUnread); at.setTag("time"); at.setPadding(dp(c, 8), 0, 0, 0); first.addView(at);
+        int unreadColor = color(c, UNREAD_COLOR);
+        TextView at = text(c, when, 12, isUnread ? mix(unreadColor, Color.WHITE, 0.5f, 0xff) : 0xff8d97a8, isUnread); at.setTag("time"); at.setPadding(dp(c, 8), 0, 0, 0); first.addView(at);
         words.addView(first);
         Preview worked = showText ? lines.get(id) : null;
         String preview = !showText ? (isUnread ? "New message" : "Message hidden")
@@ -845,7 +877,7 @@ final class EdgePanel {
             second.addView(reason);
         }
         second.addView(line, new LinearLayout.LayoutParams(0, -2, 1));
-        if (isUnread) { View dot = new View(c); GradientDrawable d = new GradientDrawable(); d.setShape(GradientDrawable.OVAL); d.setColor(0xff3b82f6); dot.setBackground(d);
+        if (isUnread) { View dot = new View(c); GradientDrawable d = new GradientDrawable(); d.setShape(GradientDrawable.OVAL); d.setColor(unreadColor); dot.setBackground(d);
             LinearLayout.LayoutParams dotAt = new LinearLayout.LayoutParams(dp(c, 9), dp(c, 9)); dotAt.setMarginStart(dp(c, 8)); second.addView(dot, dotAt); }
         words.addView(second);
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));

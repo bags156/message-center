@@ -1879,6 +1879,11 @@ public final class OnDeviceSmoke extends Instrumentation {
         java.util.function.Consumer<String> tapTab=which->{try{android.view.View open=(android.view.View)field(EdgePanel.class,"panel").get(null);android.graphics.Rect r=placed(open.findViewWithTag("tab:"+which));press(r.exactCenterX(),r.exactCenterY());}catch(Exception e){throw new RuntimeException(e);}};
         try{EdgePanel.refresh(ctx);
             check(waitUntil(()->{android.view.View bar=(android.view.View)field(EdgePanel.class,"bar").get(null);return bar!=null&&"missed".equals(bar.getTag());},3000),"The handle didn't turn green with something missed");shoot("shot-edge-green");
+            // Your own color for missed instead of green; back to green after.
+            EdgePanel.setColor(ctx,EdgePanel.MISSED_COLOR,0xff8b5cf6);
+            check(waitUntil(()->{android.view.View bar=(android.view.View)field(EdgePanel.class,"bar").get(null);return bar!=null&&bar.getBackground() instanceof android.graphics.drawable.GradientDrawable
+                &&((android.graphics.drawable.GradientDrawable)bar.getBackground()).getColor().getDefaultColor()==0xff8b5cf6;},3000),"The handle didn't use the color chosen for missed");
+            EdgePanel.setColor(ctx,EdgePanel.MISSED_COLOR,null);
             android.view.View h=(android.view.View)field(EdgePanel.class,"handle").get(null);android.graphics.Rect hr=placed(h);press(hr.exactCenterX(),hr.exactCenterY());
             check(waitUntil(EdgePanel::panelOpen,3000),"Tapping the green handle didn't open the side panel");
             if(!((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("tab:missed").isSelected())tapTab.accept("missed");
@@ -2115,20 +2120,26 @@ public final class OnDeviceSmoke extends Instrumentation {
                 // Closed by touching outside; opened again by a tap on the handle.
                 android.graphics.Rect pr=placed(panel);boolean left=pr.left>screen.width()/3;press(left?screen.width()*0.1f:screen.width()*0.9f,pr.bottom+40*ctx.getResources().getDisplayMetrics().density);
                 check(waitUntil(()->!EdgePanel.panelOpen()&&EdgePanel.showing(),3000),"Touching outside didn't close the side panel");
-                // Moved anywhere: held and dragged toward the middle of the left half, it stays where it's let go.
+                // Moved: held and dragged into the left half (and down), it lands on the left edge at that height, never mid-screen.
                 float dp=ctx.getResources().getDisplayMetrics().density;
                 h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));float toX=screen.width()*0.3f,toY=h.exactCenterY()+90*dp;
                 holdAndSlide(h.exactCenterX(),h.exactCenterY(),toX,toY);
-                check(waitUntil(()->EdgePanel.showing()&&!EdgePanel.onRight(ctx)&&EdgePanel.insetShare(ctx)>0,3000),"Dragging the handle to the left half didn't leave it there ("+prefs.getAll().get(EdgePanel.SIDE)+", "+prefs.getAll().get(EdgePanel.IN)+")");
+                check(waitUntil(()->EdgePanel.showing()&&!EdgePanel.onRight(ctx),3000),"Dragging the handle to the left half didn't put it on the left edge ("+prefs.getAll().get(EdgePanel.SIDE)+")");
                 Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));
-                check(Math.abs(h.exactCenterX()-toX)<24*dp&&Math.abs(h.exactCenterY()-toY)<24*dp,"The handle isn't where it was dropped ("+h+" vs "+toX+","+toY+")");shoot("shot-edge-moved");
+                check(h.left<=screen.left+2&&Math.abs(h.exactCenterY()-toY)<24*dp,"The handle isn't on the left edge at the height it was dropped ("+h+" vs y "+toY+")");shoot("shot-edge-moved");
                 // A plain drag down moves it too (no hold needed), and opening by a tap works where it is now.
                 int spotBefore=EdgePanel.spot(ctx);slide(h.exactCenterX(),h.exactCenterY(),h.exactCenterX(),h.exactCenterY()+120*dp);
                 check(waitUntil(()->EdgePanel.showing()&&EdgePanel.spot(ctx)>spotBefore,3000),"Dragging the handle down didn't move it");
-                // Let go near the right edge, it sits flush with it.
-                Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));holdAndSlide(h.exactCenterX(),h.exactCenterY(),screen.right-8*dp,h.exactCenterY());
-                check(waitUntil(()->EdgePanel.showing()&&EdgePanel.onRight(ctx)&&EdgePanel.insetShare(ctx)==0,3000),"Letting go of the handle near the right edge didn't put it on that edge");
+                // Let go in the right half, it's on the right edge.
+                Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));holdAndSlide(h.exactCenterX(),h.exactCenterY(),screen.width()*0.7f,h.exactCenterY());
+                check(waitUntil(()->EdgePanel.showing()&&EdgePanel.onRight(ctx),3000),"Letting go of the handle in the right half didn't put it on the right edge");
                 Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));check(h.right>=screen.right-2,"The handle isn't flush with the right edge ("+h+")");
+                // Held a moment too long before swiping in: it opens and stays put, rather than being left in the middle.
+                int spotNow=EdgePanel.spot(ctx);android.graphics.Rect was=h;holdAndSlide(h.exactCenterX(),h.exactCenterY(),screen.width()*0.45f,h.exactCenterY()+20*dp);
+                check(waitUntil(EdgePanel::panelOpen,3000),"A swipe in after holding the handle didn't open the side panel");
+                check(EdgePanel.onRight(ctx)&&EdgePanel.spot(ctx)==spotNow,"A swipe in after holding the handle moved it");
+                EdgePanel.close();check(waitUntil(()->!EdgePanel.panelOpen()&&EdgePanel.showing(),3000),"The side panel didn't close");
+                Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));check(Math.abs(h.exactCenterY()-was.exactCenterY())<4*dp&&h.right>=screen.right-2,"The handle didn't go back to its spot after a swipe in ("+h+" vs "+was+")");
                 press(h.exactCenterX(),h.exactCenterY());
                 check(waitUntil(EdgePanel::panelOpen,3000),"Tapping the handle didn't open the side panel");
                 android.widget.TextView chatLabel=labelled((android.view.View)field(EdgePanel.class,"panel").get(null),"Hourly Waiting");check(chatLabel!=null,"Unread chat missing when the panel opened by a tap");
