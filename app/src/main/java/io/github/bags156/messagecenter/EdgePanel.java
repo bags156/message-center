@@ -601,7 +601,7 @@ final class EdgePanel {
                         android.graphics.Rect screen = windows.getCurrentWindowMetrics().getBounds();
                         WindowManager.LayoutParams p = (WindowManager.LayoutParams) v.getLayoutParams();
                         int left = right ? screen.width() - v.getWidth() - p.x : p.x;
-                        boolean toRight = EdgePanelPlan.rightHalf(left, v.getWidth(), screen.width());
+                        boolean toRight = EdgePanelPlan.landsOnRight(right, left, v.getWidth(), screen.width());
                         float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
                         if (toRight == right && EdgePanelPlan.meantToOpen(right, dx, dy, dp(c, 40))) {
                             // A swipe in that started as a move: put it back and open, rather than leave it mid-screen.
@@ -609,7 +609,7 @@ final class EdgePanel {
                             if (e.getActionMasked() == MotionEvent.ACTION_UP) openPanel(c, right, true);
                             return true;
                         }
-                        // It always lands on an edge: whichever side of the screen it was let go on.
+                        // It always lands on an edge: its own, or the other one if it was taken most of the way there.
                         prefs(c).edit().putString(SIDE, toRight ? "right" : "left").remove(IN)
                             .putInt(SPOT, EdgePanelPlan.spotFor(p.y, v.getHeight(), screen.height())).apply();
                         show(c);

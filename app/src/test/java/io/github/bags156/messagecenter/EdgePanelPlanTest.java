@@ -28,12 +28,13 @@ public class EdgePanelPlanTest {
         assertFalse(EdgePanelPlan.inward(true, -20, 0, 40));    // too short
     }
     @Test public void alwaysLandsOnAnEdge() {
-        // 1080 px wide, 60 px handle: whichever half its middle is in.
-        assertTrue(EdgePanelPlan.rightHalf(1000, 60, 1080));
-        assertTrue(EdgePanelPlan.rightHalf(600, 60, 1080));
-        assertFalse(EdgePanelPlan.rightHalf(300, 60, 1080));
-        assertFalse(EdgePanelPlan.rightHalf(-50, 60, 1080));               // dragged off the screen: back on it
-        assertTrue(EdgePanelPlan.rightHalf(5000, 60, 1080));
+        // 1080 px wide, 60 px handle: its own edge unless it's in the far third (middle past 360 or 720 px).
+        assertTrue(EdgePanelPlan.landsOnRight(true, 1000, 60, 1080));
+        assertTrue(EdgePanelPlan.landsOnRight(true, 450, 60, 1080));       // the middle of the screen: back to its own edge
+        assertFalse(EdgePanelPlan.landsOnRight(true, 200, 60, 1080));      // most of the way to the left: the left edge
+        assertFalse(EdgePanelPlan.landsOnRight(false, 600, 60, 1080));     // from the left, the middle: back to the left
+        assertTrue(EdgePanelPlan.landsOnRight(false, 800, 60, 1080));      // most of the way to the right: the right edge
+        assertFalse(EdgePanelPlan.landsOnRight(true, -50, 60, 1080));      // dragged off the screen: back on it
     }
     @Test public void aMoveThatWasASwipeInOpens() {
         assertTrue(EdgePanelPlan.meantToOpen(true, -300, 40, 100));         // right edge, mostly sideways toward the middle

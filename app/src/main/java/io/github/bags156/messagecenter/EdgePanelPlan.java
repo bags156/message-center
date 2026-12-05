@@ -31,10 +31,14 @@ final class EdgePanelPlan {
         return Math.hypot(dx, dy) >= moveAt ? MOVE : NONE;
     }
 
-    /** Which edge the handle lands on when let go, its left side at left: the side of the screen its middle is on. */
-    static boolean rightHalf(int left, int width, int screenWidth) {
+    /**
+     * Which edge the handle lands on when let go, its left side at left: the other edge only once it's
+     * most of the way there (its middle in the third of the screen by that edge), otherwise its own.
+     */
+    static boolean landsOnRight(boolean right, int left, int width, int screenWidth) {
         left = Math.max(0, Math.min(screenWidth - width, left));
-        return left + width / 2f > screenWidth / 2f;
+        float middle = left + width / 2f;
+        return right ? middle > screenWidth / 3f : middle > screenWidth * 2f / 3f;
     }
     /** A move that was really a swipe in: far enough in from its edge, and more sideways than up or down. */
     static boolean meantToOpen(boolean right, float dx, float dy, float min) {

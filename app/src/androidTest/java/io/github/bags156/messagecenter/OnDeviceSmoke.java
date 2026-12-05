@@ -2120,19 +2120,19 @@ public final class OnDeviceSmoke extends Instrumentation {
                 // Closed by touching outside; opened again by a tap on the handle.
                 android.graphics.Rect pr=placed(panel);boolean left=pr.left>screen.width()/3;press(left?screen.width()*0.1f:screen.width()*0.9f,pr.bottom+40*ctx.getResources().getDisplayMetrics().density);
                 check(waitUntil(()->!EdgePanel.panelOpen()&&EdgePanel.showing(),3000),"Touching outside didn't close the side panel");
-                // Moved: held and dragged into the left half (and down), it lands on the left edge at that height, never mid-screen.
+                // Moved: held and dragged most of the way left (and down), it lands on the left edge at that height, never mid-screen.
                 float dp=ctx.getResources().getDisplayMetrics().density;
-                h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));float toX=screen.width()*0.3f,toY=h.exactCenterY()+90*dp;
+                h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));float toX=screen.width()*0.2f,toY=h.exactCenterY()+90*dp;
                 holdAndSlide(h.exactCenterX(),h.exactCenterY(),toX,toY);
-                check(waitUntil(()->EdgePanel.showing()&&!EdgePanel.onRight(ctx),3000),"Dragging the handle to the left half didn't put it on the left edge ("+prefs.getAll().get(EdgePanel.SIDE)+")");
+                check(waitUntil(()->EdgePanel.showing()&&!EdgePanel.onRight(ctx),3000),"Dragging the handle most of the way left didn't put it on the left edge ("+prefs.getAll().get(EdgePanel.SIDE)+")");
                 Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));
                 check(h.left<=screen.left+2&&Math.abs(h.exactCenterY()-toY)<24*dp,"The handle isn't on the left edge at the height it was dropped ("+h+" vs y "+toY+")");shoot("shot-edge-moved");
                 // A plain drag down moves it too (no hold needed), and opening by a tap works where it is now.
                 int spotBefore=EdgePanel.spot(ctx);slide(h.exactCenterX(),h.exactCenterY(),h.exactCenterX(),h.exactCenterY()+120*dp);
                 check(waitUntil(()->EdgePanel.showing()&&EdgePanel.spot(ctx)>spotBefore,3000),"Dragging the handle down didn't move it");
-                // Let go in the right half, it's on the right edge.
-                Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));holdAndSlide(h.exactCenterX(),h.exactCenterY(),screen.width()*0.7f,h.exactCenterY());
-                check(waitUntil(()->EdgePanel.showing()&&EdgePanel.onRight(ctx),3000),"Letting go of the handle in the right half didn't put it on the right edge");
+                // Taken most of the way right, it's on the right edge.
+                Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));holdAndSlide(h.exactCenterX(),h.exactCenterY(),screen.width()*0.8f,h.exactCenterY());
+                check(waitUntil(()->EdgePanel.showing()&&EdgePanel.onRight(ctx),3000),"Taking the handle most of the way right didn't put it on the right edge");
                 Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));check(h.right>=screen.right-2,"The handle isn't flush with the right edge ("+h+")");
                 // Held a moment too long before swiping in: it opens and stays put, rather than being left in the middle.
                 int spotNow=EdgePanel.spot(ctx);android.graphics.Rect was=h;holdAndSlide(h.exactCenterX(),h.exactCenterY(),screen.width()*0.45f,h.exactCenterY()+20*dp);
