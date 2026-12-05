@@ -77,6 +77,8 @@ final class EdgePanel {
     private static java.util.Set<String> bells = new java.util.HashSet<>();
     /** A reminder menu open over the panel, and the dimming behind it. */
     private static View menu, menuScrim;
+    /** Behind the open panel, over everything else: a tap there only closes the panel (it doesn't also reach the app underneath). */
+    private static View backdrop;
     private static BroadcastReceiver watcher;
     private static List<JSONObject> conversations = new ArrayList<>();
     /** Unread chats on the handle (not muted or snoozed ones), and all unread for the panel's title. */
@@ -690,14 +692,30 @@ final class EdgePanel {
         p.setTitle("Message Center side panel");
         try {
             closePeek();
+            addBackdrop(c, slide);
             windows.addView(frame, p); panel = frame; shown = true; refresh(c);
             frame.post(() -> refit(c)); // once your fonts are on, which can change the height a little
             if (slide && ValueAnimator.areAnimatorsEnabled()) { frame.setTranslationX(right ? width : -width); frame.setAlpha(0f); frame.animate().translationX(0).alpha(1f).setDuration(180).start(); }
             if (handle != null) handle.setVisibility(View.INVISIBLE);
-        } catch (RuntimeException e) { panel = null; Diagnostics.note("Side panel unavailable: " + e.getClass().getSimpleName()); }
+        } catch (RuntimeException e) { panel = null; closePanel(); Diagnostics.note("Side panel unavailable: " + e.getClass().getSimpleName()); }
+    }
+
+    /** A see-through layer over the screen, under the panel, that takes the tap that closes it. */
+    private static void addBackdrop(Context c, boolean fade) {
+        if (backdrop != null || windows == null) return;
+        View b = new View(c); b.setBackgroundColor(0x1f000000); b.setTag("panel-backdrop");
+        b.setContentDescription("Close side panel");
+        b.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_DOWN) closePanel(); return true; });
+        b.setOnClickListener(v -> closePanel()); // for TalkBack
+        WindowManager.LayoutParams p = overlay(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+        p.setTitle("Message Center side panel backdrop");
+        try { windows.addView(b, p); backdrop = b; if (fade && ValueAnimator.areAnimatorsEnabled()) { b.setAlpha(0f); b.animate().alpha(1f).setDuration(180).start(); } }
+        catch (RuntimeException e) { backdrop = null; } // without it, a tap outside still closes the panel (and goes through)
     }
 
     private static void closePanel() {
+        if (backdrop != null && windows != null) try { windows.removeView(backdrop); } catch (RuntimeException ignored) { /* already gone */ }
+        backdrop = null;
         if (panel != null && windows != null) try { windows.removeView(panel); } catch (RuntimeException ignored) { /* already gone */ }
         panel = null; items = null; title = null; chip = null; shown = false; menu = null; menuScrim = null; missedChip = null; allChip = null; card = null;
         if (handle != null) handle.setVisibility(View.VISIBLE);

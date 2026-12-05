@@ -2120,9 +2120,15 @@ public final class OnDeviceSmoke extends Instrumentation {
                 }else note("side panel fonts not checked: fewer than two fonts on this phone");
                 check(labelled(panel,"Edge Private Visitor")==null,"The side panel shows a chat snoozed privately");
                 check(labelled(panel,"Edge Hidden Name")==null&&labelled(panel,"Edge secret words")==null,"The side panel shows the name or words of a chat whose notifications hide them");
-                // Closed by touching outside; opened again by a tap on the handle.
-                android.graphics.Rect pr=placed(panel);boolean left=pr.left>screen.width()/3;press(left?screen.width()*0.1f:screen.width()*0.9f,pr.bottom+40*ctx.getResources().getDisplayMetrics().density);
-                check(waitUntil(()->!EdgePanel.panelOpen()&&EdgePanel.showing(),3000),"Touching outside didn't close the side panel");
+                // Closed by touching outside, and that touch only closes it: the app underneath doesn't get it too. Opened again by a tap on the handle.
+                android.view.Window.Callback was=a.getWindow().getCallback();boolean[] reached={false};
+                android.view.Window.Callback spy=(android.view.Window.Callback)java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),new Class<?>[]{android.view.Window.Callback.class},(proxy,m,args)->{
+                    if("dispatchTouchEvent".equals(m.getName()))reached[0]=true;try{return m.invoke(was,args);}catch(java.lang.reflect.InvocationTargetException x){throw x.getCause();}});
+                runOnMainSync(()->a.getWindow().setCallback(spy));
+                try{android.graphics.Rect pr=placed(panel);boolean left=pr.left>screen.width()/3;press(left?screen.width()*0.1f:screen.width()*0.9f,pr.bottom+40*ctx.getResources().getDisplayMetrics().density);
+                    check(waitUntil(()->!EdgePanel.panelOpen()&&EdgePanel.showing(),3000),"Touching outside didn't close the side panel");
+                    Thread.sleep(300);check(!reached[0],"Touching outside the side panel to close it also touched the app underneath");}
+                finally{runOnMainSync(()->a.getWindow().setCallback(was));}
                 // Moved: held and dragged most of the way left (and down), it lands on the left edge at that height, never mid-screen.
                 float dp=ctx.getResources().getDisplayMetrics().density;
                 h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));float toX=screen.width()*0.2f,toY=h.exactCenterY()+90*dp;
