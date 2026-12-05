@@ -302,8 +302,70 @@ jobs:
             quality-emulator.log
           retention-days: 14
 
+  # Catch-me-up with the real summary model (Gemma 3 4B, pinned and hash-checked) on a test phone.
+  summary-smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: device-smoke-apks
+          path: apks
+      - name: Run real summary-model checks on Android
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/summary-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          sudo chmod 666 /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force --name summary-test --path "$ANDROID_AVD_HOME/summary-test.avd" --package "system-images;android-35;google_apis;x86_64" --device pixel_6
+          echo 'disk.dataPartition.size=8G' >> "$ANDROID_AVD_HOME/summary-test.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -avd summary-test -memory 6144 -cores 4 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > summary-emulator.log 2>&1 &
+          timeout 180 adb wait-for-device
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | tr -d "\r" | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          adb shell settings put global hide_error_dialogs 1 || true
+          adb install apks/debug/app-debug.apk
+          adb install apks/androidTest/debug/app-debug-androidTest.apk
+          # Only fixture provisioning uses the userdebug emulator's root adb. The app and
+          # instrumentation still run under their ordinary app UID/storage namespace.
+          adb root
+          adb wait-for-device
+          test "$(adb shell id -u | tr -d '\r')" = 0
+          python3 tools/prepare_quality_fixture.py SummaryModel summary-prepare
+          adb shell am instrument -w -e quality summary io.github.bags156.messagecenter.test/io.github.bags156.messagecenter.OnDeviceSmoke | tee summary-test.txt
+          adb exec-out run-as io.github.bags156.messagecenter cat cache/probe.txt > summary-probe.txt || true
+          adb exec-out run-as io.github.bags156.messagecenter cat cache/shot-catch-up.png > summary-sheet.png || true
+          grep -q SUMMARY_SMOKE_PASS summary-test.txt
+      - name: Collect Android summary diagnostics
+        if: always()
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb logcat -d -b crash > summary-crash.txt || true
+          adb logcat -d -v brief AndroidRuntime:E libc:F '*:S' > summary-runtime.txt || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: summary-smoke-report
+          path: |
+            summary-test.txt
+            summary-probe.txt
+            summary-sheet.png
+            summary-crash.txt
+            summary-runtime.txt
+            summary-emulator.log
+          retention-days: 14
+
   release:
-    needs: [build, device-smoke, quality-smoke]
+    needs: [build, device-smoke, quality-smoke, summary-smoke]
     # One explicit release commit lets the connected GitHub integration publish this update.
     # Build + offline device tests still gate signing; later versions keep the manual trigger.
     if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.head_commit.message == 'Release Message Center 1.5.104'))

@@ -107,6 +107,12 @@ public final class OnDeviceSmoke extends Instrumentation {
                 if(w.equals("+2"))more[0]=true;if(w.equals("Here are the pics"))texts[0]=true;if(w.equals("That's all of them"))texts[1]=true;}});
             check(more[0],"The album doesn't show +2 for the photos past the first four");
             check(texts[0]&&texts[1],"The texts before and after the photos went missing from the chat");shoot("shot-photo-album");
+            // Catch me up, with no model on this phone: it explains, and offers the download (not tapped: no 2.5 GB in this check).
+            if(!SummaryModel.ready(ctx)&&SummaryModel.supported()){runOnMainSync(a::catchUp);check(waitUntil(()->field("shownCatchUp").get(a)!=null,3000),"Catch me up didn't open");
+                android.view.View up=((android.app.Dialog)field("shownCatchUp").get(a)).getWindow().getDecorView();
+                check(String.valueOf(((android.widget.TextView)up.findViewWithTag("catch-up-action")).getText()).startsWith("Download")&&((android.widget.TextView)up.findViewWithTag("catch-up-action")).getVisibility()==android.view.View.VISIBLE,"Catch me up didn't offer the summary model's download");
+                check(String.valueOf(((android.widget.TextView)up.findViewWithTag("catch-up-text")).getText()).contains("never leave"),"Catch me up didn't say summaries stay on the phone");shoot("shot-catch-up-download");
+                runOnMainSync(()->{try{((android.app.Dialog)field("shownCatchUp").get(a)).dismiss();}catch(Exception x){throw new RuntimeException(x);}});}
             // GIFs: with the app's own key, the button beside ⊕ opens GIPHY's trending GIFs straight away (which checks the
             // key works); without one, it explains how to set one up. With a key GIPHY won't take, the sheet says so.
             String keyWas=GifSearch.ownKey(ctx);GifSearch.setKey(ctx,"");
@@ -2894,6 +2900,43 @@ public final class OnDeviceSmoke extends Instrumentation {
         android.view.MotionEvent event=android.view.MotionEvent.obtain(down,android.os.SystemClock.uptimeMillis(),action,x,y,0);
         try{box.dispatchTouchEvent(event);}finally{event.recycle();}});}
     /** Separate large-model run: real pinned weights, no account, pairing or network message sends. */
+    /**
+     * Catch-me-up with the real summary model (streamed in by tools/prepare_quality_fixture.py SummaryModel
+     * summary-prepare): a small group chat summarized directly and through the chat's sheet. The words are
+     * a made-up chat, printed so a person can read what the model wrote.
+     */
+    private void summarySmoke(){Bundle result=new Bundle();android.content.Context ctx=getTargetContext();try{
+        watchForSystemDialogs();
+        java.io.File model=SummaryModel.file(ctx);check(model!=null,"Model storage is unavailable");model.getParentFile().mkdirs();
+        if(qualityMode.equals("summary-prepare")){result.putString("stream","QUALITY_MODEL_PATH="+model.getAbsolutePath()+"\n");finish(Activity.RESULT_OK,result);return;}
+        Translation.worker.submit(()->{SummaryModel.verify(ctx,()->false);return null;}).get(180,java.util.concurrent.TimeUnit.SECONDS);
+        check(SummaryModel.ready(ctx),"The summary model didn't verify");
+        long now=System.currentTimeMillis();
+        JSONObject chat=new JSONObject("{conversationID:'sum-check',name:'Lake Weekend',isGroupChat:true,type:'RCS',participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'sp',number:'+15550101111'},firstName:'Peyton',fullName:'Peyton Lane'},{ID:{participantID:'sk',number:'+15550102222'},firstName:'Kyle',fullName:'Kyle Harrison'}]}");
+        String[][] said={{"sp","Are we still doing the lake this Saturday?"},{"sk","Yes! Leaving at 9am from my place"},{"sp","Will, can you bring the cooler?"},{"sk","I'll grab ice and burgers"},{"sp","Forecast says sunny and 80 degrees"},{"sk","Parking is $10 so bring cash"}};
+        java.util.List<JSONObject> msgs=new java.util.ArrayList<>();
+        try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject(chat.toString()).put("lastMessageTimestamp",now*1000));
+            for(int i=0;i<said.length;i++){JSONObject m=new JSONObject().put("messageID","sum-"+i).put("conversationID","sum-check").put("participantID",said[i][0]).put("timestamp",(now-60_000L+i*5_000L)*1000)
+                .put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",said[i][1]))));
+                store.message(m,0,true);msgs.add(m);}}
+        long began=System.currentTimeMillis();
+        String direct=Translation.worker.submit(()->Summaries.summarize(ctx,msgs,chat,()->false)).get(420,java.util.concurrent.TimeUnit.SECONDS);
+        android.util.Log.i("SummarySmoke","Summary in "+(System.currentTimeMillis()-began)+" ms:\n"+direct);result.putString("summary",direct);
+        check(direct.startsWith("• "),"The summary isn't bullet points: "+direct);
+        check(direct.toLowerCase(java.util.Locale.ROOT).contains("cooler"),"The summary left out what Peyton asked you: "+direct);
+        check(!direct.contains("<start_of_turn>")&&!direct.contains("<end_of_turn>"),"The summary has the model's markup in it: "+direct);
+        // Through the chat: ⋮ → Catch me up writes it into the sheet.
+        PairedActivity activity=(PairedActivity)startActivitySync(new Intent(ctx,PairedActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));waitForIdleSync();
+        java.lang.reflect.Method openChat=PairedActivity.class.getDeclaredMethod("thread",String.class);openChat.setAccessible(true);
+        runOnMainSync(()->{try{openChat.invoke(activity,"sum-check");activity.catchUp();}catch(Exception x){throw new RuntimeException(x);}});
+        check(waitUntil(()->field("shownCatchUp").get(activity)!=null,5000),"Catch me up didn't open");
+        android.view.View sheet=((android.app.Dialog)field("shownCatchUp").get(activity)).getWindow().getDecorView();
+        check(waitUntil(()->String.valueOf(((android.widget.TextView)sheet.findViewWithTag("catch-up-text")).getText()).startsWith("• "),420000),"Catch me up didn't show a summary: "+((android.widget.TextView)sheet.findViewWithTag("catch-up-text")).getText());
+        result.putString("sheet",String.valueOf(((android.widget.TextView)sheet.findViewWithTag("catch-up-text")).getText())+" / "+((android.widget.TextView)sheet.findViewWithTag("catch-up-note")).getText());shoot("shot-catch-up");
+        runOnMainSync(()->{try{((android.app.Dialog)field("shownCatchUp").get(activity)).dismiss();}catch(Exception x){throw new RuntimeException(x);}});
+        try(PairedStore store=new PairedStore(ctx)){store.deleteChat("sum-check");}
+        result.putString("stream","SUMMARY_SMOKE_PASS\n"+direct+"\n");finish(Activity.RESULT_OK,result);
+    }catch(Throwable t){result.putString("stream","SUMMARY_SMOKE_FAIL "+t+"\n");finish(Activity.RESULT_CANCELED,result);}}
     private void qualitySmoke(){Bundle result=new Bundle();android.content.Context ctx=getTargetContext();try{
         // The stronger model keeps the emulator busy enough that the system sometimes says something "isn't responding" over the app; answer Wait, and see every window, as the main check does.
         watchForSystemDialogs();
@@ -2993,7 +3036,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         result.putString("stream","QUALITY_TRANSLATION_SMOKE_PASS: pinned Q8 weights, colloquial English/Spanish, casual wording for what you send, warm-up on opening a chat, drafts translated ahead, sent at once and translated in the background (even after leaving the chat, undo while translating), literal preservation, native cancellation and one-tap offline outbox send\n");finish(Activity.RESULT_OK,result);
     }catch(Throwable e){StringBuilder where=new StringBuilder();for(StackTraceElement frame:e.getStackTrace())if(frame.getClassName().contains("OnDeviceSmoke")&&where.length()<250)where.append(" at ").append(frame.getMethodName()).append(':').append(frame.getLineNumber());
         result.putString("stream","QUALITY_TRANSLATION_SMOKE_FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+where+"\n");finish(Activity.RESULT_CANCELED,result);}}
-    @Override public void onStart(){if(!qualityMode.isEmpty()){qualitySmoke();return;}Bundle result=new Bundle();try {
+    @Override public void onStart(){if(qualityMode.startsWith("summary")){summarySmoke();return;}if(!qualityMode.isEmpty()){qualitySmoke();return;}Bundle result=new Bundle();try {
         watchForSystemDialogs();
         // Real JNI load on Android, not a mocked Java bridge.
         new MediaOutbox(getTargetContext()).clear();PhotoText.clear(getTargetContext());
