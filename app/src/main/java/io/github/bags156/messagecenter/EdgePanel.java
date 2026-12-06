@@ -798,8 +798,8 @@ final class EdgePanel {
         private android.view.VelocityTracker speed;
         private final Runnable hold = () -> startMoving();
         /** If the touch goes quiet mid-swipe (or its end never comes), the panel finishes opening anyway. */
-        private final Runnable stuck = () -> { if (following) { following = false; settle(this.c, 0); } };
-        Gesture(Context c, boolean right) { this.c = c; this.right = right; }
+        private final Runnable stuck;
+        Gesture(Context c, boolean right) { this.c = c; this.right = right; stuck = () -> { if (following) { following = false; settle(c, 0); } }; }
         private void startMoving() {
             if (moving || opened) return;
             moving = true; main.removeCallbacks(hold);
