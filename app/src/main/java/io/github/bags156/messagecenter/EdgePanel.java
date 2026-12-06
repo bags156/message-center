@@ -117,7 +117,7 @@ final class EdgePanel {
     static boolean hidesBanners(Context c) { return true; }
     static boolean overlayAllowed(Context c) { return Settings.canDrawOverlays(c); }
     static boolean showing() { return handle != null; }
-    static boolean panelOpen() { return panel != null; }
+    static boolean panelOpen() { return panel != null && !warming; }
 
     static void setEnabled(Context c, boolean on) { prefs(c).edit().putBoolean(KEY, on).apply(); show(c); }
     static void setSide(Context c, boolean right) { prefs(c).edit().putString(SIDE, right ? "right" : "left").remove(IN).apply(); show(c); }
@@ -801,6 +801,7 @@ final class EdgePanel {
         private final Runnable stuck;
         Gesture(Context c, boolean right) { this.c = c; this.right = right; stuck = () -> { if (following) { following = false; settle(c, 0); } }; }
         private void startMoving() {
+            dropWarm();
             if (moving || opened) return;
             moving = true; main.removeCallbacks(hold);
             if (handle != null) handle.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
@@ -813,6 +814,8 @@ final class EdgePanel {
                     downX = e.getRawX(); downY = e.getRawY(); opened = false; moving = false; following = false;
                     if (speed != null) speed.recycle();
                     speed = android.view.VelocityTracker.obtain(); track(e);
+                    // Built now, out of sight, so a swipe brings it out under your finger with nothing left to do.
+                    if (panel == null && !fullScreen) warm(c, right);
                     WindowManager.LayoutParams p = (WindowManager.LayoutParams) v.getLayoutParams(); startX = p.x; startY = p.y;
                     main.postDelayed(hold, android.view.ViewConfiguration.getLongPressTimeout());
                 }
@@ -825,7 +828,8 @@ final class EdgePanel {
                         if (what == EdgePanelPlan.OPEN) {
                             opened = true; main.removeCallbacks(hold);
                             // It comes out under your finger, as far as you've swiped, and finishes when you let go.
-                            openPanel(c, right, true, right ? -dx : dx);
+                            float came = right ? -dx : dx;
+                            if (warming && panel != null) bringOut(came); else openPanel(c, right, true, came);
                             following = panel != null; if (following) main.postDelayed(stuck, 800);
                         }
                         else if (what == EdgePanelPlan.MOVE) startMoving();
@@ -843,6 +847,7 @@ final class EdgePanel {
                     main.removeCallbacks(hold); track(e);
                     float going = 0; // how fast it was going inward when you let go
                     if (speed != null) { speed.computeCurrentVelocity(1000); going = right ? -speed.getXVelocity() : speed.getXVelocity(); speed.recycle(); speed = null; }
+                    if (!opened) dropWarm();
                     if (following) { following = false; main.removeCallbacks(stuck); settle(c, going); }
                     else if (moving) {
                         moving = false;
@@ -877,9 +882,13 @@ final class EdgePanel {
     static void open(Context context) { Context c = context.getApplicationContext(); main.post(() -> { if (handle != null && panel == null) openPanel(c, onRight(c), true); }); }
     static void close() { main.post(EdgePanel::closePanel); }
 
-    private static void openPanel(Context c, boolean right, boolean slide) { openPanel(c, right, slide, -1); }
-    /** follow: how far a swipe in has come so far (it keeps following the finger); below 0, it slides out by itself. */
-    private static void openPanel(Context c, boolean right, boolean slide, float follow) {
+    private static void openPanel(Context c, boolean right, boolean slide) { openPanel(c, right, slide, -1, false); }
+    private static void openPanel(Context c, boolean right, boolean slide, float follow) { openPanel(c, right, slide, follow, false); }
+    /**
+     * follow: how far a swipe in has come so far (it keeps following the finger); below 0, it slides out by itself.
+     * warm: built and placed but out of sight (and its backdrop asleep) until a swipe brings it out.
+     */
+    private static void openPanel(Context c, boolean right, boolean slide, float follow, boolean warm) {
         if (panel != null || windows == null) return;
         panelRight = right;
         android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
@@ -940,17 +949,17 @@ final class EdgePanel {
         p.setTitle("Message Center side panel");
         try {
             closePeek();
-            addBackdrop(c, slide && follow < 0);
-            windows.addView(frame, p); panel = frame; shown = true; refresh(c);
+            addBackdrop(c, slide && follow < 0 && !warm, warm);
+            windows.addView(frame, p); panel = frame; shown = true; warming = warm; refresh(c);
             frame.post(() -> refit(c)); // once your fonts are on, which can change the height a little
-            if (follow >= 0) {
-                // Drawn once into a layer while it moves, so following the finger stays smooth.
-                frame.setLayerType(View.LAYER_TYPE_HARDWARE, null); reveal(follow);
+            if (warm) reveal(0);
+            else if (follow >= 0) {
+                reveal(follow);
                 if (handle != null) handle.setAlpha(0f); // still there, so the rest of the swipe reaches it
             } else {
                 if (slide && ValueAnimator.areAnimatorsEnabled()) {
                     frame.setTranslationX(right ? width : -width); frame.setAlpha(0.4f);
-                    frame.animate().translationX(0).alpha(1f).setInterpolator(EASE_OUT).setDuration(260).withLayer().start();
+                    frame.animate().translationX(0).alpha(1f).setInterpolator(EASE_OUT).setDuration(260).start();
                 }
                 if (handle != null) handle.setVisibility(View.INVISIBLE);
             }
@@ -959,8 +968,28 @@ final class EdgePanel {
 
     /** Which edge the open panel is on. */
     private static boolean panelRight;
-    /** Fast at first, gently into place: how the panel (and a peek) finish coming out. */
-    private static final android.view.animation.Interpolator EASE_OUT = new android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1f);
+    /** A panel built on touching the handle, still out of sight; and the tab and Missed set to go back to if no swipe comes. */
+    private static boolean warming;
+    private static String warmSeen = "", warmTab = "missed";
+    private static void warm(Context c, boolean right) { warmSeen = seenMissed; warmTab = tabShown; openPanel(c, right, true, -1, true); }
+    /** The touch wasn't a swipe in: the panel built for it goes, as if it had never opened. */
+    private static void dropWarm() {
+        if (!warming) return;
+        warming = false; closePanel(); seenMissed = warmSeen; tabShown = warmTab;
+    }
+    /** The swipe crossed into opening: the built panel comes out from where the finger is. */
+    private static void bringOut(float came) {
+        warming = false;
+        if (backdrop != null && windows != null) {
+            WindowManager.LayoutParams b = (WindowManager.LayoutParams) backdrop.getLayoutParams();
+            b.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try { windows.updateViewLayout(backdrop, b); } catch (RuntimeException ignored) { /* gone; a tap outside still closes it */ }
+        }
+        reveal(came);
+        if (handle != null) handle.setAlpha(0f); // still there, so the rest of the swipe reaches it
+    }
+    /** Out of the way at first, then gently into place: how a peek (and a panel opened without a swipe) comes out. */
+    private static final android.view.animation.Interpolator EASE_OUT = new android.view.animation.DecelerateInterpolator(1.5f);
     /** While a swipe in is still going: the panel is out as far as your finger has come, and the screen dims as much. */
     private static void reveal(float px) {
         if (panel == null) return;
@@ -986,15 +1015,17 @@ final class EdgePanel {
         }
         if (handle != null) { handle.setVisibility(View.INVISIBLE); handle.setAlpha(fullScreen ? 0f : 1f); }
         if (backdrop != null) { if (anim) backdrop.animate().alpha(1f).setDuration(200).start(); else backdrop.setAlpha(1f); }
-        if (!anim || w <= 0) { f.setTranslationX(0); f.setLayerType(View.LAYER_TYPE_NONE, null); return; }
-        // The rest of the way at about the speed you were going, then easing in: 120 to 280 ms.
-        float pace = Math.max(going, dp(c, 900));
-        long ms = Math.max(120, Math.min(280, Math.round(left / pace * 1000 * 2)));
-        f.animate().translationX(0).setInterpolator(EASE_OUT).setDuration(ms).withEndAction(() -> f.setLayerType(View.LAYER_TYPE_NONE, null)).start();
+        if (!anim || w <= 0) { f.setTranslationX(0); return; }
+        // It carries on at the speed your finger was going and slows into place, so there's no jump
+        // when you let go. (This curve starts at twice its average speed: 150 to 320 ms.)
+        float pace = Math.max(going, dp(c, 1200));
+        long ms = Math.max(150, Math.min(320, Math.round(2 * left / pace * 1000)));
+        f.animate().translationX(0).setInterpolator(new android.view.animation.DecelerateInterpolator(1f)).setDuration(ms).start();
     }
 
     /** A see-through layer over the screen, under the panel, that takes the tap that closes it. */
-    private static void addBackdrop(Context c, boolean fade) {
+    /** asleep: there, see-through and passing touches on, until a swipe brings the panel out. */
+    private static void addBackdrop(Context c, boolean fade, boolean asleep) {
         if (backdrop != null || windows == null) return;
         View b = new View(c); b.setBackgroundColor(0x1f000000); b.setTag("panel-backdrop");
         b.setContentDescription("Close side panel");
@@ -1002,6 +1033,7 @@ final class EdgePanel {
         b.setOnClickListener(v -> closePanel()); // for TalkBack
         WindowManager.LayoutParams p = overlay(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
         p.setTitle("Message Center side panel backdrop");
+        if (asleep) { p.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE; b.setAlpha(0f); }
         try { windows.addView(b, p); backdrop = b; if (fade && ValueAnimator.areAnimatorsEnabled()) { b.setAlpha(0f); b.animate().alpha(1f).setDuration(180).start(); } }
         catch (RuntimeException e) { backdrop = null; } // without it, a tap outside still closes the panel (and goes through)
     }
@@ -1010,7 +1042,7 @@ final class EdgePanel {
         if (backdrop != null && windows != null) try { windows.removeView(backdrop); } catch (RuntimeException ignored) { /* already gone */ }
         backdrop = null;
         if (panel != null && windows != null) try { windows.removeView(panel); } catch (RuntimeException ignored) { /* already gone */ }
-        panel = null; items = null; title = null; chip = null; shown = false; menu = null; menuScrim = null; missedChip = null; allChip = null; card = null;
+        panel = null; warming = false; items = null; title = null; chip = null; shown = false; menu = null; menuScrim = null; missedChip = null; allChip = null; card = null;
         if (handle != null && !fullScreen) { handle.setVisibility(View.VISIBLE); handle.setAlpha(1f); }
     }
 

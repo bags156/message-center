@@ -1,7 +1,7 @@
-Message Center 1.5.130.
+Message Center 1.5.131.
 
-- The side panel now comes out under your finger as you swipe in, and the screen dims along with it. When you let go, it glides the rest of the way, faster if you swiped faster. Flick back toward the edge before it's halfway out and it goes back in.
-- Peeks slide out more smoothly too.
-- Swipe a peek toward the edge it's on to put it away, like a notification. Swiping it the other way does nothing, so a stray touch won't dismiss it.
+- Smoother swipe-in. The side panel is now built the moment you touch the handle, out of sight. So when your swipe gets going, it's ready and comes out right under your finger, with no catch-up jump.
+- Letting go no longer lurches. The panel carries on at your finger's speed and eases into place.
+- Peeks and the panel slide out on a gentler curve.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.
