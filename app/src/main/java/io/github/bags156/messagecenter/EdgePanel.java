@@ -988,7 +988,7 @@ final class EdgePanel {
         p.y = EdgePanelPlan.panelTop(screenH, safe.top + dp(c, 8), safe.bottom + dp(c, 8), height, handleY + dp(c, EdgePanelPlan.HEIGHT_DP) / 2);
         p.setTitle("Message Center side panel");
         try {
-            closePeek();
+            if (!warm) closePeek(); // a standby panel, built hidden, leaves a peek be
             addBackdrop(c, slide && follow < 0 && !warm, warm);
             if (warm) frame.setVisibility(View.INVISIBLE); // hidden windows hold no picture and take no touches
             windows.addView(frame, p); panel = frame; shown = true; warming = warm; refresh(c);
@@ -1036,12 +1036,15 @@ final class EdgePanel {
     private static boolean panelShowing() { return panel != null && (!warming || panel.getVisibility() == View.VISIBLE); }
     /** A finger on the handle: the standby panel (built now, if there isn't one that fits) wakes, still out of sight. */
     private static void wake(Context c, boolean right) {
-        touchedAt = android.os.SystemClock.uptimeMillis(); cameOutMs = 0;
+        touchedAt = android.os.SystemClock.uptimeMillis(); cameOutMs = 0; long t = System.nanoTime();
         if (panel != null && warming && !standbyFits(c, right)) discard();
+        wokeCold = panel == null;
         if (panel == null) openPanel(c, right, true, -1, true);
-        if (panel == null || !warming) return;
-        reveal(0); panel.setVisibility(View.VISIBLE);
+        if (panel != null && warming) { reveal(0); panel.setVisibility(View.VISIBLE); }
+        wakeMs = (System.nanoTime() - t) / 1_000_000;
     }
+    /** For Checks: the main thread's time spent on a touch on the handle, and whether there was no standby panel to wake. */
+    static volatile long wakeMs; static volatile boolean wokeCold;
     /** The touch wasn't a swipe in: back to standby, as if it had never opened. */
     private static void dropWarm() {
         if (!warming || panel == null) return;

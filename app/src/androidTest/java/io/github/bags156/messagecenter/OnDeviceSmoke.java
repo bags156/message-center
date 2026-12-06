@@ -2194,7 +2194,7 @@ public final class OnDeviceSmoke extends Instrumentation {
                 runOnMainSync(()->android.view.Choreographer.getInstance().postFrameCallback(new android.view.Choreographer.FrameCallback(){public void doFrame(long at){frames.add(at);if(timing[0])android.view.Choreographer.getInstance().postFrameCallback(this);}}));
                 slide(h.right-2,h.exactCenterY(),h.right-ctx.getResources().getDisplayMetrics().density*120,h.exactCenterY()+6);
                 timing[0]=false;long worst=0;synchronized(frames){for(int i=1;i<frames.size();i++)worst=Math.max(worst,(frames.get(i)-frames.get(i-1))/1_000_000);}
-                note("PROBE swipe-in: longest frame "+worst+" ms over "+frames.size()+" frames; on screen "+EdgePanel.cameOutMs+" ms after the touch");
+                note("PROBE swipe-in: longest frame "+worst+" ms over "+frames.size()+" frames; on screen "+EdgePanel.cameOutMs+" ms after the touch; the touch took "+EdgePanel.wakeMs+" ms"+(EdgePanel.wokeCold?" (built then: no standby)":" (standby ready)"));
                 check(waitUntil(EdgePanel::panelOpen,3000),"Swiping in from the handle didn't open the side panel (Back may have taken the swipe)");
                 android.view.View panel=(android.view.View)field(EdgePanel.class,"panel").get(null);Thread.sleep(300);
                 // It followed the finger, then finished coming out once the finger let go; the handle waits, hidden, for it to close.
