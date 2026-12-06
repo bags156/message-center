@@ -1,5 +1,6 @@
-Message Center 1.5.133.
+Message Center 1.5.134.
 
-- The side panel now waits ready in the background, built and hidden, whenever the handle's up. A swipe no longer has to build it. Before, touching the handle built the whole panel on the spot, which is why it showed up late and then jumped to catch your finger. Now it comes out under your finger from the start. It stays up to date as messages come in, and is rebuilt if you move the handle or change your screen or text size.
+- The side panel no longer follows your finger. Once you swipe in, it slides out on its own in one smooth motion and eases into place. Closing slides it back to the edge, and the dimming behind it fades in and out.
+- The slide is now run by Android itself, not by Message Center. So nothing the app is doing at that moment, like loading previews, can make it stutter.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.
