@@ -568,9 +568,16 @@ final class EdgePanel {
     /** How long a peek stays out untouched. */
     static long peekMs = 6000;
     private static final Runnable peekAway = EdgePanel::closePeek;
-    /** Slides out a new text's sender and first words beside the handle (as far as notification privacy allows). */
+    /**
+     * Slides out a new text's sender and first words beside the handle (as far as notification privacy
+     * allows). At one of your quiet places, the handle flashes instead.
+     */
     static void peekAt(Context context, String chat, JSONObject m) {
         Context c = context.getApplicationContext();
+        if (!QuietPlaces.any(c) && QuietPlaces.forChecks == null) { peekNow(c, chat, m); return; }
+        QuietPlaces.check(c, quiet -> { if (quiet) flash(); else peekNow(c, chat, m); });
+    }
+    private static void peekNow(Context c, String chat, JSONObject m) {
         reads.execute(() -> {
             if (!NotificationPrivacy.showName(c, chat) || !NotificationPrivacy.showText(c, chat) || NotificationPrivacy.locked(c)) return;
             PairedStore shared = PairedService.sharedStore(), own = shared == null ? new PairedStore(c) : null;
@@ -765,11 +772,28 @@ final class EdgePanel {
         if (!EdgeReminders.peek(c) || peek != null || panel != null) return;
         for (String[] w : who) if (!w[2].isEmpty() && typingPeeked.add(w[0])) { peekTyping(c, w[0], w[1]); break; }
     }
+    /** When the handle last flashed for a new text (at a quiet place, in place of a peek). */
+    static volatile long flashedAt;
+    private static android.animation.ObjectAnimator flashing;
+    /** At a quiet place, in place of a peek: the handle blinks three times. Main thread. */
+    static void flash() {
+        if (handle == null || bar == null || fullScreen || panelOpen() || peek != null) return;
+        flashedAt = System.currentTimeMillis();
+        if (pulse != null || !ValueAnimator.areAnimatorsEnabled()) return; // typing's pulse already says something's up
+        if (flashing != null) flashing.cancel();
+        flashing = android.animation.ObjectAnimator.ofFloat(bar, "alpha", 1f, 0.15f, 1f, 0.15f, 1f, 0.15f, 1f);
+        flashing.setDuration(1400); flashing.start();
+    }
     private static void stopPulse() {
         if (pulse != null) { pulse.cancel(); pulse = null; }
         if (bar != null) bar.setAlpha(1f);
     }
     private static void peekTyping(Context c, String chat, String label) {
+        // At a quiet place the pulse is enough.
+        if (QuietPlaces.any(c) || QuietPlaces.forChecks != null) { QuietPlaces.check(c, quiet -> { if (!quiet) peekTypingNow(c, chat, label); }); return; }
+        peekTypingNow(c, chat, label);
+    }
+    private static void peekTypingNow(Context c, String chat, String label) {
         reads.execute(() -> {
             PairedStore shared = PairedService.sharedStore(), own = shared == null ? new PairedStore(c) : null;
             PairedStore store = shared == null ? own : shared;

@@ -2040,6 +2040,13 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(waitUntil(()->!EdgePanel.peeking()&&((android.view.View)field(EdgePanel.class,"handle").get(null)).getVisibility()==android.view.View.VISIBLE,3000),"Later didn't put the peek away");
             EdgePanel.peekMs=700;EdgePanel.arrived(ctx,"hourly-unread",said);
             check(waitUntil(EdgePanel::peeking,3000)&&waitUntil(()->!EdgePanel.peeking(),4000),"A peek didn't go by itself");
+            // At a quiet place a new text doesn't peek out: the handle flashes instead.
+            QuietPlaces.forChecks=true;long flashedBefore=EdgePanel.flashedAt;
+            try{
+                EdgePanel.arrived(ctx,"hourly-unread",new JSONObject(said.toString()).put("messageID","peek-quiet"));
+                check(waitUntil(()->EdgePanel.flashedAt>flashedBefore,3000),"At a quiet place, a new text didn't flash the handle");
+                Thread.sleep(600);check(!EdgePanel.peeking(),"At a quiet place, a new text still peeked out");
+            }finally{QuietPlaces.forChecks=null;}
             // Someone typing: the handle pulses and a peek says who; both stop when they do.
             EdgePanel.peekMs=peekWas;
             PairedService.typingEvent(ctx,"hourly-unread","+15550104444",true);
