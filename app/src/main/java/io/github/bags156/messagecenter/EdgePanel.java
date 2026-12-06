@@ -446,7 +446,9 @@ final class EdgePanel {
         GradientDrawable dot = new GradientDrawable(); dot.setShape(GradientDrawable.OVAL); dot.setColor(0xff3b82f6); badge.setBackground(dot);
         FrameLayout.LayoutParams badgeAt = new FrameLayout.LayoutParams(dp(c, 18), dp(c, 18), Gravity.TOP | (right ? Gravity.END : Gravity.START));
         badgeAt.topMargin = dp(c, 10); root.addView(badge, badgeAt);
-        root.setContentDescription("Side panel. Swipe in or tap to open; drag to move it.");
+        root.setContentDescription("Side panel. Swipe in to open; hold and drag to move it.");
+        // TalkBack's double tap (an accessibility click, not a touch): opens it.
+        root.setOnClickListener(v -> openPanel(c, onRight(c), true));
         root.setOnTouchListener(new Gesture(c, right));
         // Keep this stretch of the edge for the panel, not Android's Back swipe.
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.setSystemGestureExclusionRects(Collections.singletonList(new Rect(0, 0, r - l, b - t))));
@@ -464,6 +466,13 @@ final class EdgePanel {
         attachTries = 0;
     }
 
+    /** A tap on the handle: the bar moves in a little and back, to show it opens with a swipe. */
+    private static void nudge(Context c, boolean right) {
+        if (bar == null || !ValueAnimator.areAnimatorsEnabled()) return;
+        View b = bar; float by = (right ? -1 : 1) * dp(c, 8);
+        b.animate().cancel(); b.setTranslationX(0);
+        b.animate().translationX(by).setDuration(110).withEndAction(() -> b.animate().translationX(0).setDuration(220).start()).start();
+    }
     private static int attachTries;
     private static long reattachedAt;
     /** The handle should be up (the panel's on) but isn't: put it back, at most every half minute. */
@@ -519,7 +528,7 @@ final class EdgePanel {
         GradientDrawable dot = new GradientDrawable(); dot.setShape(GradientDrawable.OVAL); dot.setColor(missed ? mix(missedColor, Color.BLACK, 0.15f, 0xff) : unreadColor); badge.setBackground(dot);
         badge.setVisibility(count > 0 && showsCount(app) ? View.VISIBLE : View.GONE); badge.setText(count > 99 ? "99+" : String.valueOf(count));
         handle.setContentDescription((missed ? missedList.size() + " missed in the past week. " : "")
-            + (count == 0 ? "No unread conversations" : count + (count == 1 ? " unread conversation" : " unread conversations")) + ". Side panel: swipe in or tap to open.");
+            + (count == 0 ? "No unread conversations" : count + (count == 1 ? " unread conversation" : " unread conversations")) + ". Side panel: swipe in to open.");
     }
 
     /**
@@ -683,7 +692,8 @@ final class EdgePanel {
                         show(c);
                     } else if (!opened && e.getActionMasked() == MotionEvent.ACTION_UP
                             && Math.abs(e.getRawX() - downX) < dp(c, 12) && Math.abs(e.getRawY() - downY) < dp(c, 12)) {
-                        openPanel(c, right, true);
+                        // A tap doesn't open it (only a swipe in does): the bar nudges inward, as a hint to swipe.
+                        nudge(c, right);
                     }
                 }
                 default -> { }
