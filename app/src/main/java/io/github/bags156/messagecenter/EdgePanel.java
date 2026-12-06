@@ -951,7 +951,7 @@ final class EdgePanel {
         String name = showName ? PairedProtocol.title(chat) : "Conversation";
         boolean isUnread = settings.unread(chat), pinned = settings.pinned(chat);
         LinearLayout row = new LinearLayout(c); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(dp(c, 62)); row.setTag("chat:" + id);
-        row.setPadding(dp(c, 12), dp(c, 8), dp(c, 12), dp(c, 8)); row.setBackground(selectable(c));
+        row.setPadding(dp(c, 12), dp(c, 8), dp(c, 12), dp(c, 8)); row.setBackground(rowLook(c));
         Bitmap photo = showName ? faces.get(id) : null;
         View face;
         if (photo != null) { ImageView pic = new ImageView(c); pic.setImageBitmap(photo); face = pic; }
@@ -1012,7 +1012,58 @@ final class EdgePanel {
             try { c.startActivity(FloatingChatActivity.quickIntent(c, id)); }
             catch (Exception e) { Toast.makeText(c, "Conversation couldn't be opened.", Toast.LENGTH_SHORT).show(); }
         });
-        return row;
+        return swipeable(c, row, id, name, why, isUnread);
+    }
+
+    /** A row's own look: the panel's color (so what a swipe reveals stays behind it) with the usual press ripple. */
+    private static android.graphics.drawable.Drawable rowLook(Context c) {
+        GradientDrawable solid = new GradientDrawable(); solid.setColor(0xff161a21); solid.setCornerRadius(dp(c, 14));
+        return new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22ffffff), solid, null);
+    }
+    /**
+     * Swipe a row, as in the inbox: right marks it read (on Missed it's cleared too, or just cleared
+     * when it's read already); left brings it back on the handle in an hour, off Missed till then.
+     * TalkBack has both as actions.
+     */
+    private static View swipeable(Context c, View row, String id, String name, int why, boolean unread) {
+        boolean onMissed = why >= 0, canRead = unread || onMissed;
+        String readLabel = unread ? "Mark read" : "Clear";
+        SwipeRow s = new SwipeRow(c, row, canRead ? swipeHint(c, readLabel, 0xff3b6fd8, true) : null, swipeHint(c, "In 1 hour", 0xffb7791f, false), dp(c, 84), dp(c, 140));
+        if (canRead) s.onSwipeRight(() -> done(c, id, unread, onMissed));
+        s.onSwipeLeft(() -> later(c, id, name));
+        s.setTag("swipe:" + id);
+        row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                if (canRead) info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.panel_mark_read, unread ? "Mark read" : "Clear from Missed"));
+                info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.panel_later, "Remind me in 1 hour"));
+            }
+            @Override public boolean performAccessibilityAction(View host, int action, android.os.Bundle args) {
+                if (action == R.id.panel_mark_read && canRead) { done(c, id, unread, onMissed); return true; }
+                if (action == R.id.panel_later) { later(c, id, name); return true; }
+                return super.performAccessibilityAction(host, action, args);
+            }
+        });
+        return s;
+    }
+    private static View swipeHint(Context c, String label, int color, boolean atStart) {
+        FrameLayout f = new FrameLayout(c); GradientDrawable look = new GradientDrawable(); look.setColor(color); look.setCornerRadius(dp(c, 14)); f.setBackground(look);
+        TextView t = text(c, label, 14, Color.WHITE, true); t.setPadding(dp(c, 18), 0, dp(c, 18), 0);
+        f.addView(t, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL | (atStart ? Gravity.START : Gravity.END)));
+        f.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        return f;
+    }
+    /** Swiped right: read (a receipt goes only where receipts are on), and off Missed when it was there. */
+    private static void done(Context c, String id, boolean unread, boolean onMissed) {
+        if (onMissed) EdgeReminders.dismiss(c, id, System.currentTimeMillis());
+        if (unread) PairedService.markReadFromNotification(c, id, () -> refresh(c)); else refresh(c);
+    }
+    /** Swiped left: out of the way now, back on the handle in an hour. */
+    private static void later(Context c, String id, String name) {
+        long now = System.currentTimeMillis();
+        EdgeReminders.later(c, id, now + 3_600_000L, now);
+        said(c, name + " comes back on the handle in an hour.");
+        refresh(c);
     }
 
     /**
@@ -1030,9 +1081,9 @@ final class EdgePanel {
         m.addView(head);
         if (on) m.addView(option(c, R.drawable.ic_close, "Stop reminding", () -> { EdgeReminders.stop(c, id); said(c, "No more reminders about " + name + "."); }));
         m.addView(option(c, R.drawable.ic_bell, "Keep on the handle until I reply", () -> { EdgeReminders.remind(c, id, 0, System.currentTimeMillis()); said(c, name + " stays on the handle until you reply."); }));
-        m.addView(option(c, R.drawable.ic_clock, "Remind me in 1 hour", () -> { EdgeReminders.remind(c, id, System.currentTimeMillis() + 3_600_000L, System.currentTimeMillis()); said(c, name + " comes back on the handle in an hour."); }));
+        m.addView(option(c, R.drawable.ic_clock, "Remind me in 1 hour", () -> later(c, id, name)));
         m.addView(option(c, R.drawable.ic_clock, tomorrow ? "Remind me tomorrow morning" : "Remind me this evening", () -> {
-            EdgeReminders.remind(c, id, EdgePanelPlan.evening(System.currentTimeMillis(), java.util.TimeZone.getDefault()), System.currentTimeMillis());
+            EdgeReminders.later(c, id, EdgePanelPlan.evening(System.currentTimeMillis(), java.util.TimeZone.getDefault()), System.currentTimeMillis());
             said(c, name + " comes back on the handle " + (tomorrow ? "tomorrow morning." : "this evening.")); }));
         View scrim = new View(c); scrim.setBackgroundColor(0x66000000); scrim.setOnClickListener(v -> closeMenu());
         scrim.setContentDescription("Close reminder menu");

@@ -2007,6 +2007,15 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(waitUntil(()->{android.view.View row=missedRow.apply("hourly-read");return row!=null&&row.findViewWithTag("why")!=null&&((android.widget.TextView)row.findViewWithTag("why")).getText().toString().startsWith("Reminder");},3000),"A reminder didn't put the chat under Missed");
             EdgeReminders.replied(ctx,"hourly-read");EdgePanel.refresh(ctx);
             check(waitUntil(()->missedRow.apply("hourly-read")==null&&!EdgeReminders.reminding(ctx,"hourly-read"),3000),"Replying didn't end the reminder");
+            // Swipes: left takes a chat off Missed and brings it back on the handle in an hour; right marks one read and clears it.
+            check(waitUntil(()->missedRow.apply("edge-group")!=null&&missedRow.apply("edge-hidden")!=null,3000),"Missed doesn't show the group and the private chat to swipe");
+            float swipe=140*ctx.getResources().getDisplayMetrics().density;
+            android.graphics.Rect gl=placed(inView(missedRow.apply("edge-group")));slide(gl.exactCenterX()+swipe/2,gl.exactCenterY(),gl.exactCenterX()-swipe/2,gl.exactCenterY());
+            check(waitUntil(()->missedRow.apply("edge-group")==null&&EdgeReminders.reminders(ctx).getOrDefault("edge-group",0L)>System.currentTimeMillis()+50*60_000L,3000),"Swiping a chat left in the side panel didn't put it off Missed and back in an hour");
+            android.graphics.Rect hl=placed(inView(missedRow.apply("edge-hidden")));slide(hl.exactCenterX()-swipe/2,hl.exactCenterY(),hl.exactCenterX()+swipe/2,hl.exactCenterY());
+            check(waitUntil(()->missedRow.apply("edge-hidden")==null&&!settings.unread(store.chat("edge-hidden")),3000),"Swiping a chat right in the side panel didn't mark it read and clear it from Missed");
+            check(EdgePanel.panelOpen(),"Swiping a row closed the side panel");
+            EdgeReminders.stop(ctx,"edge-group");settings.setMarkedUnread("edge-hidden",true);EdgePanel.refresh(ctx);
             // Dismiss all.
             android.graphics.Rect ar=placed(inView(((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("dismiss-all")));press(ar.exactCenterX(),ar.exactCenterY());
             check(waitUntil(()->missedRow.apply("hourly-unread")==null&&missedRow.apply("edge-older")==null,3000),"Dismiss all left chats under Missed");

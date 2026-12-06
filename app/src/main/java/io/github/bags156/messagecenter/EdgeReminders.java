@@ -59,6 +59,8 @@ final class EdgeReminders {
     static synchronized void remind(Context c, String chat, long at, long now) {
         Map<String, Long> r = read(c, REMIND); r.put(chat, at <= 0 ? now : at); write(c, REMIND, r); schedule(c);
     }
+    /** Out of the way until a time: off Missed now (a newer message brings it back sooner), on the handle again then. */
+    static synchronized void later(Context c, String chat, long at, long now) { dismiss(c, chat, now); remind(c, chat, at, now); }
     static synchronized void stop(Context c, String chat) {
         Map<String, Long> r = read(c, REMIND); if (r.remove(chat) != null) { write(c, REMIND, r); schedule(c); }
     }
