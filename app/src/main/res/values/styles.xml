@@ -45,4 +45,24 @@
         <item name="android:textSize">15sp</item>
         <item name="android:minWidth">72dp</item>
     </style>
+
+    <!-- The side panel's windows: Android plays these as they appear and go, off the app's own thread. -->
+    <style name="EdgePanelRight">
+        <item name="android:windowEnterAnimation">@anim/edge_panel_in_right</item>
+        <item name="android:windowShowAnimation">@anim/edge_panel_in_right</item>
+        <item name="android:windowExitAnimation">@anim/edge_panel_out_right</item>
+        <item name="android:windowHideAnimation">@anim/edge_panel_out_right</item>
+    </style>
+    <style name="EdgePanelLeft">
+        <item name="android:windowEnterAnimation">@anim/edge_panel_in_left</item>
+        <item name="android:windowShowAnimation">@anim/edge_panel_in_left</item>
+        <item name="android:windowExitAnimation">@anim/edge_panel_out_left</item>
+        <item name="android:windowHideAnimation">@anim/edge_panel_out_left</item>
+    </style>
+    <style name="EdgePanelBackdrop">
+        <item name="android:windowEnterAnimation">@anim/edge_backdrop_in</item>
+        <item name="android:windowShowAnimation">@anim/edge_backdrop_in</item>
+        <item name="android:windowExitAnimation">@anim/edge_backdrop_out</item>
+        <item name="android:windowHideAnimation">@anim/edge_backdrop_out</item>
+    </style>
 </resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The side panel slides in from the right edge, quick at first and easing into place. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:interpolator/decelerate_cubic"
+    android:shareInterpolator="true">
+    <translate android:fromXDelta="105%" android:toXDelta="0" android:duration="300" />
+    <alpha android:fromAlpha="0.5" android:toAlpha="1.0" android:duration="200" />
+</set>

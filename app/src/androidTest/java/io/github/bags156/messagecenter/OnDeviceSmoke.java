@@ -2197,7 +2197,7 @@ public final class OnDeviceSmoke extends Instrumentation {
                 note("PROBE swipe-in: longest frame "+worst+" ms over "+frames.size()+" frames; on screen "+EdgePanel.cameOutMs+" ms after the touch; the touch took "+EdgePanel.wakeMs+" ms"+(EdgePanel.wokeCold?" (built then: no standby)":" (standby ready)"));
                 check(waitUntil(EdgePanel::panelOpen,3000),"Swiping in from the handle didn't open the side panel (Back may have taken the swipe)");
                 android.view.View panel=(android.view.View)field(EdgePanel.class,"panel").get(null);Thread.sleep(300);
-                // It followed the finger, then finished coming out once the finger let go; the handle waits, hidden, for it to close.
+                // It slid out, and the handle waits, hidden, for it to close.
                 check(waitUntil(()->panel.getTranslationX()==0f&&handle.getVisibility()!=android.view.View.VISIBLE&&handle.getAlpha()==1f,2000),"The side panel didn't finish coming out after the swipe (at "+panel.getTranslationX()+")");
                 // Something's missed (unread chats), so it opens on Missed; the rest of these checks look at All chats.
                 check(panel.findViewWithTag("tab:missed")!=null&&panel.findViewWithTag("tab:missed").isSelected(),"With something missed, the side panel didn't open on Missed");
@@ -2283,6 +2283,24 @@ public final class OnDeviceSmoke extends Instrumentation {
                 press(h.exactCenterX(),h.exactCenterY());Thread.sleep(800);check(!EdgePanel.panelOpen(),"Tapping the handle opened the side panel (only a swipe should)");
                 check(waitUntil(standingBy,2000),"Tapping the handle left the side panel showing (it should go back to standby, hidden)");
                 {android.view.View bd=(android.view.View)field(EdgePanel.class,"backdrop").get(null);check(bd==null||bd.getVisibility()!=android.view.View.VISIBLE,"Tapping the handle left the side panel's backdrop over the screen");}
+                // It slides in from the edge, animated by Android (so nothing busy in the app can make it stutter):
+                // with window animations slowed right down, a moment after it opens it isn't all the way in yet.
+                String scaleWas=shell("settings get global window_animation_scale").trim();
+                try{
+                    shell("settings put global window_animation_scale 6");Thread.sleep(500);
+                    EdgePanel.open(ctx);check(waitUntil(EdgePanel::panelOpen,2000),"The side panel didn't open for the slide check");
+                    Thread.sleep(150);android.graphics.Bitmap early=getUiAutomation().takeScreenshot();
+                    android.graphics.Rect pr=placed((android.view.View)field(EdgePanel.class,"panel").get(null));
+                    Thread.sleep(2800);android.graphics.Bitmap late=getUiAutomation().takeScreenshot();
+                    int sx=pr.left+Math.round(4*dp),sy=pr.centerY();
+                    java.util.function.IntPredicate panelColor=px->Math.abs(android.graphics.Color.red(px)-0x16)<14&&Math.abs(android.graphics.Color.green(px)-0x1a)<14&&Math.abs(android.graphics.Color.blue(px)-0x21)<14;
+                    int earlyPx=early==null?0:early.copy(android.graphics.Bitmap.Config.ARGB_8888,false).getPixel(sx,sy),latePx=late==null?0:late.copy(android.graphics.Bitmap.Config.ARGB_8888,false).getPixel(sx,sy);
+                    note("PROBE slide-in at "+sx+","+sy+": early "+Integer.toHexString(earlyPx)+", late "+Integer.toHexString(latePx));
+                    check(late!=null&&panelColor.test(latePx),"The side panel wasn't in place after sliding in ("+Integer.toHexString(latePx)+")");
+                    check(early!=null&&!panelColor.test(earlyPx),"The side panel didn't slide in: it was already in place as it appeared");
+                    EdgePanel.close();check(waitUntil(()->!EdgePanel.panelOpen(),2000),"The side panel didn't close after the slide check");Thread.sleep(2000);
+                }finally{shell("settings put global window_animation_scale "+(scaleWas.isEmpty()||"null".equals(scaleWas)?"1":scaleWas));}
+                check(waitUntil(standingBy,4000),"No standby side panel came back after the panel closed");
                 slide(h.exactCenterX(),h.exactCenterY(),h.exactCenterX()-120*dp,h.exactCenterY());
                 check(waitUntil(EdgePanel::panelOpen,3000),"Swiping in from the handle didn't open the side panel");
                 android.widget.TextView chatLabel=labelled((android.view.View)field(EdgePanel.class,"panel").get(null),"Hourly Waiting");check(chatLabel!=null,"Unread chat missing when the panel opened");
