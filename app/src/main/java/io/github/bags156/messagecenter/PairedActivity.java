@@ -3666,8 +3666,8 @@ public class PairedActivity extends Activity {
         if(!getSystemService(android.location.LocationManager.class).isLocationEnabled()){toast("Turn on Location in your phone's settings first.");return;}
         List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
         for(JSONObject p:Arrivals.places(this)){labels.add("📍 "+p.optString("name"));actions.add(()->arrivalDetails(id,p,-1));}
-        labels.add("Where I am now…");actions.add(()->currentLocation(loc->{if(loc==null){toast("Couldn't find your location. Try again outside or with Wi-Fi on.");return;}namePlace(id,loc.getLatitude(),loc.getLongitude(),Arrivals.places(this).isEmpty()?"Home":"",0,ArrivalPlan.RADIUS_M);}));
-        labels.add("Search for an address…");actions.add(()->searchPlace(id));
+        labels.add("Where I am now…");actions.add(()->placeHere(p->arrivalDetails(id,p,0)));
+        labels.add("Search for an address…");actions.add(()->searchPlace(p->arrivalDetails(id,p,-1)));
         menuSheet("Text "+arrivalWho(id)+" when I arrive at…",labels,actions);}
     /** Your location now (or the last one Android knows), or null; on the main thread. */
     private void currentLocation(java.util.function.Consumer<android.location.Location> done){android.location.LocationManager lm=getSystemService(android.location.LocationManager.class);
@@ -3678,22 +3678,52 @@ public class PairedActivity extends Activity {
             if(use==null)for(String p:lm.getProviders(true)){try{android.location.Location last=lm.getLastKnownLocation(p);if(last!=null&&(use==null||last.getTime()>use.getTime()))use=last;}catch(SecurityException ignored){}}
             done.accept(use);});}
         catch(SecurityException|IllegalArgumentException e){done.accept(null);}}
-    private void searchPlace(String id){EditText q=input("Address or place name");q.setSingleLine(true);FrameLayout box=new FrameLayout(this);box.setPadding(dp(20),dp(8),dp(20),0);box.addView(q);
+    /** Saves where you are now as a place (you name it), then hands it on. */
+    private void placeHere(java.util.function.Consumer<JSONObject> saved){currentLocation(loc->{if(loc==null){toast("Couldn't find your location. Try again outside or with Wi-Fi on.");return;}namePlace(loc.getLatitude(),loc.getLongitude(),Arrivals.places(this).isEmpty()?"Home":"",ArrivalPlan.RADIUS_M,saved);});}
+    private void searchPlace(java.util.function.Consumer<JSONObject> saved){EditText q=input("Address or place name");q.setSingleLine(true);FrameLayout box=new FrameLayout(this);box.setPadding(dp(20),dp(8),dp(20),0);box.addView(q);
         new AlertDialog.Builder(this).setTitle("Find a place").setView(box).setNegativeButton("Cancel",null).setPositiveButton("Search",(d,w)->{String text=q.getText().toString().trim();if(text.isEmpty())return;
             if(!android.location.Geocoder.isPresent()){toast("Address search isn't available on this phone. Go there and choose “Where I am now”.");return;}
             toast("Searching…");new android.location.Geocoder(this).getFromLocationName(text,5,new android.location.Geocoder.GeocodeListener(){
                 @Override public void onGeocode(List<android.location.Address> found){ui.post(()->{if(found.isEmpty()){toast("Nothing found for “"+text+"”.");return;}List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
                     for(android.location.Address a:found){String line=a.getMaxAddressLineIndex()>=0?a.getAddressLine(0):text;labels.add(line);String suggest=a.getFeatureName()!=null&&!a.getFeatureName().matches("\\d+")?a.getFeatureName():text;
                         float size=ArrivalPlan.sizeFor(a.getThoroughfare()!=null?a.getThoroughfare():a.getSubThoroughfare(),a.getFeatureName(),a.getLocality());
-                        actions.add(()->namePlace(id,a.getLatitude(),a.getLongitude(),suggest,-1,size));}
+                        actions.add(()->namePlace(a.getLatitude(),a.getLongitude(),suggest,size,saved));}
                     menuSheet("Which one?",labels,actions);});}
                 @Override public void onError(String message){ui.post(()->toast("Address search didn't work. Check your connection, or go there and choose “Where I am now”."));}});}).show();q.requestFocus();}
-    /** metersAway: how far you are from it now (0 when it's where you are), or -1 to find out. */
-    private void namePlace(String id,double lat,double lng,String suggested,double metersAway,float size){EditText name=input("Name it: Home, Work, Gym…");name.setSingleLine(true);name.setText(suggested);name.setSelection(name.getText().length());
+    /** Names and saves a place, then hands it on. */
+    private void namePlace(double lat,double lng,String suggested,float size,java.util.function.Consumer<JSONObject> saved){EditText name=input("Name it: Home, Work, Gym…");name.setSingleLine(true);name.setText(suggested);name.setSelection(name.getText().length());
         FrameLayout box=new FrameLayout(this);box.setPadding(dp(20),dp(8),dp(20),0);box.addView(name);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Save this place").setView(box).setNegativeButton("Cancel",null).setPositiveButton("Next",null).create();
         dialog.setOnShowListener(x->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String n=name.getText().toString().trim();if(n.isEmpty()){name.setError("Give it a name");return;}
-            dialog.dismiss();arrivalDetails(id,Arrivals.savePlace(this,n,lat,lng,size),metersAway);}));dialog.show();name.requestFocus();}
+            dialog.dismiss();saved.accept(Arrivals.savePlace(this,n,lat,lng,size));}));dialog.show();name.requestFocus();}
+
+    // ---- Quiet places: no peeks there, the side panel's handle flashes instead ----
+
+    private static final int QUIET_PERMISSION=85,QUIET_BACKGROUND=86;private Runnable quietAfter;
+    /** Settings → Side panel → Quiet places: precise location all the time (each step says why first), then which of your places. */
+    void quietPlaces(Runnable after){quietAfter=after;
+        if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){
+            if(checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED&&!shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)&&getSharedPreferences("paired",MODE_PRIVATE).getBoolean("asked_arrival",false)){
+                toast("Turn on “Use precise location” for Message Center under Permissions › Location.");openAppSettings();return;}
+            new AlertDialog.Builder(this).setTitle("Quiet places").setMessage("At places you pick, like work, new texts won't slide out beside the side panel's handle. The handle just flashes. Message Center needs your precise location to tell where you are. It only looks when a text comes in, and your location stays on this phone.")
+                .setPositiveButton("Continue",(d,w)->{getSharedPreferences("paired",MODE_PRIVATE).edit().putBoolean("asked_arrival",true).apply();requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},QUIET_PERMISSION);}).setNegativeButton("Not now",null).show();return;}
+        if(checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION)!=PackageManager.PERMISSION_GRANTED){
+            new AlertDialog.Builder(this).setTitle("Allow location all the time").setMessage("Texts usually come in while you're in another app, so Message Center needs location “all the time” to know you're at a quiet place. On the next screen, choose “Allow all the time”. It only looks when a text comes in.")
+                .setPositiveButton("Continue",(d,w)->requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION},QUIET_BACKGROUND)).setNegativeButton("Not now",null).show();return;}
+        pickQuietPlaces();}
+    /** Your saved places to tick, and a way to add one. */
+    private void pickQuietPlaces(){List<JSONObject> places=Arrivals.places(this);List<String> quiet=QuietPlaces.chosen(this);
+        String[] names=new String[places.size()];boolean[] on=new boolean[places.size()];
+        for(int i=0;i<places.size();i++){names[i]=places.get(i).optString("name");on[i]=quiet.contains(names[i]);}
+        Runnable add=()->menuSheet("Add a quiet place",java.util.Arrays.asList("Where I am now…","Search for an address…"),java.util.Arrays.<Runnable>asList(
+            ()->placeHere(this::quietPlaceAdded),()->searchPlace(this::quietPlaceAdded)));
+        if(places.isEmpty()){add.run();return;}
+        new AlertDialog.Builder(this).setTitle("Quiet places").setMultiChoiceItems(names,on,(d,i,checked)->on[i]=checked)
+            .setPositiveButton("Done",(d,w)->{List<String> keep=new ArrayList<>();for(int i=0;i<names.length;i++)if(on[i])keep.add(names[i]);QuietPlaces.set(this,keep);
+                toast(keep.isEmpty()?"No quiet places: new texts peek out everywhere.":"At "+String.join(", ",keep)+", new texts just flash the handle.");if(quietAfter!=null)quietAfter.run();})
+            .setNeutralButton("Add a place…",(d,w)->add.run()).setNegativeButton("Cancel",null).show();}
+    private void quietPlaceAdded(JSONObject place){List<String> quiet=QuietPlaces.chosen(this);String name=place.optString("name");if(!quiet.contains(name))quiet.add(name);QuietPlaces.set(this,quiet);
+        toast("At "+name+", new texts just flash the handle.");if(quietAfter!=null)quietAfter.run();}
     /** When (arriving or leaving), what to say, once or every time, and an optional check-in time for arrivals. */
     private void arrivalDetails(String id,JSONObject place,double metersAway){String where=place.optString("name");LinearLayout box=vertical();box.setPadding(dp(20),dp(8),dp(20),0);
         android.widget.RadioGroup when=new android.widget.RadioGroup(this);when.setOrientation(LinearLayout.HORIZONTAL);
@@ -4723,6 +4753,8 @@ public class PairedActivity extends Activity {
         if(request==79){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startDictation();else toast("Message Center needs the microphone for speech to text.");}
         if(request==CALL_LOG_PERMISSION){boolean yes=results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED;
             toast(yes?"Calls will show in your chats.":"Calls can't show in chats without access to your call log.");if(yes)watchCalls(true);if(screen.equals("settings"))settings();return;}
+        if(request==QUIET_PERMISSION){boolean any=false;for(int r:results)if(r==PackageManager.PERMISSION_GRANTED)any=true;if(any)quietPlaces(quietAfter);else toast("Location is needed to know when you're at a quiet place.");return;}
+        if(request==QUIET_BACKGROUND){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)quietPlaces(quietAfter);else toast("Choose “Allow all the time” for Location, so a text that comes in while you're in another app knows where you are.");return;}
         if(request==ARRIVAL_PERMISSION){boolean any=false;for(int r:results)if(r==PackageManager.PERMISSION_GRANTED)any=true;if(any)arrivalText(arrivalChat);else toast("Location is needed to text them when you arrive.");return;}
         if(request==ARRIVAL_BACKGROUND){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)arrivalText(arrivalChat);else toast("Choose “Allow all the time” for Location, so the text can go while your phone is in your pocket.");return;}
         if(request==LOCATION_PERMISSION){boolean any=false;for(int r:results)if(r==PackageManager.PERMISSION_GRANTED)any=true;if(any)shareLocation();else toast("Location permission is needed to share where you are.");return;}

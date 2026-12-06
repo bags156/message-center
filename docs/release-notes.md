@@ -1,7 +1,5 @@
-Message Center 1.5.131.
+Message Center 1.5.132.
 
-- Smoother swipe-in. The side panel is now built the moment you touch the handle, out of sight. So when your swipe gets going, it's ready and comes out right under your finger, with no catch-up jump.
-- Letting go no longer lurches. The panel carries on at your finger's speed and eases into place.
-- Peeks and the panel slide out on a gentler curve.
+- Quiet places: pick places like work under Settings → Notifications → Side panel → Quiet places. There, new texts don't slide out beside the handle; it just flashes three times. You can use the places you've saved for arrival texts, or add one where you are or by address. Your location is checked only when a text comes in, and only on this phone. It needs precise location set to "Allow all the time". If your location isn't known, texts peek as usual.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.
