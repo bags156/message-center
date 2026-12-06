@@ -2018,8 +2018,15 @@ public final class OnDeviceSmoke extends Instrumentation {
             // Put back, and let the panel finish redrawing before the next tap.
             EdgeReminders.stop(ctx,"edge-group");settings.setMarkedUnread("edge-hidden",true);EdgePanel.refresh(ctx);Thread.sleep(800);waitForIdleSync();Thread.sleep(300);
             // Dismiss all.
-            android.graphics.Rect ar=placed(inView(((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("dismiss-all")));press(ar.exactCenterX(),ar.exactCenterY());
-            check(waitUntil(()->missedRow.apply("hourly-unread")==null&&missedRow.apply("edge-older")==null,3000),"Dismiss all left chats under Missed");
+            // (A redraw landing mid-tap, from the swipes' own updates, can take a tap: then it's tapped again.)
+            boolean allGone=false;
+            for(int tries=0;tries<3&&!allGone;tries++){
+                android.graphics.Rect ar=placed(inView(((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("dismiss-all")));press(ar.exactCenterX(),ar.exactCenterY());
+                allGone=waitUntil(()->missedRow.apply("hourly-unread")==null&&missedRow.apply("edge-older")==null,2000);
+                if(!allGone)note("Dismiss all tap "+(tries+1)+" didn't take");
+            }
+            if(!allGone)shoot("shot-edge-dismiss-all");
+            check(allGone,"Dismiss all left chats under Missed");
             onMainCall(()->{java.lang.reflect.Method close=EdgePanel.class.getDeclaredMethod("closePanel");close.setAccessible(true);close.invoke(null);return null;});
             // A peek, when turned on: name and words, gone with Later, or by itself.
             prefs.edit().putBoolean(EdgeReminders.PEEK,true).commit();
