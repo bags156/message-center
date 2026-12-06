@@ -2184,12 +2184,15 @@ public final class OnDeviceSmoke extends Instrumentation {
                 EdgePanel.setShowsCount(ctx,true);check(waitUntil(counted,3000),"Turning the unread count back on didn't bring the number back");
                 android.graphics.Rect h=placed(handle),screen=ctx.getSystemService(android.view.WindowManager.class).getCurrentWindowMetrics().getBounds();
                 check(h.right>=screen.right-2&&h.width()<screen.width()/8,"The handle isn't a slim strip on the right edge ("+h+")");shoot("shot-edge-handle");
+                // A standby panel is ready (built and hidden) before any swipe, so the swipe has nothing to build.
+                java.util.concurrent.Callable<Boolean> standingBy=()->{android.view.View sp=(android.view.View)field(EdgePanel.class,"panel").get(null);return sp!=null&&(boolean)field(EdgePanel.class,"warming").get(null)&&sp.getVisibility()!=android.view.View.VISIBLE;};
+                check(waitUntil(standingBy,4000),"No standby side panel was ready before the swipe");
                 // A real swipe in from the edge, timing every frame drawn meanwhile: a long one is a visible stutter.
                 java.util.List<Long> frames=java.util.Collections.synchronizedList(new java.util.ArrayList<>());boolean[] timing={true};
                 runOnMainSync(()->android.view.Choreographer.getInstance().postFrameCallback(new android.view.Choreographer.FrameCallback(){public void doFrame(long at){frames.add(at);if(timing[0])android.view.Choreographer.getInstance().postFrameCallback(this);}}));
                 slide(h.right-2,h.exactCenterY(),h.right-ctx.getResources().getDisplayMetrics().density*120,h.exactCenterY()+6);
                 timing[0]=false;long worst=0;synchronized(frames){for(int i=1;i<frames.size();i++)worst=Math.max(worst,(frames.get(i)-frames.get(i-1))/1_000_000);}
-                note("PROBE swipe-in: longest frame "+worst+" ms over "+frames.size()+" frames");
+                note("PROBE swipe-in: longest frame "+worst+" ms over "+frames.size()+" frames; on screen "+EdgePanel.cameOutMs+" ms after the touch");
                 check(waitUntil(EdgePanel::panelOpen,3000),"Swiping in from the handle didn't open the side panel (Back may have taken the swipe)");
                 android.view.View panel=(android.view.View)field(EdgePanel.class,"panel").get(null);Thread.sleep(300);
                 // It followed the finger, then finished coming out once the finger let go; the handle waits, hidden, for it to close.
@@ -2276,7 +2279,8 @@ public final class OnDeviceSmoke extends Instrumentation {
                 Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));check(EdgePanel.onRight(ctx)&&h.right>=screen.right-2,"The handle didn't land back on the right edge ("+h+")");
                 // A tap doesn't open it (only a swipe does).
                 press(h.exactCenterX(),h.exactCenterY());Thread.sleep(800);check(!EdgePanel.panelOpen(),"Tapping the handle opened the side panel (only a swipe should)");
-                check(field(EdgePanel.class,"panel").get(null)==null&&field(EdgePanel.class,"backdrop").get(null)==null,"Tapping the handle left the panel built for a swipe behind");
+                check(waitUntil(standingBy,2000),"Tapping the handle left the side panel showing (it should go back to standby, hidden)");
+                {android.view.View bd=(android.view.View)field(EdgePanel.class,"backdrop").get(null);check(bd==null||bd.getVisibility()!=android.view.View.VISIBLE,"Tapping the handle left the side panel's backdrop over the screen");}
                 slide(h.exactCenterX(),h.exactCenterY(),h.exactCenterX()-120*dp,h.exactCenterY());
                 check(waitUntil(EdgePanel::panelOpen,3000),"Swiping in from the handle didn't open the side panel");
                 android.widget.TextView chatLabel=labelled((android.view.View)field(EdgePanel.class,"panel").get(null),"Hourly Waiting");check(chatLabel!=null,"Unread chat missing when the panel opened");
