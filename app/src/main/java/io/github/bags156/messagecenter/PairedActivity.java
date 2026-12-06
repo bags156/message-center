@@ -170,7 +170,7 @@ public class PairedActivity extends Activity {
         if(state!=null&&state.getString("spot")!=null&&!chatId.isEmpty()&&chatId.equals(state.getString("chat",""))){backChat=chatId;backSpot=new Spot(state.getString("spot"),state.getInt("spot_offset"));backFromSaved=true;}
         if(bubble()&&chatId.isEmpty()){finish();return;}
         if(!chatId.isEmpty()){thread(chatId);showFromIntent(getIntent());}else if(state!=null&&"settings".equals(state.getString("screen"))&&!bubble()){pendingSettingsY=state.getInt("settings_y",0);settingsScreen.settingsPage=state.getString("settings_page","");settingsScreen.keepSettingsPage=true;settings();}else inbox();
-        if(state==null&&!bubble())receiveShare(getIntent());
+        if(state==null&&!bubble()&&!receiveTextLink(getIntent()))receiveShare(getIntent());
         if(state==null&&!bubble()&&"settings".equals(getIntent().getStringExtra("open")))openSettings();
         if(state==null&&MessagesWidget.NEW_CHAT.equals(getIntent().getAction()))newMessage();
         // Only a fresh launch from the pill opens Unread; when Android restores the app, you're put back where you were.
@@ -179,7 +179,7 @@ public class PairedActivity extends Activity {
         if(new SessionVault(this).exists() && getSharedPreferences("paired",MODE_PRIVATE).getBoolean("enabled",true))PairedService.start(this);
     }
     /** A tapped notification (or bubble) delivers its chat here when this screen is already open. */
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(EdgePanel.OPEN.equals(intent.getAction())){openUnread();return;}if(!bubble()&&receiveShare(intent))return;if(MessagesWidget.NEW_CHAT.equals(intent.getAction())){if(login!=null)destroyLogin();inbox();newMessage();return;}String id=intent.getStringExtra("chat");if(id!=null&&!id.isEmpty()){if(login!=null)destroyLogin();thread(id);showFromIntent(intent);}}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(EdgePanel.OPEN.equals(intent.getAction())){openUnread();return;}if(!bubble()&&receiveTextLink(intent))return;if(!bubble()&&receiveShare(intent))return;if(MessagesWidget.NEW_CHAT.equals(intent.getAction())){if(login!=null)destroyLogin();inbox();newMessage();return;}String id=intent.getStringExtra("chat");if(id!=null&&!id.isEmpty()){if(login!=null)destroyLogin();thread(id);showFromIntent(intent);}}
     /** On screen (started), as opposed to resumed: a permission prompt over the chat doesn't count as leaving it. */
     private boolean started;
     @Override protected void onStart(){super.onStart();started=true;reportChatOnScreen();
@@ -1640,6 +1640,30 @@ public class PairedActivity extends Activity {
         PairedService.sendOrQueue(this,id,body,reply,(value,e)->{sendingText=false;
             if(!e.isEmpty()){error(e);return;}if("queued".equals(value))toast("Saved. It will send when Message Center reconnects.");drafts.remove(id);if(screen.equals("chat")&&chatId.equals(id)){composer.setText("");cancelReply();}
             if(screen.equals("chat")&&chatId.equals(id))loadMessages(false);});}
+    /**
+     * A texting link from another app (Contacts' Message button, an sms: link on a web page): that person's
+     * chat (started if it's new; a group for several numbers), with any words the link carried waiting in the
+     * message box. With no number: a new message.
+     */
+    boolean receiveTextLink(Intent intent){if(intent==null||intent.getData()==null)return false;String action=intent.getAction();
+        if(!(Intent.ACTION_SENDTO.equals(action)||Intent.ACTION_VIEW.equals(action))||!SmsLink.texting(intent.getData().getScheme()))return false;
+        SmsLink link=SmsLink.parse(intent.getData().toString(),intent.getStringExtra("sms_body"));intent.setData(null);intent.setAction(null);
+        if(link.numbers.isEmpty()){newMessage();return true;}
+        List<String> numbers=new ArrayList<>();for(String n:link.numbers){String norm=ChatText.normalizeNumber(n);numbers.add(norm.isEmpty()?n:norm);}
+        String known=numbers.size()==1?chatWith(numbers.get(0)):"";
+        if(!known.isEmpty()){prefill(known,link.body);thread(known);return true;}
+        if(!PairedService.ready()){toast("Connect to Google Messages first, then open the link again.");return true;}
+        toast(numbers.size()==1?"Opening the chat…":"Starting the group…");String csv=String.join(",",numbers);
+        PairedService.execute(c->numbers.size()==1?c.createChat(numbers.get(0)):c.createGroup(csv,""),(raw,e)->{if(!e.isEmpty()){error(e);return;}
+            try{JSONObject chat=new JSONObject(raw);store.chat(chat);String id=chat.getString("conversationID");prefill(id,link.body);thread(id);}catch(Exception ex){error("The conversation could not be opened.");}});
+        return true;}
+    /** The one-to-one chat with this number, if there is one here ("" if not). */
+    private String chatWith(String number){String want=ChatText.normalizeNumber(number);if(want.isEmpty())want=number;
+        for(JSONObject c:store.chats("",1)){JSONObject other=PairedProtocol.other(c);if(other==null)continue;String n=ChatText.normalizeNumber(PairedProtocol.number(other));
+            if(!n.isEmpty()&&n.equals(want))return c.optString("conversationID");}
+        return "";}
+    /** Words from a link wait in the chat's message box (not over something you'd already started). */
+    private void prefill(String id,String body){if(body==null||body.trim().isEmpty())return;if(drafts.getOrDefault(id,"").trim().isEmpty())drafts.put(id,body);}
     private void startChat(String typed){if(!PairedService.ready()){toast("Connect first, then start a chat.");return;}String n=ChatText.normalizeNumber(typed),value=n.isEmpty()?typed:n;
         PairedService.execute(c->c.createChat(value),(raw,e)->{if(!e.isEmpty()){error(e);return;}try{JSONObject chat=new JSONObject(raw);store.chat(chat);
             if(bubble()){startActivity(new Intent(this,PairedActivity.class).setAction(OPEN_CHAT).putExtra("chat",chat.getString("conversationID")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP));return;}
