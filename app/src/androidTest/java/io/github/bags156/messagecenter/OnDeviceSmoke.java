@@ -2198,10 +2198,10 @@ public final class OnDeviceSmoke extends Instrumentation {
                 finally{runOnMainSync(()->a.getWindow().setCallback(was));}
                 // Full screen (the app hides the status bar, as a video or a game does): the handle steps aside and lets touches through; it's back after.
                 runOnMainSync(()->a.getWindow().getInsetsController().hide(android.view.WindowInsets.Type.systemBars()));
-                check(waitUntil(()->{android.view.View hv=(android.view.View)field(EdgePanel.class,"handle").get(null);return hv!=null&&hv.getVisibility()!=android.view.View.VISIBLE
+                check(waitUntil(()->{android.view.View hv=(android.view.View)field(EdgePanel.class,"handle").get(null);return hv!=null&&(hv.getVisibility()!=android.view.View.VISIBLE||hv.getAlpha()==0f)
                     &&(((android.view.WindowManager.LayoutParams)hv.getLayoutParams()).flags&android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)!=0;},4000),"The handle didn't step aside in a full-screen app");
                 runOnMainSync(()->a.getWindow().getInsetsController().show(android.view.WindowInsets.Type.systemBars()));
-                check(waitUntil(()->{android.view.View hv=(android.view.View)field(EdgePanel.class,"handle").get(null);return hv!=null&&hv.getVisibility()==android.view.View.VISIBLE
+                check(waitUntil(()->{android.view.View hv=(android.view.View)field(EdgePanel.class,"handle").get(null);return hv!=null&&hv.getVisibility()==android.view.View.VISIBLE&&hv.getAlpha()==1f
                     &&(((android.view.WindowManager.LayoutParams)hv.getLayoutParams()).flags&android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)==0;},4000),"The handle didn't come back after full screen");
                 // Moved: held and dragged most of the way left (and down), it lands on the left edge at that height, never mid-screen.
                 float dp=ctx.getResources().getDisplayMetrics().density;

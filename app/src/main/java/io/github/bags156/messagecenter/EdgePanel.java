@@ -491,8 +491,9 @@ final class EdgePanel {
             if (flags != p.flags) { p.flags = flags; windows.updateViewLayout(handle, p); }
         } catch (RuntimeException ignored) { /* detached */ }
         handle.setSystemGestureExclusionRects(fullScreen ? Collections.emptyList() : Collections.singletonList(new Rect(0, 0, handle.getWidth(), handle.getHeight())));
-        if (fullScreen) { closePeek(); if (panel == null) handle.setVisibility(View.INVISIBLE); }
-        else if (panel == null && peek == null) handle.setVisibility(View.VISIBLE);
+        // See-through rather than hidden: a hidden window stops hearing when the status bar comes back.
+        if (fullScreen) { closePeek(); handle.setAlpha(0f); }
+        else { handle.setAlpha(1f); if (panel == null && peek == null) handle.setVisibility(View.VISIBLE); }
     }
     private static int attachTries;
     private static long reattachedAt;
