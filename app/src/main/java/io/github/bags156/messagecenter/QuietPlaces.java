@@ -26,7 +26,6 @@ final class QuietPlaces {
     static volatile Boolean forChecks;
     private static volatile long answeredAt;
     private static volatile boolean lastAnswer;
-    private static final Handler main = new Handler(Looper.getMainLooper());
 
     private QuietPlaces() {}
 
@@ -70,6 +69,7 @@ final class QuietPlaces {
      */
     static void check(Context context, Consumer<Boolean> then) {
         Context c = context.getApplicationContext();
+        Handler main = new Handler(Looper.getMainLooper()); // made here, so the place rules can be tested off a phone
         Boolean fixed = forChecks;
         if (fixed != null) { main.post(() -> then.accept(fixed)); return; }
         List<JSONObject> places = places(c);
