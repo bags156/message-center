@@ -2021,7 +2021,9 @@ public final class OnDeviceSmoke extends Instrumentation {
             // (A redraw landing mid-tap, from the swipes' own updates, can take a tap: then it's tapped again.)
             boolean allGone=false;
             for(int tries=0;tries<3&&!allGone;tries++){
-                android.graphics.Rect ar=placed(inView(((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("dismiss-all")));press(ar.exactCenterX(),ar.exactCenterY());
+                android.view.View all=((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("dismiss-all");
+                if(all==null){allGone=waitUntil(()->missedRow.apply("hourly-unread")==null&&missedRow.apply("edge-older")==null,2000);break;} // the last tap took, just late
+                android.graphics.Rect ar=placed(inView(all));press(ar.exactCenterX(),ar.exactCenterY());
                 allGone=waitUntil(()->missedRow.apply("hourly-unread")==null&&missedRow.apply("edge-older")==null,2000);
                 if(!allGone)note("Dismiss all tap "+(tries+1)+" didn't take");
             }
