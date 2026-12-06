@@ -1933,8 +1933,9 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(waitUntil(()->{android.view.View bar=(android.view.View)field(EdgePanel.class,"bar").get(null);return bar!=null&&bar.getBackground() instanceof android.graphics.drawable.GradientDrawable
                 &&((android.graphics.drawable.GradientDrawable)bar.getBackground()).getColor().getDefaultColor()==0xff8b5cf6;},3000),"The handle didn't use the color chosen for missed");
             EdgePanel.setColor(ctx,EdgePanel.MISSED_COLOR,null);
-            android.view.View h=(android.view.View)field(EdgePanel.class,"handle").get(null);android.graphics.Rect hr=placed(h);press(hr.exactCenterX(),hr.exactCenterY());
-            check(waitUntil(EdgePanel::panelOpen,3000),"Tapping the green handle didn't open the side panel");
+            android.view.View h=(android.view.View)field(EdgePanel.class,"handle").get(null);android.graphics.Rect hr=placed(h);
+            float inward=(EdgePanel.onRight(ctx)?-1:1)*120*ctx.getResources().getDisplayMetrics().density;slide(hr.exactCenterX(),hr.exactCenterY(),hr.exactCenterX()+inward,hr.exactCenterY());
+            check(waitUntil(EdgePanel::panelOpen,3000),"Swiping in from the green handle didn't open the side panel");
             if(!((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("tab:missed").isSelected())tapTab.accept("missed");
             check(waitUntil(()->missedRow.apply("hourly-unread")!=null&&missedRow.apply("edge-question")!=null,3000),"Missed doesn't show the unread chat and the unanswered question");
             check(missedRow.apply("hourly-read")==null,"A read chat with nothing to answer is under Missed");
@@ -2179,7 +2180,7 @@ public final class OnDeviceSmoke extends Instrumentation {
                 }else note("side panel fonts not checked: fewer than two fonts on this phone");
                 check(labelled(panel,"Edge Private Visitor")==null,"The side panel shows a chat snoozed privately");
                 check(labelled(panel,"Edge Hidden Name")==null&&labelled(panel,"Edge secret words")==null,"The side panel shows the name or words of a chat whose notifications hide them");
-                // Closed by touching outside, and that touch only closes it: the app underneath doesn't get it too. Opened again by a tap on the handle.
+                // Closed by touching outside, and that touch only closes it: the app underneath doesn't get it too. Opened again by a swipe.
                 android.view.Window.Callback was=a.getWindow().getCallback();boolean[] reached={false};
                 android.view.Window.Callback spy=(android.view.Window.Callback)java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),new Class<?>[]{android.view.Window.Callback.class},(proxy,m,args)->{
                     if("dispatchTouchEvent".equals(m.getName()))reached[0]=true;try{return m.invoke(was,args);}catch(java.lang.reflect.InvocationTargetException x){throw x.getCause();}});
@@ -2207,9 +2208,11 @@ public final class OnDeviceSmoke extends Instrumentation {
                 check(waitUntil(()->EdgePanel.showing()&&EdgePanel.spot(ctx)>spotNow,3000),"Holding the handle and dragging it partway in didn't move it");
                 check(!EdgePanel.panelOpen(),"Moving the handle opened the side panel");
                 Thread.sleep(300);h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));check(EdgePanel.onRight(ctx)&&h.right>=screen.right-2,"The handle didn't land back on the right edge ("+h+")");
-                press(h.exactCenterX(),h.exactCenterY());
-                check(waitUntil(EdgePanel::panelOpen,3000),"Tapping the handle didn't open the side panel");
-                android.widget.TextView chatLabel=labelled((android.view.View)field(EdgePanel.class,"panel").get(null),"Hourly Waiting");check(chatLabel!=null,"Unread chat missing when the panel opened by a tap");
+                // A tap doesn't open it (only a swipe does).
+                press(h.exactCenterX(),h.exactCenterY());Thread.sleep(800);check(!EdgePanel.panelOpen(),"Tapping the handle opened the side panel (only a swipe should)");
+                slide(h.exactCenterX(),h.exactCenterY(),h.exactCenterX()-120*dp,h.exactCenterY());
+                check(waitUntil(EdgePanel::panelOpen,3000),"Swiping in from the handle didn't open the side panel");
+                android.widget.TextView chatLabel=labelled((android.view.View)field(EdgePanel.class,"panel").get(null),"Hourly Waiting");check(chatLabel!=null,"Unread chat missing when the panel opened");
                 checkHourlyReply(a,chatLabel);
                 check(!EdgePanel.panelOpen(),"Opening the reply popup left the side panel open behind it");
                 settings.setMarkedUnread("hourly-unread",true);

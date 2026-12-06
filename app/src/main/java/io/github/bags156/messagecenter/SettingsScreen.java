@@ -238,7 +238,7 @@ final class SettingsScreen {
             LinearLayout remind=settingsGroup(content,"Reminders");
             // The unread side panel: a handle on the screen's edge, over any app.
             boolean edgeOn=EdgePanel.enabled(host),overlay=EdgePanel.overlayAllowed(host);
-            settingSwitch(remind,R.drawable.ic_chat,0xff8b5cf6,"Side panel","A slim handle on the screen, over any app. Swipe in (or tap) to see your chats, pinned first, and reply. While it's on, new messages show here instead of popping up as banners (they still sound, and wait in the notification shade; in the car they pop up for Android Auto).",edgeOn,on->{
+            settingSwitch(remind,R.drawable.ic_chat,0xff8b5cf6,"Side panel","A slim handle on the screen, over any app. Swipe in to see your chats, pinned first, and reply. While it's on, new messages show here instead of popping up as banners (they still sound, and wait in the notification shade; in the car they pop up for Android Auto).",edgeOn,on->{
                 EdgePanel.setEnabled(host,on);if(on&&!EdgePanel.overlayAllowed(host)){host.toast("Allow Message Center to display over other apps for the side panel.");askOverlay();}settings();});
             if(edgeOn){
                 if(!overlay)settingRow(remind,R.drawable.ic_chat,0xffef4444,"Show above other apps","The side panel needs this to appear over your other apps","Allow",this::askOverlay);
