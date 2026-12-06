@@ -2018,8 +2018,15 @@ public final class OnDeviceSmoke extends Instrumentation {
             // Put back, and let the panel finish redrawing before the next tap.
             EdgeReminders.stop(ctx,"edge-group");settings.setMarkedUnread("edge-hidden",true);EdgePanel.refresh(ctx);Thread.sleep(800);waitForIdleSync();Thread.sleep(300);
             // Dismiss all.
-            android.graphics.Rect ar=placed(inView(((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("dismiss-all")));press(ar.exactCenterX(),ar.exactCenterY());
-            check(waitUntil(()->missedRow.apply("hourly-unread")==null&&missedRow.apply("edge-older")==null,3000),"Dismiss all left chats under Missed");
+            // (A redraw landing mid-tap, from the swipes' own updates, can take a tap: then it's tapped again.)
+            boolean allGone=false;
+            for(int tries=0;tries<3&&!allGone;tries++){
+                android.graphics.Rect ar=placed(inView(((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("dismiss-all")));press(ar.exactCenterX(),ar.exactCenterY());
+                allGone=waitUntil(()->missedRow.apply("hourly-unread")==null&&missedRow.apply("edge-older")==null,2000);
+                if(!allGone)note("Dismiss all tap "+(tries+1)+" didn't take");
+            }
+            if(!allGone)shoot("shot-edge-dismiss-all");
+            check(allGone,"Dismiss all left chats under Missed");
             onMainCall(()->{java.lang.reflect.Method close=EdgePanel.class.getDeclaredMethod("closePanel");close.setAccessible(true);close.invoke(null);return null;});
             // A peek, when turned on: name and words, gone with Later, or by itself.
             prefs.edit().putBoolean(EdgeReminders.PEEK,true).commit();
@@ -2042,6 +2049,19 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(typingCard!=null&&viewsOf(typingCard,android.widget.TextView.class).stream().anyMatch(t->t.getText().toString().endsWith("is typing\u2026")),"The typing peek doesn't say who's typing");shoot("shot-edge-typing");
             PairedService.typingEvent(ctx,"hourly-unread","",false);
             check(waitUntil(()->EdgePanel.typingNow.isEmpty()&&field(EdgePanel.class,"pulse").get(null)==null&&!EdgePanel.peeking(),3000),"The handle kept pulsing (or its peek stayed) after they stopped typing");
+            // A peek swiped toward its edge goes away, like a notification; one swiped the other way stays.
+            PairedService.typingEvent(ctx,"hourly-unread","+15550104444",true);
+            check(waitUntil(EdgePanel::peeking,3000),"No peek to swipe away");
+            android.view.View swipeCard=(android.view.View)field(EdgePanel.class,"peek").get(null);waitForIdleSync();Thread.sleep(400);
+            android.graphics.Rect pc=placed(swipeCard);int screenW=ctx.getResources().getDisplayMetrics().widthPixels;boolean peekRight=pc.right>=screenW-2;
+            float cardY=pc.top+pc.height()*0.25f,cardX=pc.left+pc.width()*0.5f,far=pc.width()*0.6f;
+            slide(cardX,cardY,peekRight?cardX-far:cardX+far,cardY);waitForIdleSync();Thread.sleep(400);
+            check(EdgePanel.peeking()&&field(EdgePanel.class,"peek").get(null)==swipeCard,"Swiping a peek away from its edge put it away");
+            slide(cardX,cardY,peekRight?cardX+far:cardX-far,cardY);
+            check(waitUntil(()->!EdgePanel.peeking(),2000),"Swiping a peek toward its edge didn't put it away");
+            check(waitUntil(()->((android.view.View)field(EdgePanel.class,"handle").get(null)).getVisibility()==android.view.View.VISIBLE,2000),"The handle didn't come back after a peek was swiped away");
+            check(!PairedService.typingChats().isEmpty(),"Swiping the typing peek away stopped the typing itself");
+            PairedService.typingEvent(ctx,"hourly-unread","",false);waitUntil(()->EdgePanel.typingNow.isEmpty(),3000);
             // With the panel on, new messages don't pop up as banners: they sound and wait in the shade (but still pop up in the car). Panel off: banners as usual.
             check(PairedService.MESSAGES_NO_POPUP.equals(PairedService.messageChannel(ctx,"hourly-unread")),"With the side panel on, new messages still pop up as banners");
             android.app.NotificationChannel quiet=ctx.getSystemService(android.app.NotificationManager.class).getNotificationChannel(PairedService.MESSAGES_NO_POPUP);
@@ -2161,6 +2181,8 @@ public final class OnDeviceSmoke extends Instrumentation {
                 slide(h.right-2,h.exactCenterY(),h.right-ctx.getResources().getDisplayMetrics().density*120,h.exactCenterY()+6);
                 check(waitUntil(EdgePanel::panelOpen,3000),"Swiping in from the handle didn't open the side panel (Back may have taken the swipe)");
                 android.view.View panel=(android.view.View)field(EdgePanel.class,"panel").get(null);Thread.sleep(300);
+                // It followed the finger, then finished coming out once the finger let go; the handle waits, hidden, for it to close.
+                check(waitUntil(()->panel.getTranslationX()==0f&&handle.getVisibility()!=android.view.View.VISIBLE&&handle.getAlpha()==1f,2000),"The side panel didn't finish coming out after the swipe (at "+panel.getTranslationX()+")");
                 // Something's missed (unread chats), so it opens on Missed; the rest of these checks look at All chats.
                 check(panel.findViewWithTag("tab:missed")!=null&&panel.findViewWithTag("tab:missed").isSelected(),"With something missed, the side panel didn't open on Missed");
                 android.graphics.Rect allAt=placed(panel.findViewWithTag("tab:all"));press(allAt.exactCenterX(),allAt.exactCenterY());

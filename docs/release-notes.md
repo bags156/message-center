@@ -1,7 +1,7 @@
-Message Center 1.5.129.
+Message Center 1.5.130.
 
-- Swipe chats in the side panel, like in the inbox. Swipe right to mark a chat read. On Missed, that also clears it, and a chat you've already read just clears. Swipe left for "In 1 hour": it leaves Missed now and comes back on the handle in an hour. A new message from them brings it back sooner. With TalkBack, both are under Actions.
-- See when someone's typing to you, from any app. The side panel's handle gently pulses while they type. If you've turned on peeks, one slides out saying "Peyton is typing…". It gives way to their message when it comes, and goes away if they stop. Muted and snoozed chats, and the chat you have open, don't count.
-- "Remind me in 1 hour" and "this evening" in the hold menu now work the same way: the chat leaves Missed until it's time.
+- The side panel now comes out under your finger as you swipe in, and the screen dims along with it. When you let go, it glides the rest of the way, faster if you swiped faster. Flick back toward the edge before it's halfway out and it goes back in.
+- Peeks slide out more smoothly too.
+- Swipe a peek toward the edge it's on to put it away, like a notification. Swiping it the other way does nothing, so a stray touch won't dismiss it.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.

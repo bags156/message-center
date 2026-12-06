@@ -593,7 +593,7 @@ final class EdgePanel {
         boolean right = onRight(c);
         android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
         int screenW = metrics.getBounds().width(), width = Math.min(dp(c, 300), screenW - dp(c, 32));
-        LinearLayout card = new LinearLayout(c); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(c, 14), dp(c, 14), dp(c, 14), dp(c, 12));
+        LinearLayout card = new PeekCard(c, right); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(c, 14), dp(c, 14), dp(c, 14), dp(c, 12));
         float r = dp(c, 22); GradientDrawable look = new GradientDrawable(); look.setColor(0xff161a21); look.setStroke(1, 0x1affffff);
         look.setCornerRadii(right ? new float[]{r, r, 0, 0, 0, 0, r, r} : new float[]{0, 0, r, r, r, r, 0, 0}); card.setBackground(look); card.setElevation(dp(c, 10));
         LinearLayout top = new LinearLayout(c); top.setGravity(Gravity.CENTER_VERTICAL);
@@ -637,7 +637,7 @@ final class EdgePanel {
         if (typing != null) { peekWords.setText(typing + "…"); peekWords.setTextColor(0xff9cc2ff); peekMark.setVisibility(View.GONE); }
         try {
             windows.addView(card, p); peek = card; card.setTag("peek:" + chat); typingPeek = typing != null ? chat : null;
-            if (ValueAnimator.areAnimatorsEnabled()) { card.setTranslationX(right ? width : -width); card.animate().translationX(0).setDuration(180).start(); }
+            if (ValueAnimator.areAnimatorsEnabled()) { card.setTranslationX(right ? width : -width); card.animate().translationX(0).setInterpolator(EASE_OUT).setDuration(240).withLayer().start(); }
             handle.setVisibility(View.INVISIBLE);
             main.removeCallbacks(peekAway); main.postDelayed(peekAway, peekMs);
         } catch (RuntimeException e) { peek = null; peeking = null; Diagnostics.note("Peek unavailable: " + e.getClass().getSimpleName()); }
@@ -657,6 +657,57 @@ final class EdgePanel {
         if (was && handle != null && panel == null && !fullScreen) handle.setVisibility(View.VISIBLE);
     }
     static boolean peeking() { return peek != null; }
+
+    /** The peek's card: swipe it toward the edge it's on to put it away, like a notification. Other ways it stays put. */
+    private static final class PeekCard extends LinearLayout {
+        private final boolean right; private final int slop; private final float fling;
+        private float downX, downY; private boolean dragging; private android.view.VelocityTracker speed;
+        PeekCard(Context c, boolean right) {
+            super(c); this.right = right;
+            slop = android.view.ViewConfiguration.get(c).getScaledTouchSlop(); fling = dp(c, 500);
+        }
+        @Override public boolean onInterceptTouchEvent(MotionEvent e) { return follow(e) || super.onInterceptTouchEvent(e); }
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            boolean was = dragging;
+            if (follow(e)) {
+                if (!was && dragging) { MotionEvent stop = MotionEvent.obtain(e); stop.setAction(MotionEvent.ACTION_CANCEL); super.onTouchEvent(stop); stop.recycle(); } // no tap after a swipe
+                return true;
+            }
+            return super.onTouchEvent(e);
+        }
+        /** True while (or as) the touch is a swipe toward the edge. */
+        private boolean follow(MotionEvent e) {
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                downX = e.getRawX(); downY = e.getRawY(); dragging = false;
+                if (speed != null) speed.recycle();
+                speed = android.view.VelocityTracker.obtain();
+            }
+            if (speed != null) { MotionEvent at = MotionEvent.obtain(e); at.setLocation(e.getRawX(), e.getRawY()); speed.addMovement(at); at.recycle(); }
+            if (action == MotionEvent.ACTION_MOVE) {
+                float dx = e.getRawX() - downX, dy = e.getRawY() - downY, out = right ? dx : -dx;
+                if (!dragging && out > slop && Math.abs(dx) > Math.abs(dy)) {
+                    dragging = true; main.removeCallbacks(peekAway); cancelLongPress();
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                }
+                if (dragging) setTranslationX(right ? Math.max(0, dx) : Math.min(0, dx));
+                return dragging;
+            }
+            if (action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) return dragging;
+            if (!dragging) return false;
+            dragging = false;
+            float moved = Math.abs(getTranslationX()), going = 0;
+            if (speed != null) { speed.computeCurrentVelocity(1000); going = right ? speed.getXVelocity() : -speed.getXVelocity(); speed.recycle(); speed = null; }
+            if (action == MotionEvent.ACTION_UP && (moved > getWidth() * 0.35f || going > fling)) {
+                if (!ValueAnimator.areAnimatorsEnabled()) closePeek();
+                else animate().translationX(right ? getWidth() : -getWidth()).setDuration(140).withEndAction(() -> { if (peek == this) closePeek(); }).start();
+            } else {
+                animate().translationX(0).setDuration(160).start();
+                main.removeCallbacks(peekAway); main.postDelayed(peekAway, peekMs);
+            }
+            return true;
+        }
+    }
 
     // ---- Typing ----
 
@@ -743,9 +794,12 @@ final class EdgePanel {
      */
     private static final class Gesture implements View.OnTouchListener {
         private final Context c; private final boolean right;
-        private float downX, downY; private int startX, startY; private boolean opened, moving;
+        private float downX, downY; private int startX, startY; private boolean opened, moving, following;
+        private android.view.VelocityTracker speed;
         private final Runnable hold = () -> startMoving();
-        Gesture(Context c, boolean right) { this.c = c; this.right = right; }
+        /** If the touch goes quiet mid-swipe (or its end never comes), the panel finishes opening anyway. */
+        private final Runnable stuck;
+        Gesture(Context c, boolean right) { this.c = c; this.right = right; stuck = () -> { if (following) { following = false; settle(c, 0); } }; }
         private void startMoving() {
             if (moving || opened) return;
             moving = true; main.removeCallbacks(hold);
@@ -756,15 +810,24 @@ final class EdgePanel {
         @Override public boolean onTouch(View v, MotionEvent e) {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN -> {
-                    downX = e.getRawX(); downY = e.getRawY(); opened = false; moving = false;
+                    downX = e.getRawX(); downY = e.getRawY(); opened = false; moving = false; following = false;
+                    if (speed != null) speed.recycle();
+                    speed = android.view.VelocityTracker.obtain(); track(e);
                     WindowManager.LayoutParams p = (WindowManager.LayoutParams) v.getLayoutParams(); startX = p.x; startY = p.y;
                     main.postDelayed(hold, android.view.ViewConfiguration.getLongPressTimeout());
                 }
                 case MotionEvent.ACTION_MOVE -> {
+                    track(e);
                     float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
-                    if (!moving && !opened) {
+                    if (following) { reveal(right ? -dx : dx); main.removeCallbacks(stuck); main.postDelayed(stuck, 800); }
+                    else if (!moving && !opened) {
                         int what = EdgePanelPlan.drag(right, dx, dy, dp(c, 16), dp(c, 12));
-                        if (what == EdgePanelPlan.OPEN) { opened = true; main.removeCallbacks(hold); openPanel(c, right, true); }
+                        if (what == EdgePanelPlan.OPEN) {
+                            opened = true; main.removeCallbacks(hold);
+                            // It comes out under your finger, as far as you've swiped, and finishes when you let go.
+                            openPanel(c, right, true, right ? -dx : dx);
+                            following = panel != null; if (following) main.postDelayed(stuck, 800);
+                        }
                         else if (what == EdgePanelPlan.MOVE) startMoving();
                     }
                     if (moving) {
@@ -777,8 +840,11 @@ final class EdgePanel {
                     }
                 }
                 case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    main.removeCallbacks(hold);
-                    if (moving) {
+                    main.removeCallbacks(hold); track(e);
+                    float going = 0; // how fast it was going inward when you let go
+                    if (speed != null) { speed.computeCurrentVelocity(1000); going = right ? -speed.getXVelocity() : speed.getXVelocity(); speed.recycle(); speed = null; }
+                    if (following) { following = false; main.removeCallbacks(stuck); settle(c, going); }
+                    else if (moving) {
                         moving = false;
                         android.graphics.Rect screen = windows.getCurrentWindowMetrics().getBounds();
                         WindowManager.LayoutParams p = (WindowManager.LayoutParams) v.getLayoutParams();
@@ -798,6 +864,11 @@ final class EdgePanel {
             }
             return true;
         }
+        /** Speed counts in screen terms (the handle itself may move or hide meanwhile). */
+        private void track(MotionEvent e) {
+            if (speed == null) return;
+            MotionEvent at = MotionEvent.obtain(e); at.setLocation(e.getRawX(), e.getRawY()); speed.addMovement(at); at.recycle();
+        }
     }
 
     // ---- The panel ----
@@ -806,8 +877,11 @@ final class EdgePanel {
     static void open(Context context) { Context c = context.getApplicationContext(); main.post(() -> { if (handle != null && panel == null) openPanel(c, onRight(c), true); }); }
     static void close() { main.post(EdgePanel::closePanel); }
 
-    private static void openPanel(Context c, boolean right, boolean slide) {
+    private static void openPanel(Context c, boolean right, boolean slide) { openPanel(c, right, slide, -1); }
+    /** follow: how far a swipe in has come so far (it keeps following the finger); below 0, it slides out by itself. */
+    private static void openPanel(Context c, boolean right, boolean slide, float follow) {
         if (panel != null || windows == null) return;
+        panelRight = right;
         android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
         android.graphics.Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
         int screenW = metrics.getBounds().width(), screenH = metrics.getBounds().height();
@@ -866,12 +940,57 @@ final class EdgePanel {
         p.setTitle("Message Center side panel");
         try {
             closePeek();
-            addBackdrop(c, slide);
+            addBackdrop(c, slide && follow < 0);
             windows.addView(frame, p); panel = frame; shown = true; refresh(c);
             frame.post(() -> refit(c)); // once your fonts are on, which can change the height a little
-            if (slide && ValueAnimator.areAnimatorsEnabled()) { frame.setTranslationX(right ? width : -width); frame.setAlpha(0f); frame.animate().translationX(0).alpha(1f).setDuration(180).start(); }
-            if (handle != null) handle.setVisibility(View.INVISIBLE);
+            if (follow >= 0) {
+                // Drawn once into a layer while it moves, so following the finger stays smooth.
+                frame.setLayerType(View.LAYER_TYPE_HARDWARE, null); reveal(follow);
+                if (handle != null) handle.setAlpha(0f); // still there, so the rest of the swipe reaches it
+            } else {
+                if (slide && ValueAnimator.areAnimatorsEnabled()) {
+                    frame.setTranslationX(right ? width : -width); frame.setAlpha(0.4f);
+                    frame.animate().translationX(0).alpha(1f).setInterpolator(EASE_OUT).setDuration(260).withLayer().start();
+                }
+                if (handle != null) handle.setVisibility(View.INVISIBLE);
+            }
         } catch (RuntimeException e) { panel = null; closePanel(); Diagnostics.note("Side panel unavailable: " + e.getClass().getSimpleName()); }
+    }
+
+    /** Which edge the open panel is on. */
+    private static boolean panelRight;
+    /** Fast at first, gently into place: how the panel (and a peek) finish coming out. */
+    private static final android.view.animation.Interpolator EASE_OUT = new android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1f);
+    /** While a swipe in is still going: the panel is out as far as your finger has come, and the screen dims as much. */
+    private static void reveal(float px) {
+        if (panel == null) return;
+        int w = ((WindowManager.LayoutParams) panel.getLayoutParams()).width;
+        float out = Math.max(0, Math.min(w, px));
+        panel.setTranslationX((panelRight ? 1 : -1) * (w - out));
+        if (backdrop != null) backdrop.setAlpha(w <= 0 ? 1f : out / w);
+    }
+    /**
+     * The swipe ended: the panel finishes coming out, quicker the faster you swiped. Flung back toward
+     * the edge before it was halfway out, it goes back in instead.
+     */
+    private static void settle(Context c, float going) {
+        View f = panel; if (f == null) return;
+        int w = ((WindowManager.LayoutParams) f.getLayoutParams()).width;
+        float left = Math.abs(f.getTranslationX());
+        boolean anim = ValueAnimator.areAnimatorsEnabled();
+        if (going < -dp(c, 600) && left > w * 0.5f) {
+            if (!anim) { closePanel(); return; }
+            f.animate().translationX((panelRight ? 1 : -1) * w).setInterpolator(EASE_OUT).setDuration(160).withEndAction(() -> { if (panel == f) closePanel(); }).start();
+            if (backdrop != null) backdrop.animate().alpha(0f).setDuration(160).start();
+            return;
+        }
+        if (handle != null) { handle.setVisibility(View.INVISIBLE); handle.setAlpha(fullScreen ? 0f : 1f); }
+        if (backdrop != null) { if (anim) backdrop.animate().alpha(1f).setDuration(200).start(); else backdrop.setAlpha(1f); }
+        if (!anim || w <= 0) { f.setTranslationX(0); f.setLayerType(View.LAYER_TYPE_NONE, null); return; }
+        // The rest of the way at about the speed you were going, then easing in: 120 to 280 ms.
+        float pace = Math.max(going, dp(c, 900));
+        long ms = Math.max(120, Math.min(280, Math.round(left / pace * 1000 * 2)));
+        f.animate().translationX(0).setInterpolator(EASE_OUT).setDuration(ms).withEndAction(() -> f.setLayerType(View.LAYER_TYPE_NONE, null)).start();
     }
 
     /** A see-through layer over the screen, under the panel, that takes the tap that closes it. */
@@ -892,7 +1011,7 @@ final class EdgePanel {
         backdrop = null;
         if (panel != null && windows != null) try { windows.removeView(panel); } catch (RuntimeException ignored) { /* already gone */ }
         panel = null; items = null; title = null; chip = null; shown = false; menu = null; menuScrim = null; missedChip = null; allChip = null; card = null;
-        if (handle != null && !fullScreen) handle.setVisibility(View.VISIBLE);
+        if (handle != null && !fullScreen) { handle.setVisibility(View.VISIBLE); handle.setAlpha(1f); }
     }
 
     private static LinearLayout card;
