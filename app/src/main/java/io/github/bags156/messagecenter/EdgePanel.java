@@ -451,7 +451,13 @@ final class EdgePanel {
         root.setOnClickListener(v -> openPanel(c, onRight(c), true));
         root.setOnTouchListener(new Gesture(c, right));
         // Keep this stretch of the edge for the panel, not Android's Back swipe.
-        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.setSystemGestureExclusionRects(Collections.singletonList(new Rect(0, 0, r - l, b - t))));
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.setSystemGestureExclusionRects(fullScreen ? Collections.emptyList() : Collections.singletonList(new Rect(0, 0, r - l, b - t))));
+        // Full screen (a video, a game: the status bar is hidden): the handle steps aside, untouchable, until the bars are back.
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            boolean full = !insets.isVisible(WindowInsets.Type.statusBars());
+            if (full != fullScreen) { fullScreen = full; main.post(EdgePanel::followFullScreen); }
+            return insets;
+        });
         WindowManager.LayoutParams p = overlay(w, h);
         p.gravity = Gravity.TOP | (right ? Gravity.RIGHT : Gravity.LEFT); p.x = inset;
         p.y = EdgePanelPlan.top(screenH, safe.top, safe.bottom, h, spot(c));
@@ -464,6 +470,7 @@ final class EdgePanel {
             return;
         }
         attachTries = 0;
+        if (fullScreen) main.post(EdgePanel::followFullScreen); // put back while a video was playing: stays out of the way
     }
 
     /** A tap on the handle: the bar moves in a little and back, to show it opens with a swipe. */
@@ -472,6 +479,21 @@ final class EdgePanel {
         View b = bar; float by = (right ? -1 : 1) * dp(c, 8);
         b.animate().cancel(); b.setTranslationX(0);
         b.animate().translationX(by).setDuration(110).withEndAction(() -> b.animate().translationX(0).setDuration(220).start()).start();
+    }
+    /** Another app is full screen (the status bar is hidden): the handle is out of the way. */
+    static volatile boolean fullScreen;
+    /** Hides the handle (and lets touches through it) while full screen; brings it back after. Main thread. */
+    private static void followFullScreen() {
+        if (handle == null || windows == null) return;
+        try {
+            WindowManager.LayoutParams p = (WindowManager.LayoutParams) handle.getLayoutParams();
+            int flags = fullScreen ? p.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE : p.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            if (flags != p.flags) { p.flags = flags; windows.updateViewLayout(handle, p); }
+        } catch (RuntimeException ignored) { /* detached */ }
+        handle.setSystemGestureExclusionRects(fullScreen ? Collections.emptyList() : Collections.singletonList(new Rect(0, 0, handle.getWidth(), handle.getHeight())));
+        // See-through rather than hidden: a hidden window stops hearing when the status bar comes back.
+        if (fullScreen) { closePeek(); handle.setAlpha(0f); }
+        else { handle.setAlpha(1f); if (panel == null && peek == null) handle.setVisibility(View.VISIBLE); }
     }
     private static int attachTries;
     private static long reattachedAt;
@@ -489,7 +511,7 @@ final class EdgePanel {
     private static void heal() {
         if (panel != null && !panel.isAttachedToWindow()) closePanel();
         if (peek != null && !peek.isAttachedToWindow()) closePeek();
-        if (handle != null && panel == null && peek == null && handle.getVisibility() != View.VISIBLE) handle.setVisibility(View.VISIBLE);
+        if (handle != null && panel == null && peek == null && !fullScreen && handle.getVisibility() != View.VISIBLE) handle.setVisibility(View.VISIBLE);
     }
 
     private static void detachHandle() {
@@ -564,7 +586,7 @@ final class EdgePanel {
     private static TextView peekWords;
     private static ImageView peekMark;
     private static void showPeek(Context c, String chat, JSONObject m, String name, Bitmap b) {
-        if (handle == null || panel != null || windows == null) return;
+        if (handle == null || panel != null || windows == null || fullScreen) return; // not over a video or a game
         closePeek();
         boolean right = onRight(c);
         android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
@@ -629,7 +651,7 @@ final class EdgePanel {
         main.removeCallbacks(peekAway);
         if (peek != null && windows != null) try { windows.removeView(peek); } catch (RuntimeException ignored) { /* already gone */ }
         boolean was = peek != null; peek = null; peeking = null; peekWords = null; peekMark = null;
-        if (was && handle != null && panel == null) handle.setVisibility(View.VISIBLE);
+        if (was && handle != null && panel == null && !fullScreen) handle.setVisibility(View.VISIBLE);
     }
     static boolean peeking() { return peek != null; }
     private static TextView pill(Context c, String label, boolean strong) {
@@ -794,7 +816,7 @@ final class EdgePanel {
         backdrop = null;
         if (panel != null && windows != null) try { windows.removeView(panel); } catch (RuntimeException ignored) { /* already gone */ }
         panel = null; items = null; title = null; chip = null; shown = false; menu = null; menuScrim = null; missedChip = null; allChip = null; card = null;
-        if (handle != null) handle.setVisibility(View.VISIBLE);
+        if (handle != null && !fullScreen) handle.setVisibility(View.VISIBLE);
     }
 
     private static LinearLayout card;

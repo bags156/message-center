@@ -107,6 +107,13 @@ public final class OnDeviceSmoke extends Instrumentation {
                 if(w.equals("+2"))more[0]=true;if(w.equals("Here are the pics"))texts[0]=true;if(w.equals("That's all of them"))texts[1]=true;}});
             check(more[0],"The album doesn't show +2 for the photos past the first four");
             check(texts[0]&&texts[1],"The texts before and after the photos went missing from the chat");shoot("shot-photo-album");
+            // A texting link from another app (Contacts' Message button, an sms: link) opens this person's chat with the words waiting.
+            check(!ctx.getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_SENDTO,android.net.Uri.parse("smsto:5551234567")),0).stream().noneMatch(r->r.activityInfo.name.endsWith(".PairedActivity")),"Message Center isn't offered for texting links");
+            check(!ctx.getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain"),0).stream().noneMatch(r->r.activityInfo.name.endsWith(".TranslateTextActivity")),"Translate offline isn't in the text-selection menu");
+            runOnMainSync(()->{try{PairedActivity.class.getDeclaredMethod("inbox").invoke(a);}catch(Exception x){throw new RuntimeException(x);}a.receiveTextLink(new Intent(Intent.ACTION_SENDTO,android.net.Uri.parse("smsto:(555)%20010-5555?body=Hello%20from%20a%20link")));});
+            check(waitUntil(()->"album-check".equals(field("chatId").get(a))&&field("composer").get(a)!=null&&"Hello from a link".contentEquals(((android.widget.EditText)field("composer").get(a)).getText()),4000),
+                "A texting link didn't open the chat with its words ("+field("chatId").get(a)+")");
+            runOnMainSync(()->{try{((android.widget.EditText)field("composer").get(a)).setText("");}catch(Exception x){throw new RuntimeException(x);}});
             // Catch me up, with no model on this phone: it explains, and offers the download (not tapped: no 2.5 GB in this check).
             if(!SummaryModel.ready(ctx)&&SummaryModel.supported()){runOnMainSync(a::catchUp);check(waitUntil(()->field("shownCatchUp").get(a)!=null,3000),"Catch me up didn't open");
                 android.view.View up=((android.app.Dialog)field("shownCatchUp").get(a)).getWindow().getDecorView();
@@ -2189,6 +2196,13 @@ public final class OnDeviceSmoke extends Instrumentation {
                     check(waitUntil(()->!EdgePanel.panelOpen()&&EdgePanel.showing(),3000),"Touching outside didn't close the side panel");
                     Thread.sleep(300);check(!reached[0],"Touching outside the side panel to close it also touched the app underneath");}
                 finally{runOnMainSync(()->a.getWindow().setCallback(was));}
+                // Full screen (the app hides the status bar, as a video or a game does): the handle steps aside and lets touches through; it's back after.
+                runOnMainSync(()->a.getWindow().getInsetsController().hide(android.view.WindowInsets.Type.systemBars()));
+                check(waitUntil(()->{android.view.View hv=(android.view.View)field(EdgePanel.class,"handle").get(null);return hv!=null&&(hv.getVisibility()!=android.view.View.VISIBLE||hv.getAlpha()==0f)
+                    &&(((android.view.WindowManager.LayoutParams)hv.getLayoutParams()).flags&android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)!=0;},4000),"The handle didn't step aside in a full-screen app");
+                runOnMainSync(()->a.getWindow().getInsetsController().show(android.view.WindowInsets.Type.systemBars()));
+                check(waitUntil(()->{android.view.View hv=(android.view.View)field(EdgePanel.class,"handle").get(null);return hv!=null&&hv.getVisibility()==android.view.View.VISIBLE&&hv.getAlpha()==1f
+                    &&(((android.view.WindowManager.LayoutParams)hv.getLayoutParams()).flags&android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)==0;},4000),"The handle didn't come back after full screen");
                 // Moved: held and dragged most of the way left (and down), it lands on the left edge at that height, never mid-screen.
                 float dp=ctx.getResources().getDisplayMetrics().density;
                 h=placed((android.view.View)field(EdgePanel.class,"handle").get(null));float toX=screen.width()*0.2f,toY=h.exactCenterY()+90*dp;
@@ -2610,6 +2624,18 @@ public final class OnDeviceSmoke extends Instrumentation {
         }
         image.delete();PhotoText.clear(c);
     }
+    /** A video keeps playing in a small window (picture-in-picture) when asked, and the window is the video's shape. */
+    private void checkVideoPictureInPicture()throws Exception{android.content.Context ctx=getTargetContext();
+        if(!ctx.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)){note("PIP: not on this device");return;}
+        java.io.File clip=makeTestVideo(new java.io.File(ctx.getCacheDir(),"pip-check.mp4"));
+        VideoPlayerActivity player=(VideoPlayerActivity)startActivitySync(VideoPlayerActivity.open(ctx,clip,"video/mp4","pip-check.mp4").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try{check(waitUntil(()->(Boolean)field(VideoPlayerActivity.class,"prepared").get(player)&&((android.widget.VideoView)field(VideoPlayerActivity.class,"video").get(player)).isPlaying(),10000),"The test video didn't start playing");
+            check(player.getWindow().getDecorView().findViewWithTag("pip")!=null,"The video player has no picture-in-picture button");
+            runOnMainSync(player::enterPip);
+            check(waitUntil(player::isInPictureInPictureMode,6000),"The video didn't go into picture-in-picture");
+            Thread.sleep(1200);
+            check(((android.widget.VideoView)field(VideoPlayerActivity.class,"video").get(player)).isPlaying(),"The video stopped playing in picture-in-picture");shoot("shot-video-pip");}
+        finally{runOnMainSync(player::finish);clip.delete();}}
     /** A 2-second 1280×720 clip at 60 fps filmed sideways (rotation 90), with stereo sound and a little grain, like a phone's. */
     private java.io.File makeTestVideo(java.io.File out)throws Exception{
         int w=1280,h=720,frames=120;android.media.MediaCodec.BufferInfo info=new android.media.MediaCodec.BufferInfo();
@@ -3029,6 +3055,14 @@ public final class OnDeviceSmoke extends Instrumentation {
         check(out.forChat("quality-chat").isEmpty(),"A message taken back while translating went anyway");
         onMainCall(()->method("openSettingsPage",String.class).invoke(activity,"translation"));shoot("shot-quality-settings");
         check(exactText(activity,"Translation quality")!=null,"App settings have no translation-quality control");
+        // Translate offline, from another app's text selection: the words come back translated on this phone.
+        {Intent pick=new Intent(Intent.ACTION_PROCESS_TEXT).setClass(ctx,TranslateTextActivity.class).putExtra(Intent.EXTRA_PROCESS_TEXT,"¿Vas a venir a la fiesta esta noche?").putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY,true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putString("process_text_to","en").commit();
+            Activity picker=startActivitySync(pick);String[] got={""};
+            check(waitUntil(()->{android.app.AlertDialog dl=TranslateTextActivity.shown;if(dl==null)return false;android.widget.TextView r=dl.getWindow().getDecorView().findViewWithTag("translate-result");
+                got[0]=r==null?"":r.getText().toString();return r!=null&&!got[0].startsWith("Translating")&&!got[0].startsWith("¿");},180000),"Translate offline didn't translate the chosen words ("+got[0]+")");
+            String low=got[0].toLowerCase(java.util.Locale.ROOT);check(low.contains("party")&&low.contains("tonight"),"Translate offline's translation is off: "+got[0]);
+            note("TRANSLATE OFFLINE: "+got[0]);runOnMainSync(picker::finish);}
         long beforeMemory=android.os.Debug.getPss();QualityTranslation.use(ctx,false);QualityTranslation.release();waitForIdleSync();
         check(!Translation.worker.submit(()->QualityNative.loaded()).get(60,java.util.concurrent.TimeUnit.SECONDS),"The large model stayed loaded after switching to compact");
         note("QUALITY MEMORY PSS KiB before unload="+beforeMemory+" after="+android.os.Debug.getPss());
@@ -3380,6 +3414,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkChatHeads((PairedActivity)activity);
         checkGifSurvivesRedraw((PairedActivity)activity);
         checkPhotoAlbum((PairedActivity)activity);
+        checkVideoPictureInPicture();
         checkSentPhotoKept();
         checkSnoozeUntilQuiet();
         checkSentTextStays((PairedActivity)activity);

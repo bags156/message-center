@@ -73,6 +73,8 @@ public final class VideoPlayerActivity extends Activity {
         bar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         sound = icon(muted ? R.drawable.ic_volume_off : R.drawable.ic_volume_on, muted ? "Turn sound on" : "Turn sound off"); sound.setOnClickListener(v -> setMuted(!muted));
         bar.addView(sound, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        // Picture-in-picture: keeps playing in a small window while you reply or use another app.
+        if (pipSupported()) { ImageView pip = icon(R.drawable.ic_pip, "Picture-in-picture"); pip.setTag("pip"); pip.setOnClickListener(v -> enterPip()); bar.addView(pip, new LinearLayout.LayoutParams(dp(48), dp(48))); }
         bar.addView(action("Save", v -> save())); bar.addView(action("Share", v -> share()));
         top = bar; box.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
@@ -105,14 +107,16 @@ public final class VideoPlayerActivity extends Activity {
         video.setOnPreparedListener(mp -> {
             prepared = true; spinner.setVisibility(View.GONE);
             media = mp; mp.setVolume(muted ? 0 : 1, muted ? 0 : 1);
+            videoW = mp.getVideoWidth(); videoH = mp.getVideoHeight();
             int length = video.getDuration(); seek.setMax(Math.max(1, length)); total.setText(clock(length));
             if (resumeAt > 0) video.seekTo(resumeAt);
             if (wasPlaying) { video.start(); scheduleHide(); }
             updatePlay(); ui.removeCallbacks(tick); ui.post(tick);
         });
-        video.setOnCompletionListener(mp -> { updatePlay(); showControls(true); seek.setValue(Integer.MAX_VALUE); });
+        video.setOnCompletionListener(mp -> { updatePlay(); showControls(!inPip); seek.setValue(Integer.MAX_VALUE); });
         video.setOnErrorListener((mp, what, extra) -> { spinner.setVisibility(View.GONE); Diagnostics.badFile(file, "video player error " + what + "/" + extra + ", " + mime); cantPlay(); return true; });
         video.setVideoPath(file.getPath());
+        registerReceiver(pipButtons, new android.content.IntentFilter(PIP_TOGGLE), android.content.Context.RECEIVER_NOT_EXPORTED);
     }
 
     private TextView action(String text, View.OnClickListener click) {
@@ -127,13 +131,56 @@ public final class VideoPlayerActivity extends Activity {
     private TextView label(String text) { TextView t = new TextView(this); t.setText(text); t.setTextColor(Color.WHITE); t.setTextSize(12); t.setPadding(dp(6), 0, dp(6), 0); t.setMinWidth(dp(40)); t.setGravity(Gravity.CENTER); t.setFontFeatureSettings("tnum"); return t; }
 
     private void toggle() {
-        if (video.isPlaying()) { video.pause(); showControls(true); ui.removeCallbacks(hideControls); }
-        else { if (prepared && video.getCurrentPosition() >= video.getDuration() - 250) video.seekTo(0); video.start(); scheduleHide(); }
+        if (video.isPlaying()) { video.pause(); if (!inPip) showControls(true); ui.removeCallbacks(hideControls); }
+        else { if (prepared && video.getCurrentPosition() >= video.getDuration() - 250) video.seekTo(0); video.start(); if (!inPip) scheduleHide(); }
         updatePlay();
     }
     private void updatePlay() {
         boolean playing = video.isPlaying();
         play.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play); play.setContentDescription(playing ? "Pause" : "Play");
+        updatePip();
+    }
+
+    // ---- Picture-in-picture ----
+    private static final String PIP_TOGGLE = "io.github.bags156.messagecenter.PIP_TOGGLE";
+    private int videoW, videoH; private boolean inPip, stopped;
+    private final android.content.BroadcastReceiver pipButtons = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(android.content.Context c, Intent i) { if (video != null && prepared) toggle(); }
+    };
+    private boolean pipSupported() { return getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE); }
+    /** The small window's shape (the video's, within what Android allows) and its play/pause button; it goes small by itself when you leave while it's playing. */
+    private android.app.PictureInPictureParams pipParams() {
+        android.app.PictureInPictureParams.Builder b = new android.app.PictureInPictureParams.Builder();
+        if (videoW > 0 && videoH > 0) {
+            int w = videoW, h = videoH;
+            if (w * 100 > h * 239) h = (int) Math.ceil(w * 100 / 239.0); else if (h * 100 > w * 239) w = (int) Math.ceil(h * 100 / 239.0);
+            b.setAspectRatio(new android.util.Rational(w, h));
+        }
+        boolean playing = video != null && video.isPlaying();
+        android.app.PendingIntent tap = android.app.PendingIntent.getBroadcast(this, 7, new Intent(PIP_TOGGLE).setPackage(getPackageName()), android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+        b.setActions(java.util.Collections.singletonList(new android.app.RemoteAction(android.graphics.drawable.Icon.createWithResource(this, playing ? R.drawable.ic_pause : R.drawable.ic_play), playing ? "Pause" : "Play", playing ? "Pause" : "Play", tap)));
+        if (android.os.Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(playing).setSeamlessResizeEnabled(true);
+        return b.build();
+    }
+    private void updatePip() { if (!pipSupported()) return; try { setPictureInPictureParams(pipParams()); } catch (RuntimeException ignored) {} }
+    void enterPip() {
+        if (!pipSupported() || video == null) return;
+        try { showControls(false); enterPictureInPictureMode(pipParams()); } catch (RuntimeException e) { showControls(true); Toast.makeText(this, "Picture-in-picture isn't available right now.", Toast.LENGTH_SHORT).show(); }
+    }
+    /** Before Android 12, going home while it plays goes small here (12 and later do it themselves). */
+    @Override protected void onUserLeaveHint() { super.onUserLeaveHint(); if (android.os.Build.VERSION.SDK_INT < 31 && video != null && video.isPlaying()) enterPip(); }
+    @Override public void onPictureInPictureModeChanged(boolean pip, Configuration config) {
+        super.onPictureInPictureModeChanged(pip, config);
+        inPip = pip;
+        if (pip) { showControls(false); spinner.setVisibility(View.GONE); return; }
+        // Closed from the small window (it was stopped first): done. Expanded: back to full screen.
+        if (stopped) { if (isTaskRoot()) finishAndRemoveTask(); else finish(); return; }
+        showControls(true); scheduleHide();
+    }
+    @Override protected void onStart() { super.onStart(); stopped = false; }
+    @Override protected void onStop() {
+        super.onStop(); stopped = true;
+        if (inPip && video != null && prepared) { resumeAt = video.getCurrentPosition(); wasPlaying = false; video.pause(); }
     }
     private void showControls(boolean show) { int v = show ? View.VISIBLE : View.GONE; top.setVisibility(v); bottom.setVisibility(v); play.setVisibility(v); }
     private void scheduleHide() { ui.removeCallbacks(hideControls); ui.postDelayed(hideControls, 3000); }
@@ -182,15 +229,18 @@ public final class VideoPlayerActivity extends Activity {
 
     @Override protected void onPause() {
         super.onPause();
+        if (isInPictureInPictureMode()) return; // still on screen, small: it keeps playing
         if (video != null && prepared) { resumeAt = video.getCurrentPosition(); wasPlaying = video.isPlaying(); video.pause(); updatePlay(); showControls(true); }
     }
 
     @Override protected void onResume() {
         super.onResume();
+        if (inPip) return;
+        if (video != null && prepared && video.isPlaying()) { updatePlay(); return; } // back from the small window, still playing
         if (video != null && prepared) { video.seekTo(resumeAt); if (wasPlaying) { video.start(); scheduleHide(); } updatePlay(); }
     }
 
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putInt("at", resumeAt); out.putBoolean("playing", wasPlaying); out.putBoolean("muted", muted); }
 
-    @Override protected void onDestroy() { ui.removeCallbacksAndMessages(null); if (video != null) video.stopPlayback(); super.onDestroy(); }
+    @Override protected void onDestroy() { ui.removeCallbacksAndMessages(null); try { unregisterReceiver(pipButtons); } catch (RuntimeException ignored) {} if (video != null) video.stopPlayback(); super.onDestroy(); }
 }
