@@ -320,7 +320,7 @@ public final class PairedService extends Service {
                     // Sent from here but the phone couldn't send it (no cell signal, usually): it goes again once, when the signal's back.
                     if(PairedProtocol.outgoing(message)&&PairedProtocol.failed(message)&&autoResend.failed(message,arrivedAt)){Diagnostics.note("The phone couldn't send a text; it'll go again when the signal's back");
                         main.post(()->{main.removeCallbacks(autoResendCheck);main.postDelayed(autoResendCheck,AutoResend.FALLBACK_MS+1000);});}
-                    if(!PairedProtocol.outgoing(message) && typing.remove(message.optString("conversationID"))!=null)changed("TYPING");
+                    if(!PairedProtocol.outgoing(message) && typing.remove(message.optString("conversationID"))!=null){changed("TYPING");EdgePanel.typingChanged(this);}
                     // Answered on the phone: this chat's notification here is no longer needed.
                     if(PairedProtocol.outgoing(message)&&!envelope.optBoolean("old",true)){dismiss(message.optString("conversationID"));EdgeReminders.replied(this,message.optString("conversationID"));EdgePanel.refresh(this);}
                     // Reminders count from when a message reached this app, even if it was sent long before (phone offline, app restarted).
@@ -330,9 +330,8 @@ public final class PairedService extends Service {
                     changed(kind);
                 }
                 case "TYPING" -> {
-                    JSONObject t=new JSONObject(payload);String conv=t.optString("conversationID"),number=t.optString("number");if(conv.isEmpty())return;
-                    Map<String,Long> people=typing.computeIfAbsent(conv,k->new ConcurrentHashMap<>());
-                    if(t.optBoolean("typing"))people.put(number,System.currentTimeMillis()+TYPING_TIMEOUT_MS);else if(number.isEmpty())people.clear();else people.remove(number);
+                    JSONObject t=new JSONObject(payload);String conv=t.optString("conversationID");if(conv.isEmpty())return;
+                    typingEvent(this,conv,t.optString("number"),t.optBoolean("typing"));
                     changed(kind);
                 }
                 case "AUTH_REQUIRED" -> {ready=false;stopAutoReconnect();getSharedPreferences("paired",MODE_PRIVATE).edit().putBoolean("enabled",false).apply();update("Google session expired. Sign in again.");}
@@ -629,6 +628,14 @@ public final class PairedService extends Service {
                 if(failure.isEmpty())receipts.accepted(chat,message,revision,System.currentTimeMillis());else receipts.failed(chat,message,revision,failure,System.currentTimeMillis());
                 changed("READ_RECEIPT");main.post(receiptRetry);});});
     }
+    /** Someone started (or stopped) typing in a chat; an empty number with typing off: everyone stopped. The side panel's handle follows. */
+    static void typingEvent(Context context,String conv,String number,boolean on){
+        Map<String,Long> people=typing.computeIfAbsent(conv,k->new ConcurrentHashMap<>());
+        if(on)people.put(number,System.currentTimeMillis()+TYPING_TIMEOUT_MS);else if(number.isEmpty())people.clear();else people.remove(number);
+        EdgePanel.typingChanged(context);
+    }
+    /** Chats where someone is typing now. */
+    static List<String> typingChats(){List<String> out=new ArrayList<>();for(String id:typing.keySet())if(!typing(id).isEmpty())out.add(id);return out;}
     /** Phone numbers currently typing in this conversation; expired entries are dropped. */
     static List<String> typing(String conversationID) {
         List<String> out=new ArrayList<>();Map<String,Long> people=typing.get(conversationID);if(people==null)return out;long now=System.currentTimeMillis();

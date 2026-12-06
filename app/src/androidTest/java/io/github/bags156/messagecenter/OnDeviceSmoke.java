@@ -2007,6 +2007,16 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(waitUntil(()->{android.view.View row=missedRow.apply("hourly-read");return row!=null&&row.findViewWithTag("why")!=null&&((android.widget.TextView)row.findViewWithTag("why")).getText().toString().startsWith("Reminder");},3000),"A reminder didn't put the chat under Missed");
             EdgeReminders.replied(ctx,"hourly-read");EdgePanel.refresh(ctx);
             check(waitUntil(()->missedRow.apply("hourly-read")==null&&!EdgeReminders.reminding(ctx,"hourly-read"),3000),"Replying didn't end the reminder");
+            // Swipes: left takes a chat off Missed and brings it back on the handle in an hour; right marks one read and clears it.
+            check(waitUntil(()->missedRow.apply("edge-group")!=null&&missedRow.apply("edge-hidden")!=null,3000),"Missed doesn't show the group and the private chat to swipe");
+            float swipe=140*ctx.getResources().getDisplayMetrics().density;
+            android.graphics.Rect gl=placed(inView(missedRow.apply("edge-group")));slide(gl.exactCenterX()+swipe/2,gl.exactCenterY(),gl.exactCenterX()-swipe/2,gl.exactCenterY());
+            check(waitUntil(()->missedRow.apply("edge-group")==null&&EdgeReminders.reminders(ctx).getOrDefault("edge-group",0L)>System.currentTimeMillis()+50*60_000L,3000),"Swiping a chat left in the side panel didn't put it off Missed and back in an hour");
+            android.graphics.Rect hl=placed(inView(missedRow.apply("edge-hidden")));slide(hl.exactCenterX()-swipe/2,hl.exactCenterY(),hl.exactCenterX()+swipe/2,hl.exactCenterY());
+            check(waitUntil(()->missedRow.apply("edge-hidden")==null&&!settings.unread(store.chat("edge-hidden")),3000),"Swiping a chat right in the side panel didn't mark it read and clear it from Missed");
+            check(EdgePanel.panelOpen(),"Swiping a row closed the side panel");
+            // Put back, and let the panel finish redrawing before the next tap.
+            EdgeReminders.stop(ctx,"edge-group");settings.setMarkedUnread("edge-hidden",true);EdgePanel.refresh(ctx);Thread.sleep(800);waitForIdleSync();Thread.sleep(300);
             // Dismiss all.
             android.graphics.Rect ar=placed(inView(((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("dismiss-all")));press(ar.exactCenterX(),ar.exactCenterY());
             check(waitUntil(()->missedRow.apply("hourly-unread")==null&&missedRow.apply("edge-older")==null,3000),"Dismiss all left chats under Missed");
@@ -2023,6 +2033,15 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(waitUntil(()->!EdgePanel.peeking()&&((android.view.View)field(EdgePanel.class,"handle").get(null)).getVisibility()==android.view.View.VISIBLE,3000),"Later didn't put the peek away");
             EdgePanel.peekMs=700;EdgePanel.arrived(ctx,"hourly-unread",said);
             check(waitUntil(EdgePanel::peeking,3000)&&waitUntil(()->!EdgePanel.peeking(),4000),"A peek didn't go by itself");
+            // Someone typing: the handle pulses and a peek says who; both stop when they do.
+            EdgePanel.peekMs=peekWas;
+            PairedService.typingEvent(ctx,"hourly-unread","+15550104444",true);
+            check(waitUntil(()->EdgePanel.typingNow.endsWith("is typing")&&(!android.animation.ValueAnimator.areAnimatorsEnabled()||field(EdgePanel.class,"pulse").get(null)!=null),3000),"Someone typing didn't make the handle pulse ("+EdgePanel.typingNow+")");
+            check(waitUntil(EdgePanel::peeking,3000),"Someone typing didn't peek out with peeking turned on");
+            android.view.View typingCard=(android.view.View)field(EdgePanel.class,"peek").get(null);
+            check(typingCard!=null&&viewsOf(typingCard,android.widget.TextView.class).stream().anyMatch(t->t.getText().toString().endsWith("is typing\u2026")),"The typing peek doesn't say who's typing");shoot("shot-edge-typing");
+            PairedService.typingEvent(ctx,"hourly-unread","",false);
+            check(waitUntil(()->EdgePanel.typingNow.isEmpty()&&field(EdgePanel.class,"pulse").get(null)==null&&!EdgePanel.peeking(),3000),"The handle kept pulsing (or its peek stayed) after they stopped typing");
             // With the panel on, new messages don't pop up as banners: they sound and wait in the shade (but still pop up in the car). Panel off: banners as usual.
             check(PairedService.MESSAGES_NO_POPUP.equals(PairedService.messageChannel(ctx,"hourly-unread")),"With the side panel on, new messages still pop up as banners");
             android.app.NotificationChannel quiet=ctx.getSystemService(android.app.NotificationManager.class).getNotificationChannel(PairedService.MESSAGES_NO_POPUP);

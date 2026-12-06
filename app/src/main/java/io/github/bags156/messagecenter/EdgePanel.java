@@ -516,7 +516,7 @@ final class EdgePanel {
 
     private static void detachHandle() {
         if (handle != null && windows != null) try { windows.removeView(handle); } catch (RuntimeException ignored) { /* already gone */ }
-        handle = null; bar = null; badge = null; closePeek();
+        handle = null; bar = null; badge = null; closePeek(); stopPulse();
     }
 
     /** Green while something's missed (unread from the past week, a question waiting for your reply, a reminder that's due). */
@@ -549,7 +549,7 @@ final class EdgePanel {
         bar.setBackground(look); bar.setTag(missed ? "missed" : "plain");
         GradientDrawable dot = new GradientDrawable(); dot.setShape(GradientDrawable.OVAL); dot.setColor(missed ? mix(missedColor, Color.BLACK, 0.15f, 0xff) : unreadColor); badge.setBackground(dot);
         badge.setVisibility(count > 0 && showsCount(app) ? View.VISIBLE : View.GONE); badge.setText(count > 99 ? "99+" : String.valueOf(count));
-        handle.setContentDescription((missed ? missedList.size() + " missed in the past week. " : "")
+        handle.setContentDescription((typingNow.isEmpty() ? "" : typingNow + ". ") + (missed ? missedList.size() + " missed in the past week. " : "")
             + (count == 0 ? "No unread conversations" : count + (count == 1 ? " unread conversation" : " unread conversations")) + ". Side panel: swipe in to open.");
     }
 
@@ -585,7 +585,9 @@ final class EdgePanel {
     }
     private static TextView peekWords;
     private static ImageView peekMark;
-    private static void showPeek(Context c, String chat, JSONObject m, String name, Bitmap b) {
+    private static void showPeek(Context c, String chat, JSONObject m, String name, Bitmap b) { showPeek(c, chat, m, name, b, null); }
+    /** typing: instead of a message, who's typing (it gives way to their message when it comes). */
+    private static void showPeek(Context c, String chat, JSONObject m, String name, Bitmap b, String typing) {
         if (handle == null || panel != null || windows == null || fullScreen) return; // not over a video or a game
         closePeek();
         boolean right = onRight(c);
@@ -632,8 +634,9 @@ final class EdgePanel {
         p.setTitle("Message Center new message peek");
         peeking = m;
         updatePeek();
+        if (typing != null) { peekWords.setText(typing + "…"); peekWords.setTextColor(0xff9cc2ff); peekMark.setVisibility(View.GONE); }
         try {
-            windows.addView(card, p); peek = card; card.setTag("peek:" + chat);
+            windows.addView(card, p); peek = card; card.setTag("peek:" + chat); typingPeek = typing != null ? chat : null;
             if (ValueAnimator.areAnimatorsEnabled()) { card.setTranslationX(right ? width : -width); card.animate().translationX(0).setDuration(180).start(); }
             handle.setVisibility(View.INVISIBLE);
             main.removeCallbacks(peekAway); main.postDelayed(peekAway, peekMs);
@@ -650,10 +653,83 @@ final class EdgePanel {
     private static void closePeek() {
         main.removeCallbacks(peekAway);
         if (peek != null && windows != null) try { windows.removeView(peek); } catch (RuntimeException ignored) { /* already gone */ }
-        boolean was = peek != null; peek = null; peeking = null; peekWords = null; peekMark = null;
+        boolean was = peek != null; peek = null; peeking = null; peekWords = null; peekMark = null; typingPeek = null;
         if (was && handle != null && panel == null && !fullScreen) handle.setVisibility(View.VISIBLE);
     }
     static boolean peeking() { return peek != null; }
+
+    // ---- Typing ----
+
+    /** The bar's pulse while someone types to you; what the handle says about it (for TalkBack); the chat a typing peek is for. */
+    private static android.animation.ObjectAnimator pulse;
+    static String typingNow = "";
+    private static String typingPeek;
+    /** Chats still typing that have had their peek (one per stretch of typing). */
+    private static final java.util.Set<String> typingPeeked = new java.util.HashSet<>();
+    private static final Runnable typingTick = () -> { if (app != null) typingChanged(app); };
+
+    /**
+     * Someone started or stopped typing (or their message came): the handle pulses while anyone you
+     * haven't muted or snoozed types to you (not in the chat you're looking at), and, if you've turned
+     * peeking on, a peek says who. Checked each second while it lasts, as typing runs out by itself. Any thread.
+     */
+    static void typingChanged(Context context) {
+        Context c = context.getApplicationContext();
+        reads.execute(() -> {
+            List<String[]> who = new ArrayList<>(); // chat, what to say, and whether a peek may name them
+            List<String> chats = PairedService.typingChats();
+            if (!chats.isEmpty()) {
+                PairedStore shared = PairedService.sharedStore(), own = shared == null ? new PairedStore(c) : null;
+                PairedStore store = shared == null ? own : shared;
+                try {
+                    String onScreen = ChatBubbles.onScreen();
+                    for (String id : chats) {
+                        if (id.equals(onScreen)) continue;
+                        JSONObject chat = store.chat(id); if (chat == null || quietChat(c, chat)) continue;
+                        List<String> names = PairedProtocol.typingNames(chat, PairedService.typing(id)); if (names.isEmpty()) continue;
+                        boolean named = NotificationPrivacy.showName(c, id) && !NotificationPrivacy.locked(c);
+                        who.add(new String[]{id, named ? ChatText.typingLabel(names) : "Someone is typing", named ? "yes" : ""});
+                    }
+                } catch (Exception e) { Diagnostics.note("Side panel couldn't follow typing: " + e.getClass().getSimpleName()); }
+                finally { if (own != null) own.close(); }
+            }
+            main.post(() -> followTyping(c, who));
+        });
+    }
+    private static void followTyping(Context c, List<String[]> who) {
+        main.removeCallbacks(typingTick);
+        if (!who.isEmpty()) main.postDelayed(typingTick, 1000);
+        String now = who.isEmpty() ? "" : who.get(0)[1];
+        if (!now.equals(typingNow)) { typingNow = now; showCount(); }
+        if (who.isEmpty() || bar == null || !ValueAnimator.areAnimatorsEnabled()) stopPulse();
+        else if (pulse == null || pulse.getTarget() != bar) {
+            stopPulse();
+            pulse = android.animation.ObjectAnimator.ofFloat(bar, "alpha", 1f, 0.3f); pulse.setDuration(650);
+            pulse.setRepeatCount(ValueAnimator.INFINITE); pulse.setRepeatMode(ValueAnimator.REVERSE); pulse.start();
+        }
+        java.util.Set<String> ids = new java.util.HashSet<>(); for (String[] w : who) ids.add(w[0]);
+        typingPeeked.retainAll(ids);
+        // Stopped without sending anything: their typing peek goes.
+        if (typingPeek != null && !ids.contains(typingPeek)) closePeek();
+        if (!EdgeReminders.peek(c) || peek != null || panel != null) return;
+        for (String[] w : who) if (!w[2].isEmpty() && typingPeeked.add(w[0])) { peekTyping(c, w[0], w[1]); break; }
+    }
+    private static void stopPulse() {
+        if (pulse != null) { pulse.cancel(); pulse = null; }
+        if (bar != null) bar.setAlpha(1f);
+    }
+    private static void peekTyping(Context c, String chat, String label) {
+        reads.execute(() -> {
+            PairedStore shared = PairedService.sharedStore(), own = shared == null ? new PairedStore(c) : null;
+            PairedStore store = shared == null ? own : shared;
+            JSONObject info; Bitmap b;
+            try { info = store.chat(chat); b = info == null ? null : face(c, info, dp(c, 42)); }
+            finally { if (own != null) own.close(); }
+            if (info == null) return;
+            String name = PairedProtocol.title(info);
+            main.post(() -> { if (peek == null && PairedService.typingChats().contains(chat)) showPeek(c, chat, null, name, b, label); });
+        });
+    }
     private static TextView pill(Context c, String label, boolean strong) {
         TextView t = text(c, label, 14, strong ? Color.WHITE : 0xff9cc2ff, true); t.setGravity(Gravity.CENTER);
         GradientDrawable look = new GradientDrawable(); look.setCornerRadius(dp(c, 20)); look.setColor(strong ? 0xff3b82f6 : 0x293b82f6);
@@ -951,7 +1027,7 @@ final class EdgePanel {
         String name = showName ? PairedProtocol.title(chat) : "Conversation";
         boolean isUnread = settings.unread(chat), pinned = settings.pinned(chat);
         LinearLayout row = new LinearLayout(c); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(dp(c, 62)); row.setTag("chat:" + id);
-        row.setPadding(dp(c, 12), dp(c, 8), dp(c, 12), dp(c, 8)); row.setBackground(selectable(c));
+        row.setPadding(dp(c, 12), dp(c, 8), dp(c, 12), dp(c, 8)); row.setBackground(rowLook(c));
         Bitmap photo = showName ? faces.get(id) : null;
         View face;
         if (photo != null) { ImageView pic = new ImageView(c); pic.setImageBitmap(photo); face = pic; }
@@ -1012,7 +1088,58 @@ final class EdgePanel {
             try { c.startActivity(FloatingChatActivity.quickIntent(c, id)); }
             catch (Exception e) { Toast.makeText(c, "Conversation couldn't be opened.", Toast.LENGTH_SHORT).show(); }
         });
-        return row;
+        return swipeable(c, row, id, name, why, isUnread);
+    }
+
+    /** A row's own look: the panel's color (so what a swipe reveals stays behind it) with the usual press ripple. */
+    private static android.graphics.drawable.Drawable rowLook(Context c) {
+        GradientDrawable solid = new GradientDrawable(); solid.setColor(0xff161a21); solid.setCornerRadius(dp(c, 14));
+        return new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22ffffff), solid, null);
+    }
+    /**
+     * Swipe a row, as in the inbox: right marks it read (on Missed it's cleared too, or just cleared
+     * when it's read already); left brings it back on the handle in an hour, off Missed till then.
+     * TalkBack has both as actions.
+     */
+    private static View swipeable(Context c, View row, String id, String name, int why, boolean unread) {
+        boolean onMissed = why >= 0, canRead = unread || onMissed;
+        String readLabel = unread ? "Mark read" : "Clear";
+        SwipeRow s = new SwipeRow(c, row, canRead ? swipeHint(c, readLabel, 0xff3b6fd8, true) : null, swipeHint(c, "In 1 hour", 0xffb7791f, false), dp(c, 84), dp(c, 140));
+        if (canRead) s.onSwipeRight(() -> done(c, id, unread, onMissed));
+        s.onSwipeLeft(() -> later(c, id, name));
+        s.setTag("swipe:" + id);
+        row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                if (canRead) info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.panel_mark_read, unread ? "Mark read" : "Clear from Missed"));
+                info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.panel_later, "Remind me in 1 hour"));
+            }
+            @Override public boolean performAccessibilityAction(View host, int action, android.os.Bundle args) {
+                if (action == R.id.panel_mark_read && canRead) { done(c, id, unread, onMissed); return true; }
+                if (action == R.id.panel_later) { later(c, id, name); return true; }
+                return super.performAccessibilityAction(host, action, args);
+            }
+        });
+        return s;
+    }
+    private static View swipeHint(Context c, String label, int color, boolean atStart) {
+        FrameLayout f = new FrameLayout(c); GradientDrawable look = new GradientDrawable(); look.setColor(color); look.setCornerRadius(dp(c, 14)); f.setBackground(look);
+        TextView t = text(c, label, 14, Color.WHITE, true); t.setPadding(dp(c, 18), 0, dp(c, 18), 0);
+        f.addView(t, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL | (atStart ? Gravity.START : Gravity.END)));
+        f.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        return f;
+    }
+    /** Swiped right: read (a receipt goes only where receipts are on), and off Missed when it was there. */
+    private static void done(Context c, String id, boolean unread, boolean onMissed) {
+        if (onMissed) EdgeReminders.dismiss(c, id, System.currentTimeMillis());
+        if (unread) PairedService.markReadFromNotification(c, id, () -> refresh(c)); else refresh(c);
+    }
+    /** Swiped left: out of the way now, back on the handle in an hour. */
+    private static void later(Context c, String id, String name) {
+        long now = System.currentTimeMillis();
+        EdgeReminders.later(c, id, now + 3_600_000L, now);
+        said(c, name + " comes back on the handle in an hour.");
+        refresh(c);
     }
 
     /**
@@ -1030,9 +1157,9 @@ final class EdgePanel {
         m.addView(head);
         if (on) m.addView(option(c, R.drawable.ic_close, "Stop reminding", () -> { EdgeReminders.stop(c, id); said(c, "No more reminders about " + name + "."); }));
         m.addView(option(c, R.drawable.ic_bell, "Keep on the handle until I reply", () -> { EdgeReminders.remind(c, id, 0, System.currentTimeMillis()); said(c, name + " stays on the handle until you reply."); }));
-        m.addView(option(c, R.drawable.ic_clock, "Remind me in 1 hour", () -> { EdgeReminders.remind(c, id, System.currentTimeMillis() + 3_600_000L, System.currentTimeMillis()); said(c, name + " comes back on the handle in an hour."); }));
+        m.addView(option(c, R.drawable.ic_clock, "Remind me in 1 hour", () -> later(c, id, name)));
         m.addView(option(c, R.drawable.ic_clock, tomorrow ? "Remind me tomorrow morning" : "Remind me this evening", () -> {
-            EdgeReminders.remind(c, id, EdgePanelPlan.evening(System.currentTimeMillis(), java.util.TimeZone.getDefault()), System.currentTimeMillis());
+            EdgeReminders.later(c, id, EdgePanelPlan.evening(System.currentTimeMillis(), java.util.TimeZone.getDefault()), System.currentTimeMillis());
             said(c, name + " comes back on the handle " + (tomorrow ? "tomorrow morning." : "this evening.")); }));
         View scrim = new View(c); scrim.setBackgroundColor(0x66000000); scrim.setOnClickListener(v -> closeMenu());
         scrim.setContentDescription("Close reminder menu");
