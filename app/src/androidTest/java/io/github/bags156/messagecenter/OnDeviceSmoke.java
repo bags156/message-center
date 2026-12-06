@@ -2015,7 +2015,8 @@ public final class OnDeviceSmoke extends Instrumentation {
             android.graphics.Rect hl=placed(inView(missedRow.apply("edge-hidden")));slide(hl.exactCenterX()-swipe/2,hl.exactCenterY(),hl.exactCenterX()+swipe/2,hl.exactCenterY());
             check(waitUntil(()->missedRow.apply("edge-hidden")==null&&!settings.unread(store.chat("edge-hidden")),3000),"Swiping a chat right in the side panel didn't mark it read and clear it from Missed");
             check(EdgePanel.panelOpen(),"Swiping a row closed the side panel");
-            EdgeReminders.stop(ctx,"edge-group");settings.setMarkedUnread("edge-hidden",true);EdgePanel.refresh(ctx);
+            // Put back, and let the panel finish redrawing before the next tap.
+            EdgeReminders.stop(ctx,"edge-group");settings.setMarkedUnread("edge-hidden",true);EdgePanel.refresh(ctx);Thread.sleep(800);waitForIdleSync();Thread.sleep(300);
             // Dismiss all.
             android.graphics.Rect ar=placed(inView(((android.view.View)field(EdgePanel.class,"panel").get(null)).findViewWithTag("dismiss-all")));press(ar.exactCenterX(),ar.exactCenterY());
             check(waitUntil(()->missedRow.apply("hourly-unread")==null&&missedRow.apply("edge-older")==null,3000),"Dismiss all left chats under Missed");
