@@ -224,13 +224,15 @@ final class EdgePanel {
                 int i = 0;
                 for (JSONObject chat : drawnChats.values()) {
                     String id = chat.optString("conversationID");
-                    if (NotificationPrivacy.showName(c, id)) { Bitmap b = face(c, chat, px); if (b != null) f.put(id, b); }
-                    if (NotificationPrivacy.showText(c, id)) l.put(id, preview(c, store, settings, chat, target, i < TRANSLATE_ROWS ? todo : null, i < TRANSLATE_ROWS ? unknown : null));
+                    // Worked out even while the phone's locked (each row still shows only what privacy allows as
+                    // it's drawn), so unlocking has them ready rather than loading as the panel comes out.
+                    if (!NotificationPrivacy.NONE.equals(NotificationPrivacy.chosen(c, id))) { Bitmap b = face(c, chat, px); if (b != null) f.put(id, b); }
+                    if (NotificationPrivacy.ALL.equals(NotificationPrivacy.chosen(c, id))) l.put(id, preview(c, store, settings, chat, target, i < TRANSLATE_ROWS ? todo : null, i < TRANSLATE_ROWS ? unknown : null));
                     i++;
                 }
             } catch (Exception e) { Diagnostics.note("Side panel couldn't list chats: " + e.getClass().getSimpleName()); return; }
             finally { if (own != null) own.close(); }
-            if (shown && !warming && !todo.isEmpty()) translate(c, todo, target); // not for the hidden standby panel
+            if (shown && !warming && !NotificationPrivacy.locked(c) && !todo.isEmpty()) translate(c, todo, target); // not for the hidden standby panel
             if (shown) for (String id : unknown) loadNewest(c, id);
             int counted = loud, total = all;
             StringBuilder missedKey = new StringBuilder(); for (EdgePanelPlan.Missed x : missing) missedKey.append(x.id).append(':').append(x.why).append(',');
@@ -247,7 +249,8 @@ final class EdgePanel {
 
     private static String key(Context c, List<JSONObject> chats, Map<String, Preview> l, Map<String, Bitmap> f) {
         ChatSettings settings = new ChatSettings(c);
-        StringBuilder k = new StringBuilder();
+        // Locking or unlocking changes what rows may show, so it's a change to draw.
+        StringBuilder k = new StringBuilder(NotificationPrivacy.locked(c) ? "locked\n" : "");
         for (JSONObject chat : chats) {
             String id = chat.optString("conversationID"); Preview p = l.get(id); Bitmap b = f.get(id);
             k.append(id).append('@').append(PairedProtocol.time(chat)).append(settings.unread(chat) ? 'u' : '-').append(settings.pinned(chat) ? 'p' : '-')
@@ -1141,7 +1144,7 @@ final class EdgePanel {
                 items.addView(chatRow(c, chat, settings, stamps, -1));
             }
         }
-        drawn = key(c, conversations, lines, faces) + bells + "|" + missedKeyWhy();
+        drawn = key(c, conversations, lines, faces) + bells + "|" + missedKeyWhy() + "|" + loading;
     }
     private static String missedKeyWhy() { StringBuilder k = new StringBuilder(); for (EdgePanelPlan.Missed x : missedList) k.append(x.id).append(':').append(x.why).append(','); return k.toString(); }
     /** Shows what changed, in place (keeping your place in the list), and fits the panel to it. */
@@ -1348,7 +1351,11 @@ final class EdgePanel {
             String what = intent.getAction();
             if (Intent.ACTION_SCREEN_OFF.equals(what)) closePanel();
             // Screen on or unlocked: the handle's back if anything had left it hidden or gone.
-            else if (Intent.ACTION_SCREEN_ON.equals(what) || Intent.ACTION_USER_PRESENT.equals(what)) { if (handle == null && !panelOpen()) { attachTries = 0; show(c); } else heal(); }
+            else if (Intent.ACTION_SCREEN_ON.equals(what) || Intent.ACTION_USER_PRESENT.equals(what)) {
+                if (handle == null && !panelOpen()) { attachTries = 0; show(c); } else heal();
+                // What rows may show depends on the lock; the waiting panel's redrawn now, not as it comes out.
+                refresh(c);
+            }
             else show(c);
         }};
         IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_OFF); f.addAction(Intent.ACTION_CONFIGURATION_CHANGED); f.addAction(Intent.ACTION_SCREEN_ON); f.addAction(Intent.ACTION_USER_PRESENT);

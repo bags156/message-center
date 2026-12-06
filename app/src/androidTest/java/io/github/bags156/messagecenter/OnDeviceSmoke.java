@@ -2189,6 +2189,17 @@ public final class OnDeviceSmoke extends Instrumentation {
                 // A standby panel is ready (built and hidden) before any swipe, so the swipe has nothing to build.
                 java.util.concurrent.Callable<Boolean> standingBy=()->{android.view.View sp=(android.view.View)field(EdgePanel.class,"panel").get(null);return sp!=null&&(boolean)field(EdgePanel.class,"warming").get(null)&&sp.getVisibility()!=android.view.View.VISIBLE;};
                 check(waitUntil(standingBy,4000),"No standby side panel was ready before the swipe");
+                // Locked (with the lock screen set to show less), the waiting panel's previews are hidden; unlocked, it's
+                // redrawn with them right away, before any swipe, rather than as it comes out.
+                java.util.function.Function<String,String> waitingPreview=id->{try{android.view.View sp=(android.view.View)field(EdgePanel.class,"panel").get(null);if(sp==null)return null;
+                    android.view.View row=sp.findViewWithTag("chat:"+id);if(row==null)row=sp.findViewWithTag("missed:"+id);android.widget.TextView t=row==null?null:(android.widget.TextView)row.findViewWithTag("preview");return t==null?null:t.getText().toString();}catch(Exception e){return null;}};
+                String lockWas=NotificationPrivacy.lockMode(ctx);
+                try{
+                    NotificationPrivacy.setLockMode(ctx,NotificationPrivacy.NONE);NotificationPrivacy.lockedForChecks=true;EdgePanel.refresh(ctx);
+                    check(waitUntil(()->"New message".equals(waitingPreview.apply("hourly-unread")),3000),"Locked, the waiting side panel didn't hide a preview the lock screen hides ("+waitingPreview.apply("hourly-unread")+")");
+                    NotificationPrivacy.lockedForChecks=false;EdgePanel.refresh(ctx);
+                    check(waitUntil(()->{String t=waitingPreview.apply("hourly-unread");return t!=null&&t.startsWith("Here is the full message");},3000),"Unlocked, the waiting side panel wasn't redrawn with its previews before a swipe ("+waitingPreview.apply("hourly-unread")+")");
+                }finally{NotificationPrivacy.lockedForChecks=null;NotificationPrivacy.setLockMode(ctx,lockWas);EdgePanel.refresh(ctx);}
                 // A real swipe in from the edge, timing every frame drawn meanwhile: a long one is a visible stutter.
                 java.util.List<Long> frames=java.util.Collections.synchronizedList(new java.util.ArrayList<>());boolean[] timing={true};
                 runOnMainSync(()->android.view.Choreographer.getInstance().postFrameCallback(new android.view.Choreographer.FrameCallback(){public void doFrame(long at){frames.add(at);if(timing[0])android.view.Choreographer.getInstance().postFrameCallback(this);}}));
