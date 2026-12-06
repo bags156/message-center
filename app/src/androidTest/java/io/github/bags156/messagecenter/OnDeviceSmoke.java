@@ -2032,6 +2032,15 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(waitUntil(()->!EdgePanel.peeking()&&((android.view.View)field(EdgePanel.class,"handle").get(null)).getVisibility()==android.view.View.VISIBLE,3000),"Later didn't put the peek away");
             EdgePanel.peekMs=700;EdgePanel.arrived(ctx,"hourly-unread",said);
             check(waitUntil(EdgePanel::peeking,3000)&&waitUntil(()->!EdgePanel.peeking(),4000),"A peek didn't go by itself");
+            // Someone typing: the handle pulses and a peek says who; both stop when they do.
+            EdgePanel.peekMs=peekWas;
+            PairedService.typingEvent(ctx,"hourly-unread","+15550104444",true);
+            check(waitUntil(()->EdgePanel.typingNow.endsWith("is typing")&&(!android.animation.ValueAnimator.areAnimatorsEnabled()||field(EdgePanel.class,"pulse").get(null)!=null),3000),"Someone typing didn't make the handle pulse ("+EdgePanel.typingNow+")");
+            check(waitUntil(EdgePanel::peeking,3000),"Someone typing didn't peek out with peeking turned on");
+            android.view.View typingCard=(android.view.View)field(EdgePanel.class,"peek").get(null);
+            check(typingCard!=null&&viewsOf(typingCard,android.widget.TextView.class).stream().anyMatch(t->t.getText().toString().endsWith("is typing\u2026")),"The typing peek doesn't say who's typing");shoot("shot-edge-typing");
+            PairedService.typingEvent(ctx,"hourly-unread","",false);
+            check(waitUntil(()->EdgePanel.typingNow.isEmpty()&&field(EdgePanel.class,"pulse").get(null)==null&&!EdgePanel.peeking(),3000),"The handle kept pulsing (or its peek stayed) after they stopped typing");
             // With the panel on, new messages don't pop up as banners: they sound and wait in the shade (but still pop up in the car). Panel off: banners as usual.
             check(PairedService.MESSAGES_NO_POPUP.equals(PairedService.messageChannel(ctx,"hourly-unread")),"With the side panel on, new messages still pop up as banners");
             android.app.NotificationChannel quiet=ctx.getSystemService(android.app.NotificationManager.class).getNotificationChannel(PairedService.MESSAGES_NO_POPUP);

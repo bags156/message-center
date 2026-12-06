@@ -516,7 +516,7 @@ final class EdgePanel {
 
     private static void detachHandle() {
         if (handle != null && windows != null) try { windows.removeView(handle); } catch (RuntimeException ignored) { /* already gone */ }
-        handle = null; bar = null; badge = null; closePeek();
+        handle = null; bar = null; badge = null; closePeek(); stopPulse();
     }
 
     /** Green while something's missed (unread from the past week, a question waiting for your reply, a reminder that's due). */
@@ -549,7 +549,7 @@ final class EdgePanel {
         bar.setBackground(look); bar.setTag(missed ? "missed" : "plain");
         GradientDrawable dot = new GradientDrawable(); dot.setShape(GradientDrawable.OVAL); dot.setColor(missed ? mix(missedColor, Color.BLACK, 0.15f, 0xff) : unreadColor); badge.setBackground(dot);
         badge.setVisibility(count > 0 && showsCount(app) ? View.VISIBLE : View.GONE); badge.setText(count > 99 ? "99+" : String.valueOf(count));
-        handle.setContentDescription((missed ? missedList.size() + " missed in the past week. " : "")
+        handle.setContentDescription((typingNow.isEmpty() ? "" : typingNow + ". ") + (missed ? missedList.size() + " missed in the past week. " : "")
             + (count == 0 ? "No unread conversations" : count + (count == 1 ? " unread conversation" : " unread conversations")) + ". Side panel: swipe in to open.");
     }
 
@@ -585,7 +585,9 @@ final class EdgePanel {
     }
     private static TextView peekWords;
     private static ImageView peekMark;
-    private static void showPeek(Context c, String chat, JSONObject m, String name, Bitmap b) {
+    private static void showPeek(Context c, String chat, JSONObject m, String name, Bitmap b) { showPeek(c, chat, m, name, b, null); }
+    /** typing: instead of a message, who's typing (it gives way to their message when it comes). */
+    private static void showPeek(Context c, String chat, JSONObject m, String name, Bitmap b, String typing) {
         if (handle == null || panel != null || windows == null || fullScreen) return; // not over a video or a game
         closePeek();
         boolean right = onRight(c);
@@ -632,8 +634,9 @@ final class EdgePanel {
         p.setTitle("Message Center new message peek");
         peeking = m;
         updatePeek();
+        if (typing != null) { peekWords.setText(typing + "…"); peekWords.setTextColor(0xff9cc2ff); peekMark.setVisibility(View.GONE); }
         try {
-            windows.addView(card, p); peek = card; card.setTag("peek:" + chat);
+            windows.addView(card, p); peek = card; card.setTag("peek:" + chat); typingPeek = typing != null ? chat : null;
             if (ValueAnimator.areAnimatorsEnabled()) { card.setTranslationX(right ? width : -width); card.animate().translationX(0).setDuration(180).start(); }
             handle.setVisibility(View.INVISIBLE);
             main.removeCallbacks(peekAway); main.postDelayed(peekAway, peekMs);
@@ -650,10 +653,83 @@ final class EdgePanel {
     private static void closePeek() {
         main.removeCallbacks(peekAway);
         if (peek != null && windows != null) try { windows.removeView(peek); } catch (RuntimeException ignored) { /* already gone */ }
-        boolean was = peek != null; peek = null; peeking = null; peekWords = null; peekMark = null;
+        boolean was = peek != null; peek = null; peeking = null; peekWords = null; peekMark = null; typingPeek = null;
         if (was && handle != null && panel == null && !fullScreen) handle.setVisibility(View.VISIBLE);
     }
     static boolean peeking() { return peek != null; }
+
+    // ---- Typing ----
+
+    /** The bar's pulse while someone types to you; what the handle says about it (for TalkBack); the chat a typing peek is for. */
+    private static android.animation.ObjectAnimator pulse;
+    static String typingNow = "";
+    private static String typingPeek;
+    /** Chats still typing that have had their peek (one per stretch of typing). */
+    private static final java.util.Set<String> typingPeeked = new java.util.HashSet<>();
+    private static final Runnable typingTick = () -> { if (app != null) typingChanged(app); };
+
+    /**
+     * Someone started or stopped typing (or their message came): the handle pulses while anyone you
+     * haven't muted or snoozed types to you (not in the chat you're looking at), and, if you've turned
+     * peeking on, a peek says who. Checked each second while it lasts, as typing runs out by itself. Any thread.
+     */
+    static void typingChanged(Context context) {
+        Context c = context.getApplicationContext();
+        reads.execute(() -> {
+            List<String[]> who = new ArrayList<>(); // chat, what to say, and whether a peek may name them
+            List<String> chats = PairedService.typingChats();
+            if (!chats.isEmpty()) {
+                PairedStore shared = PairedService.sharedStore(), own = shared == null ? new PairedStore(c) : null;
+                PairedStore store = shared == null ? own : shared;
+                try {
+                    String onScreen = ChatBubbles.onScreen();
+                    for (String id : chats) {
+                        if (id.equals(onScreen)) continue;
+                        JSONObject chat = store.chat(id); if (chat == null || quietChat(c, chat)) continue;
+                        List<String> names = PairedProtocol.typingNames(chat, PairedService.typing(id)); if (names.isEmpty()) continue;
+                        boolean named = NotificationPrivacy.showName(c, id) && !NotificationPrivacy.locked(c);
+                        who.add(new String[]{id, named ? ChatText.typingLabel(names) : "Someone is typing", named ? "yes" : ""});
+                    }
+                } catch (Exception e) { Diagnostics.note("Side panel couldn't follow typing: " + e.getClass().getSimpleName()); }
+                finally { if (own != null) own.close(); }
+            }
+            main.post(() -> followTyping(c, who));
+        });
+    }
+    private static void followTyping(Context c, List<String[]> who) {
+        main.removeCallbacks(typingTick);
+        if (!who.isEmpty()) main.postDelayed(typingTick, 1000);
+        String now = who.isEmpty() ? "" : who.get(0)[1];
+        if (!now.equals(typingNow)) { typingNow = now; showCount(); }
+        if (who.isEmpty() || bar == null || !ValueAnimator.areAnimatorsEnabled()) stopPulse();
+        else if (pulse == null || pulse.getTarget() != bar) {
+            stopPulse();
+            pulse = android.animation.ObjectAnimator.ofFloat(bar, "alpha", 1f, 0.3f); pulse.setDuration(650);
+            pulse.setRepeatCount(ValueAnimator.INFINITE); pulse.setRepeatMode(ValueAnimator.REVERSE); pulse.start();
+        }
+        java.util.Set<String> ids = new java.util.HashSet<>(); for (String[] w : who) ids.add(w[0]);
+        typingPeeked.retainAll(ids);
+        // Stopped without sending anything: their typing peek goes.
+        if (typingPeek != null && !ids.contains(typingPeek)) closePeek();
+        if (!EdgeReminders.peek(c) || peek != null || panel != null) return;
+        for (String[] w : who) if (!w[2].isEmpty() && typingPeeked.add(w[0])) { peekTyping(c, w[0], w[1]); break; }
+    }
+    private static void stopPulse() {
+        if (pulse != null) { pulse.cancel(); pulse = null; }
+        if (bar != null) bar.setAlpha(1f);
+    }
+    private static void peekTyping(Context c, String chat, String label) {
+        reads.execute(() -> {
+            PairedStore shared = PairedService.sharedStore(), own = shared == null ? new PairedStore(c) : null;
+            PairedStore store = shared == null ? own : shared;
+            JSONObject info; Bitmap b;
+            try { info = store.chat(chat); b = info == null ? null : face(c, info, dp(c, 42)); }
+            finally { if (own != null) own.close(); }
+            if (info == null) return;
+            String name = PairedProtocol.title(info);
+            main.post(() -> { if (peek == null && PairedService.typingChats().contains(chat)) showPeek(c, chat, null, name, b, label); });
+        });
+    }
     private static TextView pill(Context c, String label, boolean strong) {
         TextView t = text(c, label, 14, strong ? Color.WHITE : 0xff9cc2ff, true); t.setGravity(Gravity.CENTER);
         GradientDrawable look = new GradientDrawable(); look.setCornerRadius(dp(c, 20)); look.setColor(strong ? 0xff3b82f6 : 0x293b82f6);
