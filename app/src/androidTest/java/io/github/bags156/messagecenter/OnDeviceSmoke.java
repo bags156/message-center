@@ -1766,7 +1766,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(waitUntil(()->onScreen("Reply")!=null,3000),"Holding a message didn't open its menu");
             // Every action, by its short name (the sheet may scroll, so it's looked for in the whole menu, not just what's showing).
             android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
-            for(String item:new String[]{"Reply","Copy text","Forward","Star","Pin to top","Translate","Select text","Remind me","Create task","Select messages","Details","Delete"}){boolean found=false;
+            for(String item:new String[]{"Reply","Copy text","Forward","Star","Pin to top","Translate","Select text","Remind me","Create task","Add to calendar","Select messages","Details","Delete"}){boolean found=false;
                 for(android.view.accessibility.AccessibilityNodeInfo n:root.findAccessibilityNodeInfosByText(item))if(n.getText()!=null&&item.contentEquals(n.getText()))found=true;
                 check(found,"The message menu is missing "+item);}
             // Task apps on this phone are found without trouble, and a message makes a task with who sent it.

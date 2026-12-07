@@ -1741,6 +1741,7 @@ public class PairedActivity extends Activity {
         sheetItem(content,R.drawable.ic_bell,reminder==null?"Remind me":"Reminder "+separatorStamp(reminder.optLong("at"))+" · change",()->{d[0].dismiss();remindMenu(m);});
         TaskApps.App taskApp=TaskApps.chosen(this);
         sheetItem(content,R.drawable.ic_task,taskApp==null?"Create task":"Create task in "+taskApp.label,()->{d[0].dismiss();createTask(m,c);});
+        sheetItem(content,R.drawable.ic_event,"Add to calendar",()->{d[0].dismiss();messageToCalendar(m,c);});
         // The rest.
         if(!reactors.isEmpty())sheetItem(content,R.drawable.ic_people,"See who reacted",()->{d[0].dismiss();reactionSheet(m,c);});
         sheetItem(content,R.drawable.ic_check,"Select messages",()->{d[0].dismiss();startSelecting(m);});
@@ -3853,12 +3854,18 @@ public class PairedActivity extends Activity {
                 ()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(SmartText.trackingUrl(h))));}catch(Exception e){toast("No browser is installed.");}},
                 ()->{clip.setPrimaryClip(ClipData.newPlainText("Tracking number",h.value));toast("Copied");},()->messageSheet(m)));return true;});
         line.addView(card,new LinearLayout.LayoutParams(Math.round(getResources().getDisplayMetrics().widthPixels*0.66f),-2));return line;}
+    /** The event to finish in your calendar app: when, a title, and notes. */
+    static Intent calendarEvent(long start,long end,String title,String notes){
+        return new Intent(Intent.ACTION_INSERT).setData(android.provider.CalendarContract.Events.CONTENT_URI)
+            .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME,start).putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME,end)
+            .putExtra(android.provider.CalendarContract.Events.TITLE,title).putExtra(android.provider.CalendarContract.Events.DESCRIPTION,notes);}
+    /** Hold a message → Add to calendar: at the day and time it mentions (else the next whole hour), titled after the chat, the message as notes. */
+    void messageToCalendar(JSONObject m,JSONObject c){
+        CalendarDraft e=CalendarDraft.of(PairedProtocol.text(m),c==null?"":PairedProtocol.title(c),System.currentTimeMillis(),java.util.TimeZone.getDefault());
+        openCalendar(calendarEvent(e.start,e.end,e.title,e.notes));}
     private void smartTap(SmartText.Hit h,JSONObject m,JSONObject c){
         if(h.kind.equals("date")){String who=c==null?"":PairedProtocol.title(c);
-            Intent add=new Intent(Intent.ACTION_INSERT).setData(android.provider.CalendarContract.Events.CONTENT_URI)
-                .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME,h.time).putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME,h.time+3_600_000L)
-                .putExtra(android.provider.CalendarContract.Events.TITLE,who.isEmpty()?"Plans":"With "+who).putExtra(android.provider.CalendarContract.Events.DESCRIPTION,PairedProtocol.text(m));
-            openCalendar(add);return;}
+            openCalendar(calendarEvent(h.time,h.time+3_600_000L,who.isEmpty()?"Plans":"With "+who,PairedProtocol.text(m)));return;}
         String url=h.kind.equals("flight")?SmartText.flightUrl(h):SmartText.trackingUrl(h);
         try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){toast("No browser is installed.");}}
     // Quick replies and @ names: one row of chips above the message box.
