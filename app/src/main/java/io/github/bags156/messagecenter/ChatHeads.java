@@ -200,6 +200,7 @@ final class ChatHeads {
             load(); boolean closing = !floating.isEmpty() && (chat == null || chat.isEmpty());
             floating = chat == null ? "" : chat; if (!floating.isEmpty()) unread.remove(floating); draw();
             if (closing) stage(1); // just seen: half strength for a while, then faded
+            EdgePanel.lookingChanged(c);
         });
     }
 

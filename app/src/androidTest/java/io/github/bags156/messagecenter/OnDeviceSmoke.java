@@ -2071,6 +2071,17 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(waitUntil(()->((android.view.View)field(EdgePanel.class,"handle").get(null)).getVisibility()==android.view.View.VISIBLE,2000),"The handle didn't come back after a peek was swiped away");
             check(!PairedService.typingChats().isEmpty(),"Swiping the typing peek away stopped the typing itself");
             PairedService.typingEvent(ctx,"hourly-unread","",false);waitUntil(()->EdgePanel.typingNow.isEmpty(),3000);
+            // Looking at the chat (here, in its floating window): its typing peek goes, the handle doesn't pulse for it,
+            // and a new text from it doesn't peek out over it.
+            java.lang.reflect.Field floatingChat=ChatHeads.class.getDeclaredField("floating");floatingChat.setAccessible(true);
+            try{
+                PairedService.typingEvent(ctx,"hourly-unread","+15550104444",true);
+                check(waitUntil(EdgePanel::peeking,3000),"No typing peek to see go when its chat is opened");
+                floatingChat.set(null,"hourly-unread");EdgePanel.lookingChanged(ctx);
+                check(waitUntil(()->!EdgePanel.peeking()&&EdgePanel.typingNow.isEmpty(),3000),"Opening the chat left its typing peek (or the handle's pulse) up");
+                EdgePanel.arrived(ctx,"hourly-unread",new JSONObject(said.toString()).put("messageID","peek-looking"));Thread.sleep(800);
+                check(!EdgePanel.peeking(),"A text peeked out over its own chat, open in front of you");
+            }finally{floatingChat.set(null,"");PairedService.typingEvent(ctx,"hourly-unread","",false);waitUntil(()->EdgePanel.typingNow.isEmpty(),3000);}
             // With the panel on, new messages don't pop up as banners: they sound and wait in the shade (but still pop up in the car). Panel off: banners as usual.
             check(PairedService.MESSAGES_NO_POPUP.equals(PairedService.messageChannel(ctx,"hourly-unread")),"With the side panel on, new messages still pop up as banners");
             android.app.NotificationChannel quiet=ctx.getSystemService(android.app.NotificationManager.class).getNotificationChannel(PairedService.MESSAGES_NO_POPUP);

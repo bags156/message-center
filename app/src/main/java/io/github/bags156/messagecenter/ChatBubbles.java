@@ -64,6 +64,7 @@ final class ChatBubbles {
     static void showing(Context context, String chat) {
         app = context.getApplicationContext();
         onScreen = chat == null ? "" : chat;
+        EdgePanel.lookingChanged(context);
         main().removeCallbacks(restore);
         if (!onScreen.isEmpty()) takeDown(onScreen);
         ChatHeads.refresh(context);
