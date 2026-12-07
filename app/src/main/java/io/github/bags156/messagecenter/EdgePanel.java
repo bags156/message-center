@@ -557,6 +557,17 @@ final class EdgePanel {
             + (count == 0 ? "No unread conversations" : count + (count == 1 ? " unread conversation" : " unread conversations")) + ". Side panel: swipe in to open.");
     }
 
+    /** Whether that chat's open in front of you: in the app, or in its floating chat window (or bubble). */
+    static boolean lookingAt(String chat) { return chat.equals(ChatBubbles.onScreen()) || chat.equals(ChatHeads.floatingChat()); }
+    /** You opened (or left) a chat: a peek about it goes, and the handle stops pulsing for its typing. Any thread. */
+    static void lookingChanged(Context context) {
+        Context c = context.getApplicationContext();
+        main.post(() -> {
+            if (peek != null && peek.getTag() instanceof String && ((String) peek.getTag()).startsWith("peek:") && lookingAt(((String) peek.getTag()).substring(5))) closePeek();
+            typingChanged(c);
+        });
+    }
+
     /**
      * A text just arrived in a chat (not a muted or snoozed one, nor one you're looking at): the
      * handle turns green (it's missed until you read it), and, if you've turned peeking on, slides
@@ -564,7 +575,7 @@ final class EdgePanel {
      */
     static void arrived(Context context, String chat, JSONObject m) {
         Context c = context.getApplicationContext();
-        if (chat == null || chat.isEmpty() || chat.equals(ChatBubbles.onScreen())) return;
+        if (chat == null || chat.isEmpty() || lookingAt(chat)) return;
         refresh(c);
         if (m != null && EdgeReminders.peek(c)) peekAt(c, chat, m);
     }
@@ -744,9 +755,8 @@ final class EdgePanel {
                 PairedStore shared = PairedService.sharedStore(), own = shared == null ? new PairedStore(c) : null;
                 PairedStore store = shared == null ? own : shared;
                 try {
-                    String onScreen = ChatBubbles.onScreen();
                     for (String id : chats) {
-                        if (id.equals(onScreen)) continue;
+                        if (lookingAt(id)) continue;
                         JSONObject chat = store.chat(id); if (chat == null || quietChat(c, chat)) continue;
                         List<String> names = PairedProtocol.typingNames(chat, PairedService.typing(id)); if (names.isEmpty()) continue;
                         boolean named = NotificationPrivacy.showName(c, id) && !NotificationPrivacy.locked(c);
