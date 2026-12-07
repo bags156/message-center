@@ -2034,10 +2034,15 @@ public final class OnDeviceSmoke extends Instrumentation {
             prefs.edit().putBoolean(EdgeReminders.PEEK,true).commit();
             JSONObject said=new JSONObject().put("messageID","peek-1").put("conversationID","hourly-unread").put("participantID","hourly-person").put("timestamp",System.currentTimeMillis()*1000)
                 .put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","Are we still on for dinner?"))));
+            // With the app's Black theme, the peek is pure black like the app's own windows, with slim buttons.
+            String themeWas=prefs.getString("theme","system");prefs.edit().putString("theme","black").commit();
             EdgePanel.arrived(ctx,"hourly-unread",said);
             check(waitUntil(EdgePanel::peeking,3000),"A new text didn't peek out with peeking turned on");
             android.view.View peek=(android.view.View)field(EdgePanel.class,"peek").get(null);
             check(labelled(peek,"Hourly Waiting")!=null&&labelled(peek,"Are we still on for dinner?")!=null,"The peek doesn't show who it's from and what they said");shoot("shot-edge-peek");
+            prefs.edit().putString("theme",themeWas).commit();
+            check(((android.graphics.drawable.GradientDrawable)peek.getBackground()).getColor().getDefaultColor()==0xff000000,"With the Black theme, the peek isn't black like the app");
+            check(labelled(peek,"Reply").getHeight()<=Math.round(36*ctx.getResources().getDisplayMetrics().density),"The peek's buttons are still tall");
             android.widget.TextView later=labelled(peek,"Later");android.graphics.Rect lr=placed(later);press(lr.exactCenterX(),lr.exactCenterY());
             check(waitUntil(()->!EdgePanel.peeking()&&((android.view.View)field(EdgePanel.class,"handle").get(null)).getVisibility()==android.view.View.VISIBLE,3000),"Later didn't put the peek away");
             EdgePanel.peekMs=700;EdgePanel.arrived(ctx,"hourly-unread",said);
@@ -2315,7 +2320,8 @@ public final class OnDeviceSmoke extends Instrumentation {
                     android.graphics.Rect pr=placed((android.view.View)field(EdgePanel.class,"panel").get(null));
                     Thread.sleep(2800);android.graphics.Bitmap late=getUiAutomation().takeScreenshot();
                     int sx=pr.left+Math.round(4*dp),sy=pr.centerY();
-                    java.util.function.IntPredicate panelColor=px->Math.abs(android.graphics.Color.red(px)-0x16)<14&&Math.abs(android.graphics.Color.green(px)-0x1a)<14&&Math.abs(android.graphics.Color.blue(px)-0x21)<14;
+                    int bgColor=(int)field(EdgePanel.class,"BG").get(null);
+                    java.util.function.IntPredicate panelColor=px->Math.abs(android.graphics.Color.red(px)-android.graphics.Color.red(bgColor))<14&&Math.abs(android.graphics.Color.green(px)-android.graphics.Color.green(bgColor))<14&&Math.abs(android.graphics.Color.blue(px)-android.graphics.Color.blue(bgColor))<14;
                     int earlyPx=early==null?0:early.copy(android.graphics.Bitmap.Config.ARGB_8888,false).getPixel(sx,sy),latePx=late==null?0:late.copy(android.graphics.Bitmap.Config.ARGB_8888,false).getPixel(sx,sy);
                     note("PROBE slide-in at "+sx+","+sy+": early "+Integer.toHexString(earlyPx)+", late "+Integer.toHexString(latePx));
                     check(late!=null&&panelColor.test(latePx),"The side panel wasn't in place after sliding in ("+Integer.toHexString(latePx)+")");

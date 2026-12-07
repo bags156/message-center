@@ -525,6 +525,19 @@ final class EdgePanel {
 
     /** Green while something's missed (unread from the past week, a question waiting for your reply, a reminder that's due). */
     static final int MISSED_GREEN = 0xff22c55e, UNREAD_BLUE = 0xff3b82f6, IDLE_GRAY = 0xffa8b0bc;
+
+    /**
+     * The panel's and peeks' colors: the app's own dark palette, pure black with its Black theme, so
+     * they match its windows (the floating chat above all). Picked up as each is built.
+     */
+    private static int BG = 0xff000000, MENU = 0xff1c1c1e, INK = 0xfff2f2f4, TEXT = 0xffd2d2d7, MUTED = 0xff98989f,
+        ACCENT = 0xffa8c7fa, EDGE = 0x33ffffff, FACE = 0xff3b4766;
+    private static void palette(Context c) {
+        boolean black = "black".equals(c.getSharedPreferences("paired", Context.MODE_PRIVATE).getString("theme", "system"));
+        int[] p = PairedActivity.palette(true, black);
+        BG = p[0]; MENU = p[2]; INK = p[3]; MUTED = p[4]; TEXT = mix(INK, MUTED, 0.35f, 0xff);
+        EDGE = black ? 0x33ffffff : 0x1fffffff; ACCENT = ChatTheme.of("default").accent(true); FACE = ChatTheme.of("default").bubble(true);
+    }
     /** Your colors for the handle and the panel's marks: when something's missed, when something's unread, and when there's nothing new. */
     static final String MISSED_COLOR = "edge_color_missed", UNREAD_COLOR = "edge_color_unread", IDLE_COLOR = "edge_color_idle";
     static int color(Context c, String which) {
@@ -615,37 +628,40 @@ final class EdgePanel {
         boolean right = onRight(c);
         android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
         int screenW = metrics.getBounds().width(), width = Math.min(dp(c, 300), screenW - dp(c, 32));
+        palette(c);
         LinearLayout card = new PeekCard(c, right); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(c, 14), dp(c, 14), dp(c, 14), dp(c, 12));
-        float r = dp(c, 22); GradientDrawable look = new GradientDrawable(); look.setColor(0xff161a21); look.setStroke(1, 0x1affffff);
+        float r = dp(c, 22); GradientDrawable look = new GradientDrawable(); look.setColor(BG); look.setStroke(Math.max(1, dp(c, 1) / 2), EDGE);
         look.setCornerRadii(right ? new float[]{r, r, 0, 0, 0, 0, r, r} : new float[]{0, 0, r, r, r, r, 0, 0}); card.setBackground(look); card.setElevation(dp(c, 10));
         LinearLayout top = new LinearLayout(c); top.setGravity(Gravity.CENTER_VERTICAL);
         View face;
         if (b != null) { ImageView pic = new ImageView(c); pic.setImageBitmap(b); face = pic; }
         else { face = text(c, name.isEmpty() ? "?" : name.substring(0, name.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT), 16, Color.WHITE, true); ((TextView) face).setGravity(Gravity.CENTER);
-            GradientDrawable round = new GradientDrawable(); round.setShape(GradientDrawable.OVAL); round.setColor(0xff32466c); face.setBackground(round); }
+            GradientDrawable round = new GradientDrawable(); round.setShape(GradientDrawable.OVAL); round.setColor(FACE); face.setBackground(round); }
         face.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         top.addView(face, new LinearLayout.LayoutParams(dp(c, 42), dp(c, 42)));
         LinearLayout words = new LinearLayout(c); words.setOrientation(LinearLayout.VERTICAL); words.setPadding(dp(c, 12), 0, 0, 0);
         LinearLayout first = new LinearLayout(c); first.setGravity(Gravity.CENTER_VERTICAL);
         TextView who = text(c, name, 15, Color.WHITE, true); who.setSingleLine(true); who.setEllipsize(android.text.TextUtils.TruncateAt.END);
         first.addView(who, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView now = text(c, "now", 12, 0xff9cc2ff, true); now.setPadding(dp(c, 8), 0, 0, 0); first.addView(now);
+        TextView now = text(c, "now", 12, MUTED, false); now.setPadding(dp(c, 8), 0, 0, 0); first.addView(now);
         words.addView(first);
         LinearLayout second = new LinearLayout(c); second.setGravity(Gravity.TOP); second.setPadding(0, dp(c, 3), 0, 0);
-        peekMark = new ImageView(c); peekMark.setImageResource(R.drawable.ic_translate); peekMark.setColorFilter(0xff8d97a8); peekMark.setContentDescription("Translated");
+        peekMark = new ImageView(c); peekMark.setImageResource(R.drawable.ic_translate); peekMark.setColorFilter(MUTED); peekMark.setContentDescription("Translated");
         LinearLayout.LayoutParams markAt = new LinearLayout.LayoutParams(dp(c, 13), dp(c, 13)); markAt.setMarginEnd(dp(c, 5)); markAt.topMargin = dp(c, 3);
         second.addView(peekMark, markAt);
-        peekWords = text(c, "", 14, 0xffd5deeb, false); peekWords.setMaxLines(3); peekWords.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        peekWords = text(c, "", 14, TEXT, false); peekWords.setMaxLines(3); peekWords.setEllipsize(android.text.TextUtils.TruncateAt.END);
         second.addView(peekWords, new LinearLayout.LayoutParams(0, -2, 1));
         words.addView(second);
         top.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(top);
-        LinearLayout buttons = new LinearLayout(c); buttons.setPadding(dp(c, 54), dp(c, 10), 0, 0);
-        TextView reply = pill(c, "Reply", true), later = pill(c, "Later", false);
+        LinearLayout buttons = new LinearLayout(c); buttons.setGravity(Gravity.CENTER_VERTICAL); buttons.setPadding(dp(c, 54), dp(c, 10), 0, 0);
+        // Reply in the chat's own color (its sent bubbles'), Later as plain text: the message is what matters.
+        ChatTheme theme = new ChatSettings(c).theme(chat);
+        TextView reply = pill(c, "Reply", theme.bubble(true), theme.onBubble(true)), later = pill(c, "Later", 0, MUTED);
         reply.setOnClickListener(v -> { closePeek(); try { c.startActivity(FloatingChatActivity.quickIntent(c, chat)); } catch (Exception e) { Toast.makeText(c, "Conversation couldn't be opened.", Toast.LENGTH_SHORT).show(); } });
         later.setOnClickListener(v -> closePeek());
-        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, dp(c, 40), 1); buttons.addView(reply, half);
-        LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, dp(c, 40), 1); half2.setMarginStart(dp(c, 8)); buttons.addView(later, half2);
+        buttons.addView(reply, new LinearLayout.LayoutParams(-2, dp(c, 34)));
+        LinearLayout.LayoutParams after = new LinearLayout.LayoutParams(-2, dp(c, 34)); after.setMarginStart(dp(c, 4)); buttons.addView(later, after);
         card.addView(buttons);
         card.setOnClickListener(v -> reply.performClick());
         card.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { main.removeCallbacks(peekAway); main.postDelayed(peekAway, peekMs); } return false; });
@@ -656,7 +672,7 @@ final class EdgePanel {
         p.setTitle("Message Center new message peek");
         peeking = m;
         updatePeek();
-        if (typing != null) { peekWords.setText(typing + "…"); peekWords.setTextColor(0xff9cc2ff); peekMark.setVisibility(View.GONE); }
+        if (typing != null) { peekWords.setText(typing + "…"); peekWords.setTextColor(ACCENT); peekMark.setVisibility(View.GONE); }
         try {
             windows.addView(card, p); peek = card; card.setTag("peek:" + chat); typingPeek = typing != null ? chat : null;
             if (ValueAnimator.areAnimatorsEnabled()) { card.setTranslationX(right ? width : -width); card.animate().translationX(0).setInterpolator(EASE_OUT).setDuration(240).withLayer().start(); }
@@ -819,10 +835,11 @@ final class EdgePanel {
             main.post(() -> { if (peek == null && PairedService.typingChats().contains(chat)) showPeek(c, chat, null, name, b, label); });
         });
     }
-    private static TextView pill(Context c, String label, boolean strong) {
-        TextView t = text(c, label, 14, strong ? Color.WHITE : 0xff9cc2ff, true); t.setGravity(Gravity.CENTER);
-        GradientDrawable look = new GradientDrawable(); look.setCornerRadius(dp(c, 20)); look.setColor(strong ? 0xff3b82f6 : 0x293b82f6);
-        t.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff), look, null));
+    /** A slim button: filled (fill) or just text (fill 0). */
+    private static TextView pill(Context c, String label, int fill, int ink) {
+        TextView t = text(c, label, 13, ink, true); t.setGravity(Gravity.CENTER); t.setPadding(dp(c, 16), 0, dp(c, 16), 0); t.setMinWidth(dp(c, 64));
+        GradientDrawable look = new GradientDrawable(); look.setCornerRadius(dp(c, 17)); look.setColor(fill);
+        t.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff), look, fill == 0 ? null : look));
         return t;
     }
 
@@ -913,6 +930,7 @@ final class EdgePanel {
 
     /** Builds the panel: open now, or (warm) as the hidden standby panel a swipe will show. */
     private static void openPanel(Context c, boolean right, boolean warm) {
+        palette(c);
         if (panel != null || windows == null) return;
         panelRight = right;
         android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
@@ -922,7 +940,7 @@ final class EdgePanel {
         int limit = screenH - safe.top - safe.bottom - dp(c, 32);
         if (width < dp(c, 180) || limit < dp(c, 150)) return;
         LinearLayout card = new LinearLayout(c); EdgePanel.card = card; card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(c, 6), dp(c, 6), dp(c, 6), dp(c, 8));
-        GradientDrawable bg = new GradientDrawable(); bg.setColor(0xff161a21); bg.setCornerRadius(dp(c, 24)); bg.setStroke(1, 0x1affffff); card.setBackground(bg); card.setElevation(dp(c, 10));
+        GradientDrawable bg = new GradientDrawable(); bg.setColor(BG); bg.setCornerRadius(dp(c, 24)); bg.setStroke(Math.max(1, dp(c, 1) / 2), EDGE); card.setBackground(bg); card.setElevation(dp(c, 10));
         // Header: the title, a chip with how many are unread, and close.
         LinearLayout top = new LinearLayout(c); top.setGravity(Gravity.CENTER_VERTICAL); top.setPadding(dp(c, 14), dp(c, 4), 0, dp(c, 2));
         title = text(c, "Messages", 20, Color.WHITE, true); title.setAccessibilityHeading(true); Fonts.area(title, "titles");
@@ -950,7 +968,7 @@ final class EdgePanel {
         fill(c);
         card.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         boolean anyUnread = unread > 0;
-        TextView inbox = text(c, anyUnread ? "Open unread inbox" : "Open Message Center", 14, 0xff9cc2ff, true); inbox.setGravity(Gravity.CENTER);
+        TextView inbox = text(c, anyUnread ? "Open unread inbox" : "Open Message Center", 14, ACCENT, true); inbox.setGravity(Gravity.CENTER);
         GradientDrawable button = new GradientDrawable(); button.setColor(0x1f3b82f6); button.setCornerRadius(dp(c, 22));
         inbox.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x333b82f6), button, null));
         inbox.setOnClickListener(v -> { closePanel(); try { c.startActivity(anyUnread ? openIntent(c) : appIntent(c)); } catch (Exception e) { Toast.makeText(c, "Message Center couldn't be opened.", Toast.LENGTH_SHORT).show(); } });
@@ -997,7 +1015,8 @@ final class EdgePanel {
         Rect screen = windows == null ? new Rect() : windows.getCurrentWindowMetrics().getBounds();
         int y = handle == null ? -1 : ((WindowManager.LayoutParams) handle.getLayoutParams()).y;
         android.content.res.Configuration conf = c.getResources().getConfiguration();
-        return right + ":" + y + ":" + screen.width() + "x" + screen.height() + ":" + conf.densityDpi + ":" + conf.fontScale;
+        return right + ":" + y + ":" + screen.width() + "x" + screen.height() + ":" + conf.densityDpi + ":" + conf.fontScale
+            + ":" + c.getSharedPreferences("paired", Context.MODE_PRIVATE).getString("theme", "system"); // its colors follow the app's theme
     }
     private static boolean standbyFits(Context c, boolean right) { return panel != null && warming && standbyKey(c, right).equals(standbyFor); }
     private static void ensureStandby(Context c) {
@@ -1098,7 +1117,7 @@ final class EdgePanel {
     }
     /** A section's label, like the app's settings headings. */
     private static TextView section(Context c, String label) {
-        TextView t = text(c, label.toUpperCase(java.util.Locale.getDefault()), 11, 0xff8d97a8, true);
+        TextView t = text(c, label.toUpperCase(java.util.Locale.getDefault()), 11, MUTED, true);
         t.setLetterSpacing(0.08f); t.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 4)); t.setAccessibilityHeading(true);
         return t;
     }
@@ -1118,8 +1137,8 @@ final class EdgePanel {
             GradientDrawable look = new GradientDrawable(); look.setCornerRadius(dp(c, 18));
             boolean green = t == missedChip && n > 0;
             int mine = color(c, MISSED_COLOR);
-            look.setColor(on ? (green ? mix(mine, Color.WHITE, 0f, 0x33) : 0x2e3b82f6) : 0x00000000); if (!on) look.setStroke(Math.max(1, dp(c, 1)), 0x26ffffff);
-            t.setBackground(look); t.setTextColor(on ? (green ? mix(mine, Color.WHITE, 0.5f, 0xff) : 0xff9cc2ff) : 0xffaeb8c9); t.setSelected(on);
+            look.setColor(on ? (green ? mix(mine, Color.WHITE, 0f, 0x33) : mix(ACCENT, Color.WHITE, 0f, 0x2e)) : 0x00000000); if (!on) look.setStroke(Math.max(1, dp(c, 1)), 0x26ffffff);
+            t.setBackground(look); t.setTextColor(on ? (green ? mix(mine, Color.WHITE, 0.5f, 0xff) : ACCENT) : MUTED); t.setSelected(on);
             t.setContentDescription(t.getText() + (on ? ", chosen" : ""));
         }
     }
@@ -1130,11 +1149,11 @@ final class EdgePanel {
         ChatSettings settings = new ChatSettings(c); Stamps stamps = new Stamps(c);
         if ("missed".equals(tabShown)) {
             if (missedList.isEmpty()) {
-                TextView empty = text(c, "Nothing missed in the past week.", 14, 0xffaeb8c9, false); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(c, 12), dp(c, 24), dp(c, 12), dp(c, 24)); items.addView(empty);
+                TextView empty = text(c, "Nothing missed in the past week.", 14, MUTED, false); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(c, 12), dp(c, 24), dp(c, 12), dp(c, 24)); items.addView(empty);
             } else {
                 LinearLayout top = new LinearLayout(c); top.setGravity(Gravity.CENTER_VERTICAL);
                 top.addView(section(c, "Past week"), new LinearLayout.LayoutParams(0, -2, 1));
-                TextView all = text(c, "Dismiss all", 13, 0xff9cc2ff, true); all.setGravity(Gravity.CENTER); all.setPadding(dp(c, 12), dp(c, 8), dp(c, 14), dp(c, 2)); all.setMinHeight(dp(c, 40));
+                TextView all = text(c, "Dismiss all", 13, ACCENT, true); all.setGravity(Gravity.CENTER); all.setPadding(dp(c, 12), dp(c, 8), dp(c, 14), dp(c, 2)); all.setMinHeight(dp(c, 40));
                 all.setBackground(selectable(c)); all.setTag("dismiss-all");
                 all.setOnClickListener(v -> { long now = System.currentTimeMillis(); for (EdgePanelPlan.Missed x : new ArrayList<>(missedList)) EdgeReminders.dismiss(c, x.id, now); refresh(c); });
                 top.addView(all);
@@ -1143,7 +1162,7 @@ final class EdgePanel {
             }
         } else {
             if (conversations.isEmpty()) {
-                TextView empty = text(c, "No conversations yet.", 14, 0xffaeb8c9, false); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(c, 12), dp(c, 24), dp(c, 12), dp(c, 24)); items.addView(empty);
+                TextView empty = text(c, "No conversations yet.", 14, MUTED, false); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(c, 12), dp(c, 24), dp(c, 12), dp(c, 24)); items.addView(empty);
             }
             boolean anyPinned = false, others = false;
             for (JSONObject chat : conversations) {
@@ -1197,22 +1216,22 @@ final class EdgePanel {
         else {
             String initial = !showName ? "•" : name.isEmpty() ? "?" : name.substring(0, name.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT);
             TextView letter = text(c, initial, 15, Color.WHITE, true); letter.setGravity(Gravity.CENTER);
-            GradientDrawable round = new GradientDrawable(); round.setShape(GradientDrawable.OVAL); round.setColor(0xff32466c); letter.setBackground(round); face = letter;
+            GradientDrawable round = new GradientDrawable(); round.setShape(GradientDrawable.OVAL); round.setColor(FACE); letter.setBackground(round); face = letter;
         }
         face.setTag("face"); face.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         row.addView(face, new LinearLayout.LayoutParams(dp(c, 40), dp(c, 40)));
         LinearLayout words = new LinearLayout(c); words.setOrientation(LinearLayout.VERTICAL); words.setPadding(dp(c, 12), 0, 0, 0);
         LinearLayout first = new LinearLayout(c); first.setGravity(Gravity.CENTER_VERTICAL);
-        TextView who = text(c, name, 15, isUnread ? Color.WHITE : 0xffe3e8ef, isUnread); who.setSingleLine(true); who.setEllipsize(android.text.TextUtils.TruncateAt.END); who.setTag("name");
+        TextView who = text(c, name, 15, isUnread ? Color.WHITE : INK, isUnread); who.setSingleLine(true); who.setEllipsize(android.text.TextUtils.TruncateAt.END); who.setTag("name");
         first.addView(who, new LinearLayout.LayoutParams(0, -2, 1));
-        if (quietChat(c, chat)) { TextView q = text(c, "🔕", 11, 0xffaeb8c9, false); q.setContentDescription("Muted or snoozed"); q.setPadding(dp(c, 4), 0, 0, 0); first.addView(q); }
+        if (quietChat(c, chat)) { TextView q = text(c, "🔕", 11, MUTED, false); q.setContentDescription("Muted or snoozed"); q.setPadding(dp(c, 4), 0, 0, 0); first.addView(q); }
         if (bells.contains(id)) {
             ImageView bell = new ImageView(c); bell.setImageResource(R.drawable.ic_bell); bell.setColorFilter(0xfffbbf24); bell.setContentDescription("Reminding you"); bell.setTag("bell");
             LinearLayout.LayoutParams bellAt = new LinearLayout.LayoutParams(dp(c, 14), dp(c, 14)); bellAt.setMarginStart(dp(c, 6)); first.addView(bell, bellAt);
         }
         String when = stamps.of(PairedProtocol.time(chat));
         int unreadColor = color(c, UNREAD_COLOR);
-        TextView at = text(c, when, 12, isUnread ? mix(unreadColor, Color.WHITE, 0.5f, 0xff) : 0xff8d97a8, isUnread); at.setTag("time"); at.setPadding(dp(c, 8), 0, 0, 0); first.addView(at);
+        TextView at = text(c, when, 12, isUnread ? mix(unreadColor, Color.WHITE, 0.5f, 0xff) : MUTED, isUnread); at.setTag("time"); at.setPadding(dp(c, 8), 0, 0, 0); first.addView(at);
         words.addView(first);
         Preview worked = showText ? lines.get(id) : null;
         String preview = !showText ? (isUnread ? "New message" : "Message hidden")
@@ -1220,12 +1239,12 @@ final class EdgePanel {
         boolean translated = worked != null && worked.translated;
         LinearLayout second = new LinearLayout(c); second.setGravity(Gravity.CENTER_VERTICAL); second.setPadding(0, dp(c, 2), 0, 0);
         if (preview.isEmpty()) preview = loading.contains(id) ? "Loading…" : isUnread ? "New message" : "No preview";
-        TextView line = text(c, preview, 13, isUnread ? 0xffd5deeb : 0xff8d97a8, false); line.setTag("preview");
+        TextView line = text(c, preview, 13, isUnread ? TEXT : MUTED, false); line.setTag("preview");
         line.setSingleLine(true); line.setEllipsize(android.text.TextUtils.TruncateAt.END);
         if (translated) {
             // A small mark that this is a translation (it may not be word for word what they said).
             android.graphics.drawable.Drawable mark = c.getDrawable(R.drawable.ic_translate);
-            if (mark != null) { mark = mark.mutate(); mark.setTint(0xff8d97a8); mark.setBounds(0, 0, dp(c, 13), dp(c, 13)); line.setCompoundDrawablesRelative(mark, null, null, null); line.setCompoundDrawablePadding(dp(c, 4)); }
+            if (mark != null) { mark = mark.mutate(); mark.setTint(MUTED); mark.setBounds(0, 0, dp(c, 13), dp(c, 13)); line.setCompoundDrawablesRelative(mark, null, null, null); line.setCompoundDrawablePadding(dp(c, 4)); }
         }
         // On Missed, why it's there, if it isn't plain unread: a question still waiting for your reply, or your reminder.
         if (why == EdgePanelPlan.QUESTION || why == EdgePanelPlan.REMINDER || why == EdgePanelPlan.UNANSWERED) {
@@ -1238,7 +1257,7 @@ final class EdgePanel {
         words.addView(second);
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         if (why >= 0) {
-            ImageView away = new ImageView(c); away.setImageResource(R.drawable.ic_close); away.setColorFilter(0xffaeb8c9); away.setScaleType(ImageView.ScaleType.CENTER);
+            ImageView away = new ImageView(c); away.setImageResource(R.drawable.ic_close); away.setColorFilter(MUTED); away.setScaleType(ImageView.ScaleType.CENTER);
             away.setContentDescription("Dismiss " + name); away.setTag("dismiss"); away.setBackground(selectable(c));
             away.setOnClickListener(v -> { EdgeReminders.dismiss(c, id, System.currentTimeMillis()); refresh(c); });
             LinearLayout.LayoutParams awayAt = new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)); awayAt.setMarginStart(dp(c, 4)); row.addView(away, awayAt);
@@ -1256,7 +1275,7 @@ final class EdgePanel {
 
     /** A row's own look: the panel's color (so what a swipe reveals stays behind it) with the usual press ripple. */
     private static android.graphics.drawable.Drawable rowLook(Context c) {
-        GradientDrawable solid = new GradientDrawable(); solid.setColor(0xff161a21); solid.setCornerRadius(dp(c, 14));
+        GradientDrawable solid = new GradientDrawable(); solid.setColor(BG); solid.setCornerRadius(dp(c, 14));
         return new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22ffffff), solid, null);
     }
     /**
@@ -1315,8 +1334,8 @@ final class EdgePanel {
         long now = System.currentTimeMillis(); java.util.TimeZone zone = java.util.TimeZone.getDefault();
         boolean on = EdgeReminders.reminding(c, id), tomorrow = EdgePanelPlan.eveningIsTomorrow(now, zone);
         LinearLayout m = new LinearLayout(c); m.setOrientation(LinearLayout.VERTICAL); m.setPadding(0, dp(c, 8), 0, dp(c, 8));
-        GradientDrawable look = new GradientDrawable(); look.setColor(0xff232a36); look.setCornerRadius(dp(c, 18)); m.setBackground(look); m.setElevation(dp(c, 14));
-        TextView head = text(c, name, 13, 0xffaeb8c9, true); head.setPadding(dp(c, 18), dp(c, 8), dp(c, 18), dp(c, 6)); head.setSingleLine(true); head.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        GradientDrawable look = new GradientDrawable(); look.setColor(MENU); look.setCornerRadius(dp(c, 18)); look.setStroke(Math.max(1, dp(c, 1) / 2), EDGE); m.setBackground(look); m.setElevation(dp(c, 14));
+        TextView head = text(c, name, 13, MUTED, true); head.setPadding(dp(c, 18), dp(c, 8), dp(c, 18), dp(c, 6)); head.setSingleLine(true); head.setEllipsize(android.text.TextUtils.TruncateAt.END);
         m.addView(head);
         if (on) m.addView(option(c, R.drawable.ic_close, "Stop reminding", () -> { EdgeReminders.stop(c, id); said(c, "No more reminders about " + name + "."); }));
         m.addView(option(c, R.drawable.ic_bell, "Keep on the handle until I reply", () -> { EdgeReminders.remind(c, id, 0, System.currentTimeMillis()); said(c, name + " stays on the handle until you reply."); }));
@@ -1335,7 +1354,7 @@ final class EdgePanel {
     private static View option(Context c, int icon, String label, Runnable pick) {
         TextView t = text(c, label, 15, Color.WHITE, false); t.setGravity(Gravity.CENTER_VERTICAL); t.setMinHeight(dp(c, 50)); t.setPadding(dp(c, 18), 0, dp(c, 18), 0);
         android.graphics.drawable.Drawable mark = c.getDrawable(icon);
-        if (mark != null) { mark = mark.mutate(); mark.setTint(0xff9cc2ff); mark.setBounds(0, 0, dp(c, 20), dp(c, 20)); t.setCompoundDrawablesRelative(mark, null, null, null); t.setCompoundDrawablePadding(dp(c, 14)); }
+        if (mark != null) { mark = mark.mutate(); mark.setTint(ACCENT); mark.setBounds(0, 0, dp(c, 20), dp(c, 20)); t.setCompoundDrawablesRelative(mark, null, null, null); t.setCompoundDrawablePadding(dp(c, 14)); }
         t.setBackground(selectable(c)); t.setOnClickListener(v -> { closeMenu(); pick.run(); refresh(c); });
         return t;
     }
@@ -1384,7 +1403,7 @@ final class EdgePanel {
         return t;
     }
     private static ImageView control(Context c, int drawable, String description, Runnable action) {
-        ImageView v = new ImageView(c); v.setImageResource(drawable); v.setColorFilter(0xffb4bdca); v.setPadding(dp(c, 15), dp(c, 15), dp(c, 15), dp(c, 15));
+        ImageView v = new ImageView(c); v.setImageResource(drawable); v.setColorFilter(MUTED); v.setPadding(dp(c, 15), dp(c, 15), dp(c, 15), dp(c, 15));
         v.setContentDescription(description); v.setBackground(selectable(c)); v.setOnClickListener(x -> action.run());
         return v;
     }
