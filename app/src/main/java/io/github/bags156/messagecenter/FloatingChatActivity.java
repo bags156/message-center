@@ -37,6 +37,16 @@ public final class FloatingChatActivity extends PairedActivity {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
     }
 
+    /** From the side panel: a new conversation, in this window: type a name or number, and their chat opens right here. */
+    static Intent newChatIntent(Context c) {
+        return new Intent(c, FloatingChatActivity.class).setAction(Intent.ACTION_VIEW)
+            .setData(Uri.parse("messagecenter://newchat")).putExtra(NEW_CHAT, true).putExtra(QUICK_REPLY, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+    }
+    private static final String NEW_CHAT = "new_chat";
+    @Override protected boolean startsNewChat() { return getIntent().getBooleanExtra(NEW_CHAT, false) && getIntent().getStringExtra("chat") == null; }
+    /** A chat picked from a new conversation here opens here too. */
+    @Override protected boolean opensChatsHere() { return true; }
     @Override protected boolean bubble() { return true; }
     @Override protected boolean quickReply() { return getIntent().getBooleanExtra(QUICK_REPLY, false); }
 
@@ -73,6 +83,8 @@ public final class FloatingChatActivity extends PairedActivity {
             @Override public void onEnd(WindowInsetsAnimation animation) { fitKeyboard(); }
         });
         decor.getViewTreeObserver().addOnGlobalLayoutListener(this::fitKeyboard);
+        // Starting a conversation: the keyboard's up for the name or number.
+        if (startsNewChat()) w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
     }
 
     /** Where the keyboard's top edge is on screen, or -1 when it's down. */

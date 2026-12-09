@@ -968,11 +968,17 @@ final class EdgePanel {
         fill(c);
         card.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         boolean anyUnread = unread > 0;
+        // The bottom row: open the app (its unread inbox when there's something unread), search, and a new conversation.
+        LinearLayout bottom = new LinearLayout(c); bottom.setGravity(Gravity.CENTER_VERTICAL);
         TextView inbox = text(c, anyUnread ? "Open unread inbox" : "Open Message Center", 14, ACCENT, true); inbox.setGravity(Gravity.CENTER);
-        GradientDrawable button = new GradientDrawable(); button.setColor(0x1f3b82f6); button.setCornerRadius(dp(c, 22));
-        inbox.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x333b82f6), button, null));
-        inbox.setOnClickListener(v -> { closePanel(); try { c.startActivity(anyUnread ? openIntent(c) : appIntent(c)); } catch (Exception e) { Toast.makeText(c, "Message Center couldn't be opened.", Toast.LENGTH_SHORT).show(); } });
-        LinearLayout.LayoutParams inboxAt = new LinearLayout.LayoutParams(-1, dp(c, 44)); inboxAt.setMargins(dp(c, 8), dp(c, 6), dp(c, 8), 0); card.addView(inbox, inboxAt);
+        inbox.setBackground(tonal(c));
+        inbox.setOnClickListener(v -> { closePanel(); launch(c, anyUnread ? openIntent(c) : appIntent(c)); });
+        bottom.addView(inbox, new LinearLayout.LayoutParams(0, dp(c, 44), 1));
+        View search = roundButton(c, R.drawable.ic_search, "Search messages", () -> { closePanel(); launch(c, searchIntent(c)); });
+        LinearLayout.LayoutParams searchAt = new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)); searchAt.setMarginStart(dp(c, 6)); bottom.addView(search, searchAt);
+        View write = roundButton(c, R.drawable.ic_edit, "New conversation", () -> { closePanel(); launch(c, FloatingChatActivity.newChatIntent(c)); });
+        LinearLayout.LayoutParams writeAt = new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)); writeAt.setMarginStart(dp(c, 6)); bottom.addView(write, writeAt);
+        LinearLayout.LayoutParams bottomAt = new LinearLayout.LayoutParams(-1, -2); bottomAt.setMargins(dp(c, 8), dp(c, 6), dp(c, 8), 0); card.addView(bottom, bottomAt);
         // The card sits in a frame, so a reminder menu can open over it in the same window.
         FrameLayout frame = new FrameLayout(c); frame.addView(card, new FrameLayout.LayoutParams(-1, -1));
         // A tap anywhere else closes it; so does the screen turning off.
@@ -1364,6 +1370,25 @@ final class EdgePanel {
     }
     private static void said(Context c, String words) { Toast.makeText(c, words, Toast.LENGTH_SHORT).show(); }
 
+    /** The app, its search open and the keyboard up: chats and every message, as in its inbox. */
+    static Intent searchIntent(Context c) {
+        return new Intent(c, PairedActivity.class).setAction(SEARCH).setData(Uri.parse("messagecenter://search"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    }
+    static final String SEARCH = "io.github.bags156.messagecenter.SEARCH";
+    private static void launch(Context c, Intent i) {
+        try { c.startActivity(i); } catch (Exception e) { Toast.makeText(c, "Message Center couldn't be opened.", Toast.LENGTH_SHORT).show(); }
+    }
+    /** The bottom row's look: a soft tint of the accent, rounded. */
+    private static android.graphics.drawable.Drawable tonal(Context c) {
+        GradientDrawable look = new GradientDrawable(); look.setColor(mix(ACCENT, Color.WHITE, 0f, 0x1f)); look.setCornerRadius(dp(c, 22));
+        return new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(mix(ACCENT, Color.WHITE, 0f, 0x33)), look, null);
+    }
+    private static View roundButton(Context c, int icon, String label, Runnable action) {
+        ImageView b = new ImageView(c); b.setImageResource(icon); b.setColorFilter(ACCENT); b.setScaleType(ImageView.ScaleType.CENTER);
+        b.setBackground(tonal(c)); b.setContentDescription(label); b.setTooltipText(label); b.setOnClickListener(v -> action.run());
+        return b;
+    }
     static Intent appIntent(Context c) {
         Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
         return (open == null ? new Intent(c, PairedActivity.class) : open).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
