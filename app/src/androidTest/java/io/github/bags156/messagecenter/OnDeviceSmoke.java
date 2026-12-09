@@ -2226,6 +2226,9 @@ public final class OnDeviceSmoke extends Instrumentation {
                 android.view.View panel=(android.view.View)field(EdgePanel.class,"panel").get(null);Thread.sleep(300);
                 // It slid out, and the handle waits, hidden, for it to close.
                 check(waitUntil(()->panel.getTranslationX()==0f&&handle.getVisibility()!=android.view.View.VISIBLE&&handle.getAlpha()==1f,2000),"The side panel didn't finish coming out after the swipe (at "+panel.getTranslationX()+")");
+                // Compact: header, tabs, about three and a half rows, and the bottom buttons.
+                float perDp=ctx.getResources().getDisplayMetrics().density;
+                check(waitUntil(()->panel.getHeight()>0&&panel.getHeight()<=Math.round(420*perDp),2000),"The side panel is too tall ("+Math.round(panel.getHeight()/perDp)+" dp)");note("PROBE side panel height: "+Math.round(panel.getHeight()/perDp)+" dp");
                 // Something's missed (unread chats), so it opens on Missed; the rest of these checks look at All chats.
                 check(panel.findViewWithTag("tab:missed")!=null&&panel.findViewWithTag("tab:missed").isSelected(),"With something missed, the side panel didn't open on Missed");
                 android.graphics.Rect allAt=placed(panel.findViewWithTag("tab:all"));press(allAt.exactCenterX(),allAt.exactCenterY());

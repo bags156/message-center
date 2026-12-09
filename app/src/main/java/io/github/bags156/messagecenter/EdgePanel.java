@@ -950,7 +950,7 @@ final class EdgePanel {
         GradientDrawable pill = new GradientDrawable(); pill.setColor(mix(unreadColor, Color.WHITE, 0f, 0x2e)); pill.setCornerRadius(dp(c, 12)); chip.setBackground(pill);
         LinearLayout.LayoutParams chipAt = new LinearLayout.LayoutParams(-2, -2); chipAt.setMarginStart(dp(c, 10)); top.addView(chip, chipAt);
         top.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1));
-        top.addView(control(c, R.drawable.ic_close, "Close side panel", EdgePanel::closePanel), new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48)));
+        top.addView(control(c, R.drawable.ic_close, "Close side panel", EdgePanel::closePanel), new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)));
         card.addView(top);
         View rule = new View(c); rule.setBackgroundColor(0x14ffffff);
         LinearLayout.LayoutParams ruleAt = new LinearLayout.LayoutParams(-1, Math.max(1, dp(c, 1) / 2)); ruleAt.setMargins(dp(c, 14), dp(c, 2), dp(c, 14), 0); card.addView(rule, ruleAt);
@@ -958,10 +958,10 @@ final class EdgePanel {
         // Two tabs: Missed (the past week) and All chats. It opens on Missed when there's something new there.
         tabShown = tabFor();
         if (!warm) seenMissed = missedKey();
-        LinearLayout tabs = new LinearLayout(c); tabs.setPadding(dp(c, 10), dp(c, 8), dp(c, 10), dp(c, 2));
+        LinearLayout tabs = new LinearLayout(c); tabs.setPadding(dp(c, 10), dp(c, 6), dp(c, 10), 0);
         missedChip = tabChip(c, "missed"); allChip = tabChip(c, "all");
-        LinearLayout.LayoutParams missedAt = new LinearLayout.LayoutParams(-2, dp(c, 36)); tabs.addView(missedChip, missedAt);
-        LinearLayout.LayoutParams allAt = new LinearLayout.LayoutParams(-2, dp(c, 36)); allAt.setMarginStart(dp(c, 8)); tabs.addView(allChip, allAt);
+        LinearLayout.LayoutParams missedAt = new LinearLayout.LayoutParams(-2, dp(c, 32)); tabs.addView(missedChip, missedAt);
+        LinearLayout.LayoutParams allAt = new LinearLayout.LayoutParams(-2, dp(c, 32)); allAt.setMarginStart(dp(c, 8)); tabs.addView(allChip, allAt);
         card.addView(tabs);
         showTabs(c);
         ScrollView list = new ScrollView(c); list.setVerticalScrollBarEnabled(false); items = new LinearLayout(c); items.setOrientation(LinearLayout.VERTICAL); list.addView(items);
@@ -973,11 +973,11 @@ final class EdgePanel {
         TextView inbox = text(c, anyUnread ? "Open unread inbox" : "Open Message Center", 14, ACCENT, true); inbox.setGravity(Gravity.CENTER);
         inbox.setBackground(tonal(c));
         inbox.setOnClickListener(v -> { closePanel(); launch(c, anyUnread ? openIntent(c) : appIntent(c)); });
-        bottom.addView(inbox, new LinearLayout.LayoutParams(0, dp(c, 44), 1));
+        bottom.addView(inbox, new LinearLayout.LayoutParams(0, dp(c, 40), 1));
         View search = roundButton(c, R.drawable.ic_search, "Search messages", () -> { closePanel(); launch(c, searchIntent(c)); });
-        LinearLayout.LayoutParams searchAt = new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)); searchAt.setMarginStart(dp(c, 6)); bottom.addView(search, searchAt);
+        LinearLayout.LayoutParams searchAt = new LinearLayout.LayoutParams(dp(c, 40), dp(c, 40)); searchAt.setMarginStart(dp(c, 6)); bottom.addView(search, searchAt);
         View write = roundButton(c, R.drawable.ic_edit, "New conversation", () -> { closePanel(); launch(c, FloatingChatActivity.newChatIntent(c)); });
-        LinearLayout.LayoutParams writeAt = new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44)); writeAt.setMarginStart(dp(c, 6)); bottom.addView(write, writeAt);
+        LinearLayout.LayoutParams writeAt = new LinearLayout.LayoutParams(dp(c, 40), dp(c, 40)); writeAt.setMarginStart(dp(c, 6)); bottom.addView(write, writeAt);
         LinearLayout.LayoutParams bottomAt = new LinearLayout.LayoutParams(-1, -2); bottomAt.setMargins(dp(c, 8), dp(c, 6), dp(c, 8), 0); card.addView(bottom, bottomAt);
         // The card sits in a frame, so a reminder menu can open over it in the same window.
         FrameLayout frame = new FrameLayout(c); frame.addView(card, new FrameLayout.LayoutParams(-1, -1));
@@ -1085,8 +1085,8 @@ final class EdgePanel {
 
     private static LinearLayout card;
     /** The list's most: a heading and four and a half rows, so the half row shows there's more. */
-    static final int LIST_MAX_DP = 36 + 62 * 4 + 31;
-    /** How tall the panel is for what it shows: header, tabs and button, plus the list up to about four and a half rows (then it scrolls). */
+    static final int LIST_MAX_DP = 36 + 62 * 3 + 31;
+    /** How tall the panel is for what it shows: header, tabs and button, plus the list up to about three and a half rows (then it scrolls). */
     private static int fittedHeight(Context c, int width, int limit) {
         if (card == null || items == null) return limit;
         int inner = width - card.getPaddingLeft() - card.getPaddingRight(), any = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
