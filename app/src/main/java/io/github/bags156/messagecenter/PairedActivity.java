@@ -141,6 +141,10 @@ public class PairedActivity extends Activity {
     private final Runnable typingTick=this::updateTyping;
     /** True when this screen is shown inside an Android conversation bubble (see BubbleActivity). */
     protected boolean bubble(){return false;}
+    /** A window opened to start a conversation (the side panel's floating one), not to show a chat. */
+    protected boolean startsNewChat(){return false;}
+    /** Whether a chat started from here opens in this window (the floating one) rather than the full app. */
+    protected boolean opensChatsHere(){return false;}
     /** The hourly reminder's reply popup keeps its header to the conversation, expand and close. */
     protected boolean quickReply(){return false;}
     /** Whether the chat itself is on screen (not its details, a photo…). */
@@ -168,18 +172,20 @@ public class PairedActivity extends Activity {
         String target=getIntent().getStringExtra("chat");if(target!=null&&!target.isEmpty())chatId=target;
         // Android closed this screen in the background (or the theme changed): reopen the chat where you were reading.
         if(state!=null&&state.getString("spot")!=null&&!chatId.isEmpty()&&chatId.equals(state.getString("chat",""))){backChat=chatId;backSpot=new Spot(state.getString("spot"),state.getInt("spot_offset"));backFromSaved=true;}
-        if(bubble()&&chatId.isEmpty()){finish();return;}
-        if(!chatId.isEmpty()){thread(chatId);showFromIntent(getIntent());}else if(state!=null&&"settings".equals(state.getString("screen"))&&!bubble()){pendingSettingsY=state.getInt("settings_y",0);settingsScreen.settingsPage=state.getString("settings_page","");settingsScreen.keepSettingsPage=true;settings();}else inbox();
+        if(bubble()&&chatId.isEmpty()&&!startsNewChat()){finish();return;}
+        if(startsNewChat()&&chatId.isEmpty())newChat();
+        else if(!chatId.isEmpty()){thread(chatId);showFromIntent(getIntent());}else if(state!=null&&"settings".equals(state.getString("screen"))&&!bubble()){pendingSettingsY=state.getInt("settings_y",0);settingsScreen.settingsPage=state.getString("settings_page","");settingsScreen.keepSettingsPage=true;settings();}else inbox();
         if(state==null&&!bubble()&&!receiveTextLink(getIntent()))receiveShare(getIntent());
         if(state==null&&!bubble()&&"settings".equals(getIntent().getStringExtra("open")))openSettings();
         if(state==null&&MessagesWidget.NEW_CHAT.equals(getIntent().getAction()))newMessage();
         // Only a fresh launch from the pill opens Unread; when Android restores the app, you're put back where you were.
         if(state==null&&EdgePanel.OPEN.equals(getIntent().getAction()))openUnread();
+        if(state==null&&EdgePanel.SEARCH.equals(getIntent().getAction()))openSearch();
         EdgePanel.migrate(this);
         if(new SessionVault(this).exists() && getSharedPreferences("paired",MODE_PRIVATE).getBoolean("enabled",true))PairedService.start(this);
     }
     /** A tapped notification (or bubble) delivers its chat here when this screen is already open. */
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(EdgePanel.OPEN.equals(intent.getAction())){openUnread();return;}if(!bubble()&&receiveTextLink(intent))return;if(!bubble()&&receiveShare(intent))return;if(MessagesWidget.NEW_CHAT.equals(intent.getAction())){if(login!=null)destroyLogin();inbox();newMessage();return;}String id=intent.getStringExtra("chat");if(id!=null&&!id.isEmpty()){if(login!=null)destroyLogin();thread(id);showFromIntent(intent);}}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(EdgePanel.OPEN.equals(intent.getAction())){openUnread();return;}if(EdgePanel.SEARCH.equals(intent.getAction())){openSearch();return;}if(!bubble()&&receiveTextLink(intent))return;if(!bubble()&&receiveShare(intent))return;if(MessagesWidget.NEW_CHAT.equals(intent.getAction())){if(login!=null)destroyLogin();inbox();newMessage();return;}String id=intent.getStringExtra("chat");if(id!=null&&!id.isEmpty()){if(login!=null)destroyLogin();thread(id);showFromIntent(intent);}}
     /** On screen (started), as opposed to resumed: a permission prompt over the chat doesn't count as leaving it. */
     private boolean started;
     @Override protected void onStart(){super.onStart();started=true;reportChatOnScreen();
@@ -448,6 +454,9 @@ public class PairedActivity extends Activity {
             else if(which==4){chatSettings.dismissReply(id,0);chatSettings.snoozeReply(id,0);}else chatSettings.snoozeReply(id,now+(which==1?3_600_000L:which==2?86_400_000L:3*86_400_000L));
             if(screen.equals("inbox"))renderInbox();else if(screen.equals("details"))details();});}
         menuSheet("Needs a reply",java.util.Arrays.asList(choices),actions);}
+    /** From the side panel's search: the inbox, with its search open and the keyboard up. */
+    void openSearch(){if(bubble())return;if(!screen.equals("inbox"))inbox();
+        ui.postDelayed(()->{if(searchRow!=null&&searchRow.getVisibility()!=View.VISIBLE)toggleSearch();else if(searchRow!=null){EditText field=(EditText)((ViewGroup)searchRow.getChildAt(0)).getChildAt(0);field.requestFocus();getSystemService(InputMethodManager.class).showSoftInput(field,0);}},150);}
     private void toggleSearch(){if(searchRow==null)return;boolean show=searchRow.getVisibility()!=View.VISIBLE;searchRow.setVisibility(show?View.VISIBLE:View.GONE);
         EditText field=(EditText)((ViewGroup)searchRow.getChildAt(0)).getChildAt(0);if(show){field.requestFocus();getSystemService(InputMethodManager.class).showSoftInput(field,0);}else{field.setText("");hideKeyboard(field);}}
     /**
@@ -1666,8 +1675,11 @@ public class PairedActivity extends Activity {
     private void prefill(String id,String body){if(body==null||body.trim().isEmpty())return;if(drafts.getOrDefault(id,"").trim().isEmpty())drafts.put(id,body);}
     private void startChat(String typed){if(!PairedService.ready()){toast("Connect first, then start a chat.");return;}String n=ChatText.normalizeNumber(typed),value=n.isEmpty()?typed:n;
         PairedService.execute(c->c.createChat(value),(raw,e)->{if(!e.isEmpty()){error(e);return;}try{JSONObject chat=new JSONObject(raw);store.chat(chat);
-            if(bubble()){startActivity(new Intent(this,PairedActivity.class).setAction(OPEN_CHAT).putExtra("chat",chat.getString("conversationID")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP));return;}
-            thread(chat.getString("conversationID"));}catch(Exception ex){error("The new conversation could not be opened.");}});}
+            String id=chat.getString("conversationID");
+            if(bubble()&&!opensChatsHere()){startActivity(new Intent(this,PairedActivity.class).setAction(OPEN_CHAT).putExtra("chat",id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP));return;}
+            // The floating window: the chat opens right in it, and counts as the chat on screen.
+            if(bubble()){getIntent().putExtra("chat",id);ChatHeads.floating(this,id);hideKeyboard(getWindow().getDecorView());}
+            thread(id);}catch(Exception ex){error("The new conversation could not be opened.");}});}
     /** Long-press a message: react (tap your current reaction to remove it), reply, copy, or see reactions. */
     /**
      * Holding a message: reactions (the usual ones, then under them the ones you use most), then

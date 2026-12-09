@@ -1,5 +1,7 @@
-Message Center 1.5.138.
+Message Center 1.5.139.
 
-- Hold any message → Add to calendar. Your calendar app opens with the event filled in: it's titled after the chat ("With Daniel"), the message goes in its notes, and it's set for the day and time the message mentions, like "Friday at 6". If no time is mentioned, it starts at the next whole hour. It uses the calendar app chosen under Settings → Calendar app. Tapping an underlined date in a message still works as before.
+- The side panel's bottom row now has two buttons beside "Open Message Center":
+  - Search (magnifying glass) opens Message Center straight into search, with the keyboard up, so you can find chats and any message.
+  - New conversation (pencil) opens the floating chat window on "New conversation". Type a name or number, pick them, and the chat opens right there in the same window, without opening the full app.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.

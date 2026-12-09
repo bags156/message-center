@@ -2339,6 +2339,7 @@ public final class OnDeviceSmoke extends Instrumentation {
                 check(field("unreadOnly").getBoolean(a),"Open unread inbox didn't select unread conversations");
                 check(exactText(a,"Hourly Waiting")!=null&&exactText(a,"Hourly Already Read")==null,"Unread inbox didn't filter read conversations");
                 onMainCall(()->{a.onBackPressed();return null;});waitForIdleSync();check(!field("unreadOnly").getBoolean(a),"Back didn't leave the unread-only inbox");
+                checkPanelSearchAndNewChat(a,ctx);
                 checkHandleReminders(ctx,settings,store);
                 onMainCall(()->{EdgePanel.setEnabled(ctx,false);return null;});
                 check(waitUntil(()->!EdgePanel.showing(),3000),"Turning off the side panel left its handle up");
@@ -2357,6 +2358,36 @@ public final class OnDeviceSmoke extends Instrumentation {
     }
 
     /** Real menu tap, full history, IME fit, offline Send, draft restoration and easy dismissal. */
+    /** The side panel's bottom row: search opens the app's inbox searching; a new conversation opens in the floating window. */
+    private void checkPanelSearchAndNewChat(PairedActivity a,android.content.Context ctx)throws Exception{
+        java.util.function.BiFunction<android.view.View,String,android.view.View> byLabel=(root,label)->{for(android.view.View v:viewsOf(root,android.view.View.class))if(v.getContentDescription()!=null&&label.contentEquals(v.getContentDescription()))return v;return null;};
+        // New conversation: the floating window, on "New conversation", the keyboard up for a name or number.
+        EdgePanel.open(ctx);check(waitUntil(EdgePanel::panelOpen,3000),"The side panel didn't open for its new-conversation button");Thread.sleep(500);
+        android.view.View write=byLabel.apply((android.view.View)field(EdgePanel.class,"panel").get(null),"New conversation");
+        check(write!=null,"The side panel has no new-conversation button");
+        android.app.Instrumentation.ActivityMonitor starting=addMonitor(FloatingChatActivity.class.getName(),null,false);
+        try{android.graphics.Rect wr=placed(inView(write));press(wr.exactCenterX(),wr.exactCenterY());
+            FloatingChatActivity w=(FloatingChatActivity)waitForMonitorWithTimeout(starting,6000);
+            check(w!=null,"The side panel's new-conversation button didn't open the floating window");
+            check(waitUntil(()->"newchat".equals(field("screen").get(w)),3000),"The floating window didn't open on a new conversation");shoot("shot-panel-new-chat");
+            check(!EdgePanel.panelOpen(),"Starting a new conversation left the side panel open");
+            runOnMainSync(w::finish);waitUntil(w::isDestroyed,3000);
+        }finally{removeMonitor(starting);}
+        // Search: the app, on its inbox with the search open.
+        EdgePanel.open(ctx);check(waitUntil(EdgePanel::panelOpen,3000),"The side panel didn't open for its search button");Thread.sleep(500);
+        android.view.View find=byLabel.apply((android.view.View)field(EdgePanel.class,"panel").get(null),"Search messages");
+        check(find!=null,"The side panel has no search button");
+        Intent[] asked=new Intent[1];ActivityMonitor searching=new ActivityMonitor(){@Override public ActivityResult onStartActivity(Intent intent){
+            if(EdgePanel.SEARCH.equals(intent.getAction())){asked[0]=intent;return new ActivityResult(Activity.RESULT_CANCELED,null);}return null;}};
+        addMonitor(searching);
+        try{android.graphics.Rect fr=placed(inView(find));press(fr.exactCenterX(),fr.exactCenterY());
+            check(waitUntil(()->asked[0]!=null,3000),"The side panel's search button didn't open Message Center's search");
+            check(!EdgePanel.panelOpen(),"Searching left the side panel open");
+        }finally{removeMonitor(searching);}
+        onMainCall(()->{a.onNewIntent(asked[0]);return null;});
+        check(waitUntil(()->"inbox".equals(field("screen").get(a))&&((android.view.View)field("searchRow").get(a)).getVisibility()==android.view.View.VISIBLE,3000),"Search from the side panel didn't open the inbox with its search showing");
+        onMainCall(()->{method("toggleSearch").invoke(a);return null;});waitForIdleSync();
+    }
     private void checkHourlyReply(PairedActivity behind,android.view.View row)throws Exception{
         android.content.Context ctx=getTargetContext();android.content.SharedPreferences prefs=ctx.getSharedPreferences("paired",0);
         boolean hadUndo=prefs.contains("undo_send"),undo=prefs.getBoolean("undo_send",true);prefs.edit().putBoolean("undo_send",false).commit();
