@@ -1,5 +1,5 @@
-Message Center 1.5.140.
+Message Center 1.5.141.
 
-- A shorter side panel: about three and a half chats show before the list scrolls, instead of four and a half. The tabs and buttons are a little slimmer too. It's roughly a sixth shorter overall.
+- Fixed: a new conversation started from the side panel stayed on "Loading contacts…". The floating window drew the screen but never started loading your contacts. Now your contacts, Google's list and your chats load into it, just as in the full app.
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.

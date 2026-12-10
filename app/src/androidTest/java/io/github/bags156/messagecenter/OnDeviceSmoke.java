@@ -2372,7 +2372,10 @@ public final class OnDeviceSmoke extends Instrumentation {
         try{android.graphics.Rect wr=placed(inView(write));press(wr.exactCenterX(),wr.exactCenterY());
             FloatingChatActivity w=(FloatingChatActivity)waitForMonitorWithTimeout(starting,6000);
             check(w!=null,"The side panel's new-conversation button didn't open the floating window");
-            check(waitUntil(()->"newchat".equals(field("screen").get(w)),3000),"The floating window didn't open on a new conversation");shoot("shot-panel-new-chat");
+            check(waitUntil(()->"newchat".equals(field("screen").get(w)),3000),"The floating window didn't open on a new conversation");
+            // Everyone to pick from loads (it stayed on "Loading contacts…" when only the screen was drawn).
+            check(waitUntil(()->field("people").get(w)!=null&&(field("contacts").get(w)!=null||field("contactsFailed").getBoolean(w))&&(field("phoneContacts").get(w)!=null||!PhoneContacts.allowed(ctx)),8000),"The floating window's new conversation never finished loading contacts");
+            check(waitForText("Loading contacts…",3000,false),"The floating window's new conversation still says it's loading contacts");shoot("shot-panel-new-chat");
             check(!EdgePanel.panelOpen(),"Starting a new conversation left the side panel open");
             runOnMainSync(w::finish);waitUntil(w::isDestroyed,3000);
         }finally{removeMonitor(starting);}
