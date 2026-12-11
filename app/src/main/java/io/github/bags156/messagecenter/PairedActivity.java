@@ -173,7 +173,7 @@ public class PairedActivity extends Activity {
         // Android closed this screen in the background (or the theme changed): reopen the chat where you were reading.
         if(state!=null&&state.getString("spot")!=null&&!chatId.isEmpty()&&chatId.equals(state.getString("chat",""))){backChat=chatId;backSpot=new Spot(state.getString("spot"),state.getInt("spot_offset"));backFromSaved=true;}
         if(bubble()&&chatId.isEmpty()&&!startsNewChat()){finish();return;}
-        if(startsNewChat()&&chatId.isEmpty())newChat();
+        if(startsNewChat()&&chatId.isEmpty())startNewChat();
         else if(!chatId.isEmpty()){thread(chatId);showFromIntent(getIntent());}else if(state!=null&&"settings".equals(state.getString("screen"))&&!bubble()){pendingSettingsY=state.getInt("settings_y",0);settingsScreen.settingsPage=state.getString("settings_page","");settingsScreen.keepSettingsPage=true;settings();}else inbox();
         if(state==null&&!bubble()&&!receiveTextLink(getIntent()))receiveShare(getIntent());
         if(state==null&&!bubble()&&"settings".equals(getIntent().getStringExtra("open")))openSettings();
@@ -4358,7 +4358,9 @@ public class PairedActivity extends Activity {
         menuSheet("This chat's notifications show",labels,actions);}
 
     // Contacts and new conversations
-    private void newMessage(){if(!PairedService.ready()){toast("Connect first, then start a chat.");return;}picked.clear();groupMode=false;contactQuery="";people=null;frequentPeople=null;newChat();
+    private void newMessage(){if(!PairedService.ready()){toast("Connect first, then start a chat.");return;}startNewChat();}
+    /** The new-conversation screen, and everyone to pick from loading into it: your contacts, Google's list and your chats. */
+    private void startNewChat(){picked.clear();groupMode=false;contactQuery="";people=null;frequentPeople=null;newChat();
         peopleChanged();loadPhoneContacts();if(contacts==null)loadContacts();}
     /** Google Messages' contacts: its "frequent" list, and the first few hundred of the rest. */
     private void loadContacts(){contactsFailed=false;PairedService.execute(c->c.contacts(),(raw,e)->{if(!e.isEmpty()){contactsFailed=true;if(screen.equals("newchat"))renderContacts();return;}
