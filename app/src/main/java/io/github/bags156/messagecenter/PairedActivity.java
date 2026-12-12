@@ -1301,22 +1301,31 @@ public class PairedActivity extends Activity {
         if(lx<layout.getLineLeft(line)||lx>layout.getLineRight(line))return null;
         int offset=layout.getOffsetForHorizontal(line,lx);URLSpan[] spans=((Spanned)t.getText()).getSpans(offset,offset,URLSpan.class);
         for(URLSpan span:spans){int start=((Spanned)t.getText()).getSpanStart(span),end=((Spanned)t.getText()).getSpanEnd(span);if(offset>=start&&offset<=end)return span;}return null;}
-    /** A link held in a message: open, copy or share it (call, text or copy a number; email or copy an address), or the message's own options. */
-    private void linkSheet(String url,JSONObject m){String u=url==null?"":url,lower=u.toLowerCase(Locale.ROOT);List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();String title;
+    /**
+     * A link held in a message (or its preview): the message's own sheet, reactions on top as always,
+     * with the link's actions first in it (open, copy or share it; call, text or copy a number; email
+     * or copy an address).
+     */
+    private void linkSheet(String url,JSONObject m){messageSheet(m,url==null?"":url);}
+    /** What can be done with a link, for the hold sheet: its labels, icons and actions; gives back how to name it. */
+    private String linkActions(String u,List<String> labels,List<Integer> icons,List<Runnable> actions){String lower=u.toLowerCase(Locale.ROOT),title;
         ClipboardManager clip=getSystemService(ClipboardManager.class);
         if(lower.startsWith("mailto:")){String address=Uri.decode(u.substring(7));title=address;
-            labels.add("Write an email");actions.add(()->openLink(u));labels.add("Copy email address");actions.add(()->clip.setPrimaryClip(ClipData.newPlainText("Email address",address)));}
+            labels.add("Write an email");icons.add(R.drawable.ic_send);actions.add(()->openLink(u));
+            labels.add("Copy email address");icons.add(R.drawable.ic_copy);actions.add(()->clip.setPrimaryClip(ClipData.newPlainText("Email address",address)));}
         else if(lower.startsWith("tel:")){String number=Uri.decode(u.substring(4));title=readableNumber(number);
-            labels.add("Call");actions.add(()->callNumber(number));
-            labels.add("Text "+title);actions.add(()->startChat(number));labels.add("Copy number");actions.add(()->clip.setPrimaryClip(ClipData.newPlainText("Phone number",number)));}
-        else{title=ChatText.shortLink(u);labels.add("Open link");actions.add(()->openLink(u));labels.add("Copy link");actions.add(()->clip.setPrimaryClip(ClipData.newPlainText("Link",u)));
-            labels.add("Share link");actions.add(()->startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,u),"Share link")));
+            labels.add("Call");icons.add(R.drawable.ic_call);actions.add(()->callNumber(number));
+            labels.add("Text "+title);icons.add(R.drawable.ic_chat);actions.add(()->startChat(number));
+            labels.add("Copy number");icons.add(R.drawable.ic_copy);actions.add(()->clip.setPrimaryClip(ClipData.newPlainText("Phone number",number)));}
+        else{title=ChatText.shortLink(u);
+            labels.add("Open link");icons.add(R.drawable.ic_open);actions.add(()->openLink(u));
+            labels.add("Copy link");icons.add(R.drawable.ic_link);actions.add(()->clip.setPrimaryClip(ClipData.newPlainText("Link",u)));
+            labels.add("Share link");icons.add(R.drawable.ic_send);actions.add(()->startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,u),"Share link")));
             MusicLinks.Link music=MusicApps.link(u);if(music!=null){boolean podcast=MusicApps.podcast(music);MusicLinks.App mine=MusicApps.chosen(this,podcast);
                 JSONObject known=mine==null?null:MusicApps.peek(this,u,mine);String page=known==null?"":known.optString("universal");
-                if(!page.isEmpty()){labels.add("Open on song.link (every app)");actions.add(()->openLink(page));}
-                labels.add(podcast?"Choose podcast app\u2026":"Choose music app\u2026");actions.add(()->chooseMusicApp(podcast,chosen->renderMessages(false)));}}
-        labels.add("Message options\u2026");actions.add(()->messageSheet(m));
-        menuSheet(title,labels,actions);}
+                if(!page.isEmpty()){labels.add("Open on song.link (every app)");icons.add(R.drawable.ic_open);actions.add(()->openLink(page));}
+                labels.add(podcast?"Choose podcast app\u2026":"Choose music app\u2026");icons.add(R.drawable.ic_link);actions.add(()->chooseMusicApp(podcast,chosen->renderMessages(false)));}}
+        return title;}
     private View bubble(JSONObject m,JSONObject c,ChatTheme theme,boolean outgoing,boolean joinPrev,boolean joinNext){
         View v=bubbleBody(m,c,theme,outgoing,joinPrev,joinNext);return Effects.INK.equals(PairedProtocol.effect(m))&&effectsOn()?invisibleInk(v,m):v;}
     private View bubbleBody(JSONObject m,JSONObject c,ChatTheme theme,boolean outgoing,boolean joinPrev,boolean joinNext){
@@ -1687,7 +1696,9 @@ public class PairedActivity extends Activity {
      * Star), then translating, its photos, links and transcript, keeping it (notes, a reminder),
      * and Delete on its own, in red, at the bottom.
      */
-    private void messageSheet(JSONObject m){JSONObject c=store.chat(chatId);LinearLayout content=vertical();Dialog[] d=new Dialog[1];String mid=m.optString("messageID");
+    private void messageSheet(JSONObject m){messageSheet(m,null);}
+    /** held: the link that was held, whose actions come first (after the reactions); null for the message itself. */
+    private void messageSheet(JSONObject m,String held){JSONObject c=store.chat(chatId);LinearLayout content=vertical();Dialog[] d=new Dialog[1];String mid=m.optString("messageID");
         List<String[]> reactors=reactorsOf(m);String mine=myReaction(m,c);
         List<String> choices=new ArrayList<>(java.util.Arrays.asList(REACTIONS));if(!mine.isEmpty()&&!choices.contains(mine)){choices.add(0,mine);choices.remove(choices.size()-1);}
         String current=mine;LinearLayout emojis=row();
@@ -1706,6 +1717,11 @@ public class PairedActivity extends Activity {
             content.addView(second);}
         gap(content,8);
         if(!mine.isEmpty())sheetItem(content,R.drawable.ic_close,"Remove your "+mine+" reaction",()->{d[0].dismiss();react(m,current,"remove");});
+        // The held link's own actions, under its name.
+        if(held!=null&&!held.isEmpty()){List<String> ll=new ArrayList<>();List<Integer> li=new ArrayList<>();List<Runnable> la=new ArrayList<>();String name=linkActions(held,ll,li,la);
+            TextView heading=text(name,13,muted,true);heading.setSingleLine(true);heading.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);heading.setPadding(dp(8),dp(4),dp(8),dp(2));content.addView(heading);
+            for(int i=0;i<ll.size();i++){Runnable act=la.get(i);sheetItem(content,li.get(i),ll.get(i),()->{d[0].dismiss();act.run();});}
+            gap(content,8);}
         String typed=PairedProtocol.text(m),plain=ChatText.replyFallbackBody(typed)!=null?ChatText.replyFallbackBody(typed):typed;boolean translated=translations.containsKey(mid);
         // Everyday.
         sheetItem(content,R.drawable.ic_undo,"Reply",()->{d[0].dismiss();startReply(m);});
@@ -1726,6 +1742,7 @@ public class PairedActivity extends Activity {
         if(!plain.isEmpty())sheetItem(content,R.drawable.ic_text_size,translated?"Select original text":"Select text",()->{d[0].dismiss();selectText(plain);});
         // Links in the message can be copied on their own (one, or each of the first three).
         List<String> links=new ArrayList<>(new java.util.LinkedHashSet<>(ChatText.urls(plain)));
+        if(held!=null)links.remove(held); // already offered above
         for(String link:links.subList(0,Math.min(3,links.size())))sheetItem(content,R.drawable.ic_link,links.size()==1?"Copy link":"Copy link: "+ChatText.shortLink(link),()->{d[0].dismiss();getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Link",link));});
         // Google lets RCS messages be edited for 15 minutes, but only in its own app (not linked devices like this one).
         if(!plain.isEmpty()&&c!=null&&PairedProtocol.outgoing(m,c)&&PairedProtocol.rcs(c)&&System.currentTimeMillis()-PairedProtocol.time(m)<15*60_000L

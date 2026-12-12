@@ -553,6 +553,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         check(link[0]>=0,"The message with a link wasn't drawn");
         hold(link[0],link[1]);
         check(onTop("Copy link")&&onTop("Share link"),"Holding a link in a message didn't offer to copy it");
+        check(onTop("👍")&&onTop("Reply"),"Holding a link in a message didn't offer reactions and the message's options with it");
         sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);Thread.sleep(400);
         hold(word[0],word[1]);
         check(onTop("Copy text")&&onTop("Copy link"),"Holding the words around a link didn't offer the message with Copy link");
