@@ -111,7 +111,7 @@ public final class PairedService extends Service {
      * is on screen, every 5 minutes otherwise, every 15 with the screen off. Unlocking, opening
      * the app and network changes still check right away.
      */
-    private static final long SYNC_VISIBLE_MS=60_000,SYNC_SCREEN_ON_MS=5*60_000,SYNC_SCREEN_OFF_MS=15*60_000,SYNC_MIN_GAP_MS=10_000;
+    private static final long SYNC_VISIBLE_MS=60_000,SYNC_SCREEN_ON_MS=5*60_000,SYNC_SCREEN_OFF_MS=30*60_000,SYNC_MIN_GAP_MS=10_000;
     /** Message Center windows on screen (the app and its bubbles). */
     private static int visibleScreens;
     /** For the problem report: background checks and chat saves since the connection started. */

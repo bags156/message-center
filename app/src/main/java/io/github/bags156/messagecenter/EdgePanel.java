@@ -174,7 +174,7 @@ final class EdgePanel {
         if (handle == null && !panelOpen()) { reattach(c); return; }
         reads.execute(() -> {
             List<JSONObject> chats = new ArrayList<>(); int loud = 0, all = 0;
-            Map<String, Bitmap> f = new HashMap<>(); Map<String, Preview> l = new HashMap<>(); List<String[]> todo = new ArrayList<>(); List<String> unknown = new ArrayList<>();
+            Map<String, Bitmap> f = new HashMap<>(); Map<String, Preview> l = new HashMap<>(); List<String[]> todo = new ArrayList<>(); List<String> unknown = new ArrayList<>(); Map<String, Long> unknownAt = new HashMap<>();
             List<EdgePanelPlan.Missed> missing = new ArrayList<>(); Map<String, JSONObject> missingChats = new HashMap<>();
             Map<String, Long> reminders = EdgeReminders.reminders(c), dismissed = EdgeReminders.dismissed(c), wasMissed = EdgeReminders.missedAt(c);
             Outbox outbox = new Outbox(c);
@@ -228,12 +228,13 @@ final class EdgePanel {
                     // it's drawn), so unlocking has them ready rather than loading as the panel comes out.
                     if (!NotificationPrivacy.NONE.equals(NotificationPrivacy.chosen(c, id))) { Bitmap b = face(c, chat, px); if (b != null) f.put(id, b); }
                     if (NotificationPrivacy.ALL.equals(NotificationPrivacy.chosen(c, id))) l.put(id, preview(c, store, settings, chat, target, i < TRANSLATE_ROWS ? todo : null, i < TRANSLATE_ROWS ? unknown : null));
+                    if (unknown.contains(id)) unknownAt.put(id, PairedProtocol.time(chat));
                     i++;
                 }
             } catch (Exception e) { Diagnostics.note("Side panel couldn't list chats: " + e.getClass().getSimpleName()); return; }
             finally { if (own != null) own.close(); }
             if (shown && !warming && !NotificationPrivacy.locked(c) && !todo.isEmpty()) translate(c, todo, target); // not for the hidden standby panel
-            if (shown) for (String id : unknown) loadNewest(c, id);
+            if (shown) for (String id : unknown) loadNewest(c, id, unknownAt.getOrDefault(id, 0L));
             int counted = loud, total = all;
             StringBuilder missedKey = new StringBuilder(); for (EdgePanelPlan.Missed x : missing) missedKey.append(x.id).append(':').append(x.why).append(',');
             String next = key(c, chats, l, f) + reminded + "|" + missedKey + "|" + loading;
@@ -389,14 +390,20 @@ final class EdgePanel {
         return plain;
     }
 
-    /** Chats whose newest message is being fetched for the panel, and when each was last asked for (not again within ten minutes). */
+    /** Chats whose newest message is being fetched for the panel, and the chat's time when each was asked for. */
     private static final Set<String> loading = Collections.synchronizedSet(new HashSet<>());
     private static final Map<String, Long> askedAt = new java.util.concurrent.ConcurrentHashMap<>();
-    /** Fetches a chat's newest messages (Google left its preview empty and the newest isn't saved here), then shows it. */
-    private static void loadNewest(Context c, String id) {
-        long now = System.currentTimeMillis(); Long before = askedAt.get(id);
-        if (!PairedService.ready() || (before != null && now - before < 600_000L)) return;
-        askedAt.put(id, now); loading.add(id);
+    /**
+     * Fetches a chat's newest messages (Google left its preview empty and the newest isn't saved here), then shows it.
+     * Each fetch wakes Google Messages on the phone, so: once per new activity in the chat (a chat whose newest thing
+     * isn't a message stays unknown, and was asked about every ten minutes, standby panel and all), and not while
+     * the screen's off (it comes on → the panel's redrawn → asked then).
+     */
+    private static void loadNewest(Context c, String id, long chatTime) {
+        Long before = askedAt.get(id);
+        if (!PairedService.ready() || (before != null && before == chatTime)) return;
+        if (!c.getSystemService(android.os.PowerManager.class).isInteractive()) return;
+        askedAt.put(id, chatTime); loading.add(id);
         try { PairedService.loadMessages(id, "", (v, err) -> { loading.remove(id); refresh(c); }); }
         catch (RuntimeException e) { loading.remove(id); }
     }
