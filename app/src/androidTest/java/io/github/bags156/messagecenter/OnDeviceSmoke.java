@@ -1794,7 +1794,7 @@ public final class OnDeviceSmoke extends Instrumentation {
                 onMainCall(()->hits[0]=method("searchMessages",SmartText.Search.class,int.class,int[].class).invoke(a,SmartText.parseSearch(q),60,full));
                 int i=0,at=-1;for(Object o:(java.util.List<?>)hits[0]){if("dd-1".equals(((JSONObject)o).optString("messageID")))at=i;i++;}
                 check(at>=0&&at<full[0],"Searching \""+q+"\" didn't find the message as a full match (at "+at+", "+full[0]+" full of "+i+")");}
-            try(PairedStore store=new PairedStore(ctx)){boolean listed=false;for(JSONObject o:store.chats("check dana",0))if("dates-check".equals(o.optString("conversationID")))listed=true;
+            try(PairedStore store=new PairedStore(ctx)){boolean listed=false;for(JSONObject o:store.chats("check dana",1))if("dates-check".equals(o.optString("conversationID")))listed=true;
                 check(listed,"The chat list's search doesn't match a name by its words in any order");}
             // The bubble: both dates tappable.
             onMainCall(()->method("thread",String.class).invoke(a,"dates-check"));waitForIdleSync();
