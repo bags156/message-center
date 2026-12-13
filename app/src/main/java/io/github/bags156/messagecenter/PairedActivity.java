@@ -1725,15 +1725,28 @@ public class PairedActivity extends Activity {
             for(int i=0;i<ll.size();i++){Runnable act=la.get(i);sheetItem(content,li.get(i),ll.get(i),()->{d[0].dismiss();act.run();});}
             gap(content,8);}
         String typed=PairedProtocol.text(m),plain=ChatText.replyFallbackBody(typed)!=null?ChatText.replyFallbackBody(typed):typed;boolean translated=translations.containsKey(mid);
-        // Everyday.
-        sheetItem(content,R.drawable.ic_undo,"Reply",()->{d[0].dismiss();startReply(m);});
-        String code=PairedProtocol.outgoing(m,c)?"":ChatText.oneTimeCode(typed);if(!code.isEmpty())sheetItem(content,R.drawable.ic_key,"Copy code "+code,()->{d[0].dismiss();copyCode(code);});
-        // Dates in it ("May 21-28"): adding them comes first, saying when.
+        // The everyday ones as buttons: answering and passing it on, then keeping it for later. Lit when it's already
+        // starred, has a reminder, or mentions dates.
+        int lit=chatSettings.theme(chatId).accent(dark);
+        LinearLayout everyday=tileRow(content);
+        tile(everyday,R.drawable.ic_undo,"Reply","Reply",0,()->{d[0].dismiss();startReply(m);});
+        if(!plain.isEmpty())tile(everyday,R.drawable.ic_copy,"Copy",translated?"Copy original":"Copy text",0,()->{d[0].dismiss();getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Message",plain));});
+        tile(everyday,R.drawable.ic_send,"Forward","Forward",0,()->{d[0].dismiss();forward(java.util.Collections.singletonList(m));});
+        boolean isStarred=starred.has(mid);
+        tile(everyday,R.drawable.ic_star,isStarred?"Unstar":"Star",isStarred?"Unstar":"Star",isStarred?lit:0,()->{d[0].dismiss();starred.toggle(m);renderMessages(false);});
+        LinearLayout later=tileRow(content);
+        JSONObject reminder=Reminders.forMessage(this,mid);
+        tile(later,R.drawable.ic_bell,reminder==null?"Remind":"Reminder",reminder==null?"Remind me":"Reminder "+separatorStamp(reminder.optLong("at"))+" \u00b7 change",reminder==null?0:lit,()->{d[0].dismiss();remindMenu(m);});
         List<CalendarDraft> dates=calendarDrafts(m,c);
-        if(!dates.isEmpty())sheetItem(content,R.drawable.ic_event,dates.size()==1?"Add to calendar \u00b7 "+dates.get(0).when:"Add "+dates.size()+" dates to calendar",()->{d[0].dismiss();messageToCalendar(m,c);});
-        if(!plain.isEmpty())sheetItem(content,R.drawable.ic_copy,translated?"Copy original":"Copy text",()->{d[0].dismiss();getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Message",plain));});
-        sheetItem(content,R.drawable.ic_send,"Forward",()->{d[0].dismiss();forward(java.util.Collections.singletonList(m));});
-        sheetItem(content,R.drawable.ic_star,starred.has(mid)?"Unstar":"Star",()->{d[0].dismiss();starred.toggle(m);renderMessages(false);});
+        tile(later,R.drawable.ic_event,dates.size()>1?dates.size()+" dates":"Calendar",dates.isEmpty()?"Add to calendar":dates.size()==1?"Add to calendar \u00b7 "+dates.get(0).when:"Add "+dates.size()+" dates to calendar",
+            dates.isEmpty()?0:lit,()->{d[0].dismiss();messageToCalendar(m,c);});
+        TaskApps.App taskApp=TaskApps.chosen(this);
+        tile(later,R.drawable.ic_task,"Task",taskApp==null?"Create task":"Create task in "+taskApp.app,0,()->{d[0].dismiss();createTask(m,c);});
+        String[] noteTo=c==null?null:noteTarget(m,c);boolean notable=noteTo!=null&&!noteTo[0].isEmpty()&&(!plain.isEmpty()||!PairedProtocol.media(m).isEmpty());
+        if(notable){String what=noteWhat(m),these=what.endsWith("s")?"these ":"this ";
+            tile(later,R.drawable.ic_notes,"Note","New note about "+noteTo[1]+" with "+these+what,0,()->{d[0].dismiss();messageToNote(m,c,false);});}
+        fillTiles(everyday);fillTiles(later);gap(content,4);
+        String code=PairedProtocol.outgoing(m,c)?"":ChatText.oneTimeCode(typed);if(!code.isEmpty())sheetItem(content,R.drawable.ic_key,"Copy code "+code,()->{d[0].dismiss();copyCode(code);});
         boolean pinnedHere=pins.has(chatId,mid);
         sheetItem(content,R.drawable.ic_pin,pinnedHere?"Unpin":"Pin to top",()->{d[0].dismiss();
             if(pinnedHere)pins.unpin(chatId,mid);else if(pins.pin(chatId,mid,pinText(m),PairedProtocol.time(m)))toast("Up to "+ChatPins.MAX+" pins per chat: the oldest was unpinned.");
@@ -1766,16 +1779,8 @@ public class PairedActivity extends Activity {
             if(kind.equals("image")||kind.equals("video"))sheetItem(content,R.drawable.ic_copy,"Copy "+what+number,()->{d[0].dismiss();copyToClipboard("",java.util.Collections.singletonList(media));});
             sheetItem(content,R.drawable.ic_download,"Save "+what+number,()->{d[0].dismiss();withFile(media,"Downloading…",file->saveToPhone(file,media));});
             sheetItem(content,R.drawable.ic_open,"Share "+what+number,()->{d[0].dismiss();withFile(media,"Downloading…",file->share(file,media));});}
-        // Keeping it: in your notes about them, or a reminder.
-        String[] noteTo=c==null?null:noteTarget(m,c);
-        if(noteTo!=null&&!noteTo[0].isEmpty()&&(!plain.isEmpty()||!PairedProtocol.media(m).isEmpty())){String what=noteWhat(m),these=what.endsWith("s")?"these ":"this ";
-            sheetItem(content,R.drawable.ic_notes,"Add to notes",()->{d[0].dismiss();messageToNote(m,c,false);}).setContentDescription("New note about "+noteTo[1]+" with "+these+what);
-            if(new Notes(this).has(noteTo[0]))sheetItem(content,R.drawable.ic_notes,"Add to an existing note",()->{d[0].dismiss();messageToNote(m,c,true);});}
-        JSONObject reminder=Reminders.forMessage(this,mid);
-        sheetItem(content,R.drawable.ic_bell,reminder==null?"Remind me":"Reminder "+separatorStamp(reminder.optLong("at"))+" · change",()->{d[0].dismiss();remindMenu(m);});
-        TaskApps.App taskApp=TaskApps.chosen(this);
-        sheetItem(content,R.drawable.ic_task,taskApp==null?"Create task":"Create task in "+taskApp.app,()->{d[0].dismiss();createTask(m,c);});
-        if(dates.isEmpty())sheetItem(content,R.drawable.ic_event,"Add to calendar",()->{d[0].dismiss();messageToCalendar(m,c);});
+        // A note you already have about them can take it too.
+        if(notable&&new Notes(this).has(noteTo[0]))sheetItem(content,R.drawable.ic_notes,"Add to an existing note",()->{d[0].dismiss();messageToNote(m,c,true);});
         // The rest.
         if(!reactors.isEmpty())sheetItem(content,R.drawable.ic_people,"See who reacted",()->{d[0].dismiss();reactionSheet(m,c);});
         sheetItem(content,R.drawable.ic_check,"Select messages",()->{d[0].dismiss();startSelecting(m);});
@@ -1811,6 +1816,18 @@ public class PairedActivity extends Activity {
         ImageView i=new ImageView(this);i.setImageResource(icon);i.setImageTintList(ColorStateList.valueOf(red?danger:muted));r.addView(i,new LinearLayout.LayoutParams(dp(22),dp(22)));
         TextView t=text(label,17,red?danger:ink,false);t.setPadding(dp(18),0,dp(4),0);r.addView(t,new LinearLayout.LayoutParams(0,-2,1));
         pressable(r);r.setContentDescription(label);r.setOnClickListener(v->action.run());parent.addView(r,new LinearLayout.LayoutParams(-1,-2));return r;}
+    /** A row of up to four buttons for a sheet: an icon in a circle over a short name. */
+    private LinearLayout tileRow(LinearLayout parent){LinearLayout r=row();r.setPadding(0,dp(4),0,dp(4));parent.addView(r,new LinearLayout.LayoutParams(-1,-2));return r;}
+    /** One button: the short name shows, the full one ("Copy text") is what's read out. Lit (a color, else 0) for a state it's in. */
+    private LinearLayout tile(LinearLayout row,int icon,String name,String description,int lit,Runnable action){
+        LinearLayout t=vertical();t.setGravity(Gravity.CENTER_HORIZONTAL);t.setPadding(0,dp(6),0,dp(6));
+        ImageView i=new ImageView(this);i.setImageResource(icon);i.setImageTintList(ColorStateList.valueOf(lit!=0?lit:ink));i.setPadding(dp(13),dp(13),dp(13),dp(13));i.setBackground(oval(surface));
+        t.addView(i,new LinearLayout.LayoutParams(dp(50),dp(50)));
+        TextView n=text(name,13,lit!=0?lit:muted,false);n.setGravity(Gravity.CENTER);n.setSingleLine(true);n.setEllipsize(TextUtils.TruncateAt.END);n.setPadding(dp(2),dp(6),dp(2),0);
+        t.addView(n,new LinearLayout.LayoutParams(-1,-2));
+        pressable(t);t.setContentDescription(description);t.setOnClickListener(v->action.run());row.addView(t,new LinearLayout.LayoutParams(0,-2,1));return t;}
+    /** Rows with fewer than four buttons keep them in the same columns as a full row. */
+    private void fillTiles(LinearLayout row){while(row.getChildCount()<4)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));}
     private TextView sheetAction(LinearLayout parent,String label,Runnable action){TextView t=text(label,17,ink,false);t.setPadding(dp(8),dp(14),dp(8),dp(14));
         pressable(t);t.setOnClickListener(v->action.run());parent.addView(t,new LinearLayout.LayoutParams(-1,-2));return t;}
     /** Choices in a panel from the bottom of the screen, in place of Android's plain list dialog. Delete and block are shown in red. */

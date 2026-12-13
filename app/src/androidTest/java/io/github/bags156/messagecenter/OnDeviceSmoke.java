@@ -1767,9 +1767,12 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(waitUntil(()->onScreen("Reply")!=null,3000),"Holding a message didn't open its menu");
             // Every action, by its short name (the sheet may scroll, so it's looked for in the whole menu, not just what's showing).
             android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
-            for(String item:new String[]{"Reply","Copy text","Forward","Star","Pin to top","Translate","Select text","Remind me","Create task","Add to calendar","Select messages","Details","Delete"}){boolean found=false;
+            for(String item:new String[]{"Reply","Copy","Forward","Star","Remind","Calendar","Task","Pin to top","Translate","Select text","Select messages","Details","Delete"}){boolean found=false;
                 for(android.view.accessibility.AccessibilityNodeInfo n:root.findAccessibilityNodeInfosByText(item))if(n.getText()!=null&&item.contentEquals(n.getText()))found=true;
                 check(found,"The message menu is missing "+item);}
+            // It fits: the whole menu shows without scrolling (Delete, at the bottom, is on screen).
+            check(onScreen("Delete")!=null,"The message menu still needs scrolling to reach Delete");
+            shoot("shot-message-menu-tidy");
             // Task apps on this phone are found without trouble, and a message makes a task with who sent it.
             java.util.List<TaskApps.App> taskApps=TaskApps.installed(ctx),anyApps=TaskApps.anyApp(ctx);note("PROBE task apps: "+taskApps.size()+" of "+anyApps.size()+" that take text");
             check(TaskApps.task("Bring chairs","Message","Riley","")[1].contains("— Riley"),"A task doesn't say who sent the message");
@@ -1805,7 +1808,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             // Holding it: adding both comes first.
             JSONObject m,c;try(PairedStore store=new PairedStore(ctx)){m=store.message("dd-1");c=store.chat("dates-check");}
             onMainCall(()->method("messageSheet",JSONObject.class).invoke(a,m));
-            check(waitUntil(()->onScreen("Add 2 dates to calendar")!=null,3000),"Holding a message with two trips doesn't offer adding both dates");
+            check(waitUntil(()->onScreen("2 dates")!=null,3000),"Holding a message with two trips doesn't offer adding both dates");
             shoot("shot-dates-menu");
             getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);Thread.sleep(400);
             // Add to calendar: one row each, named for where.
