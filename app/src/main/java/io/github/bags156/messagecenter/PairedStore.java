@@ -64,6 +64,18 @@ final class PairedStore extends SQLiteOpenHelper {
         }
         return out;
     }
+    /**
+     * Messages whose stored data has any of these bits of text (lowercase), newest first: the rough cut
+     * that forgiving search (SearchMatch) then scores on the messages' words.
+     */
+    synchronized List<JSONObject> searchAny(List<String> fragments,int max) {
+        List<JSONObject> out=new ArrayList<>();if(fragments.isEmpty())return out;
+        StringBuilder where=new StringBuilder();String[] args=new String[fragments.size()];
+        for(int i=0;i<fragments.size();i++){if(i>0)where.append(" OR ");where.append("lower(data) LIKE ? ESCAPE '\\'");
+            args[i]="%"+fragments.get(i).replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%";}
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT data FROM items WHERE "+where+" ORDER BY time DESC LIMIT "+max,args)){while(c.moveToNext())out.add(json(c.getString(0)));}
+        return out;
+    }
     /** The message an attachment came in, by its media ID (a LIKE narrows the rows; the match is on the attachment itself). */
     synchronized JSONObject messageWithMedia(String mediaID) {
         if(mediaID==null||mediaID.isEmpty())return null;String like="%"+mediaID.replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%";
@@ -145,11 +157,12 @@ final class PairedStore extends SQLiteOpenHelper {
     /** The chat as saved, when it came from chats(); otherwise its text now. */
     String savedText(JSONObject chat){String text=saved.get(chat);return text!=null?text:chat.toString();}
     synchronized List<JSONObject> chats(String query,int folder) {
-        List<JSONObject> out=new ArrayList<>();String q=query.toLowerCase(java.util.Locale.ROOT);
+        // A chat matches when every word typed is found in its name or latest words (in any order, forgivingly).
+        List<JSONObject> out=new ArrayList<>();String q=query.trim();SearchMatch words=q.isEmpty()?null:SearchMatch.of(q);
         try(Cursor c=getReadableDatabase().rawQuery("SELECT id,data FROM chats WHERE folder=? ORDER BY updated DESC",new String[]{String.valueOf(folder)})) {
             while(c.moveToNext()) {String id=c.getString(0),text=c.getString(1);Object[] hit=parsed.get(id);JSONObject o;
                 if(hit!=null&&text.equals(hit[0]))o=(JSONObject)hit[1];else{o=json(text);parsed.put(id,new Object[]{text,o});}saved.put(o,text);String title=PairedProtocol.title(o),preview=PairedProtocol.string(o.optJSONObject("latestMessage"),"displayContent");
-                if(q.isEmpty() || (title+" "+preview).toLowerCase(java.util.Locale.ROOT).contains(q))out.add(o);}
+                if(words==null || words.chatMatches(title+" "+preview))out.add(o);}
         }return out;
     }
     /** A history request cannot overwrite a live update received since it started. */

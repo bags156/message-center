@@ -1,5 +1,7 @@
-Message Center 1.5.142.
+Message Center 1.5.143.
 
-- Fixed: you couldn't react to a message that's just a link, or to a link preview. Holding them opened a link-only menu with no reactions. Now holding a link opens the usual message menu: reactions on top, then the link's options (Open, Copy, Share; or Call/Text for numbers and Email for addresses), then Reply and the rest.
+- Smarter search. Words can be in any order ("island big"). The start of a word is enough ("kaua"). Plurals and -ing/-ed forms match ("flights" finds "flight"). One typo is forgiven in longer words ("resturant"). Accents and apostrophes don't matter. "Dates", "link", "address", "photo", "price" or "number" find messages that contain one ("hawaii dates" finds "Hawaii works for us June 3–10"). Translated text, the chat's name and who sent a message also count. Results that have everything you typed come first, then "Closest matches" with one word missing. The chat list matches names by their words, too. No more "No chats with that name" while message results are still coming.
+- Dates without a time are understood: "May 21-28", "May28-30", "June 3 to 10", "May 30 – June 2", "6/3-6/10", "the 21st of May". They're tappable in the bubble, and Add to calendar makes them whole-day events named for what they're for: "May 21-28 Big Island, and Kauai May28-30" gives Big Island (May 21–28) and Kauai (May 28–30). When a message has dates, Add to calendar moves near the top of the hold menu and says when ("Add 2 dates to calendar"). With several dates you pick from a list that stays open, so you can add each one. "Dinner Friday at 6" is now titled "Dinner with …".
+- The hold menu says "Create task in Tasks" instead of "Create task in Tasks · Create Task".
 
 Update through Obtainium over the existing app. Your pairing, messages and settings are retained.
