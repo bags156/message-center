@@ -64,6 +64,17 @@ final class SavedTranslations extends SQLiteOpenHelper {
     }
 
     /** A chat's saved translations, by message. */
+    /** Translations with any of these bits of text (lowercase): message ID → translated text, so search finds messages by their translation too. */
+    static Map<String, String> matching(Context c, java.util.List<String> fragments, int limit) {
+        Map<String, String> out = new java.util.HashMap<>();
+        if (fragments == null || fragments.isEmpty()) return out;
+        StringBuilder where = new StringBuilder(); String[] args = new String[fragments.size()];
+        for (int i = 0; i < fragments.size(); i++) { if (i > 0) where.append(" OR "); where.append("lower(text) LIKE ?"); args[i] = "%" + fragments.get(i).replace("%", "").replace("_", "") + "%"; }
+        try (Cursor cur = db(c).getReadableDatabase().rawQuery("SELECT message,text FROM translations WHERE " + where + " LIMIT " + limit, args)) {
+            while (cur.moveToNext()) out.put(cur.getString(0), cur.getString(1));
+        } catch (Exception ignored) {}
+        return out;
+    }
     static Map<String, Saved> forChat(Context c, String chat) {
         Map<String, Saved> out = new LinkedHashMap<>();
         try (Cursor q = db(c).getReadableDatabase().rawQuery("SELECT message,text,source,target,words,original,automatic,engine FROM translations WHERE chat=? ORDER BY saved", new String[]{chat})) {

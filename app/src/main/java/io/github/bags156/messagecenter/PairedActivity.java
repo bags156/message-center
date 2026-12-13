@@ -511,7 +511,9 @@ public class PairedActivity extends Activity {
         List<JSONObject> promos=new ArrayList<>();
         if(promoOnly){List<JSONObject> only=new ArrayList<>();for(JSONObject c:chats)if(promotion(c))only.add(c);chats=only;}
         else if(folder==1&&!unknownOnly&&!needsReplyOnly&&!unreadOnly&&query.trim().isEmpty()&&promotionsSeparate()){for(JSONObject c:chats)if(promotion(c))promos.add(c);chats.removeAll(promos);}
-        if(chats.isEmpty()&&promos.isEmpty()&&!filtering){TextView empty=text(PairedService.ready()?(query.isEmpty()?(unreadOnly?"No unread conversations.":needsReplyOnly?"All caught up in your synced conversations.":promoOnly?"No promotions.":"No conversations here yet."):"No chats with that name."):"Your conversations will appear once the connection is ready.",15,muted,false);
+        noChatHits=chats.isEmpty()&&promos.isEmpty();
+        // While searching, an empty chat list says nothing: the message results below speak for it.
+        if(chats.isEmpty()&&promos.isEmpty()&&!filtering&&query.trim().isEmpty()){TextView empty=text(PairedService.ready()?(query.isEmpty()?(unreadOnly?"No unread conversations.":needsReplyOnly?"All caught up in your synced conversations.":promoOnly?"No promotions.":"No conversations here yet."):"No chats with that name."):"Your conversations will appear once the connection is ready.",15,muted,false);
             empty.setGravity(Gravity.CENTER);empty.setPadding(dp(24),dp(48),dp(24),dp(24));items.addView(empty);}
         Perf.end("inbox: read",perf);perf=Perf.start();
         if(autoReplyActive())items.addView(autoReplyBanner());
@@ -1366,7 +1368,7 @@ public class PairedActivity extends Activity {
             for(int[] r:places){if(sp.getSpans(r[0],r[1],URLSpan.class).length>0)continue;String where=sp.subSequence(r[0],r[1]).toString();
                 sp.setSpan(new ClickableSpan(){@Override public void onClick(View w){openPlace(where);}@Override public void updateDrawState(TextPaint ds){ds.setColor(linkColor);ds.setUnderlineText(true);}},r[0],r[1],Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);}
             text.setText(sp);text.setHighlightColor(Color.TRANSPARENT);text.setMovementMethod(LinkMovementMethod.getInstance());text.setOnLongClickListener(v->{messageSheet(m);return true;});}
-        // Tracking numbers, flights, and "Friday at 6" are tappable too.
+        // Tracking numbers, flights, "Friday at 6" and "May 21-28" are tappable too.
         List<SmartText.Hit> smart=scan.smart;
         if(!smart.isEmpty()){Spannable sp=text.getText() instanceof Spannable?(Spannable)text.getText():new SpannableString(text.getText());int linkColor=outgoing?theme.onBubble(dark):ink;boolean added=false;
             for(SmartText.Hit h:smart){if(sp.getSpans(h.start,h.end,URLSpan.class).length>0||sp.getSpans(h.start,h.end,ClickableSpan.class).length>0)continue;added=true;
@@ -1726,6 +1728,9 @@ public class PairedActivity extends Activity {
         // Everyday.
         sheetItem(content,R.drawable.ic_undo,"Reply",()->{d[0].dismiss();startReply(m);});
         String code=PairedProtocol.outgoing(m,c)?"":ChatText.oneTimeCode(typed);if(!code.isEmpty())sheetItem(content,R.drawable.ic_key,"Copy code "+code,()->{d[0].dismiss();copyCode(code);});
+        // Dates in it ("May 21-28"): adding them comes first, saying when.
+        List<CalendarDraft> dates=calendarDrafts(m,c);
+        if(!dates.isEmpty())sheetItem(content,R.drawable.ic_event,dates.size()==1?"Add to calendar \u00b7 "+dates.get(0).when:"Add "+dates.size()+" dates to calendar",()->{d[0].dismiss();messageToCalendar(m,c);});
         if(!plain.isEmpty())sheetItem(content,R.drawable.ic_copy,translated?"Copy original":"Copy text",()->{d[0].dismiss();getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Message",plain));});
         sheetItem(content,R.drawable.ic_send,"Forward",()->{d[0].dismiss();forward(java.util.Collections.singletonList(m));});
         sheetItem(content,R.drawable.ic_star,starred.has(mid)?"Unstar":"Star",()->{d[0].dismiss();starred.toggle(m);renderMessages(false);});
@@ -1769,8 +1774,8 @@ public class PairedActivity extends Activity {
         JSONObject reminder=Reminders.forMessage(this,mid);
         sheetItem(content,R.drawable.ic_bell,reminder==null?"Remind me":"Reminder "+separatorStamp(reminder.optLong("at"))+" · change",()->{d[0].dismiss();remindMenu(m);});
         TaskApps.App taskApp=TaskApps.chosen(this);
-        sheetItem(content,R.drawable.ic_task,taskApp==null?"Create task":"Create task in "+taskApp.label,()->{d[0].dismiss();createTask(m,c);});
-        sheetItem(content,R.drawable.ic_event,"Add to calendar",()->{d[0].dismiss();messageToCalendar(m,c);});
+        sheetItem(content,R.drawable.ic_task,taskApp==null?"Create task":"Create task in "+taskApp.app,()->{d[0].dismiss();createTask(m,c);});
+        if(dates.isEmpty())sheetItem(content,R.drawable.ic_event,"Add to calendar",()->{d[0].dismiss();messageToCalendar(m,c);});
         // The rest.
         if(!reactors.isEmpty())sheetItem(content,R.drawable.ic_people,"See who reacted",()->{d[0].dismiss();reactionSheet(m,c);});
         sheetItem(content,R.drawable.ic_check,"Select messages",()->{d[0].dismiss();startSelecting(m);});
@@ -1792,7 +1797,7 @@ public class PairedActivity extends Activity {
      */
     void chooseTaskApp(Runnable then){chooseTaskApp(TaskApps.installed(this),true,then);}
     void chooseTaskApp(List<TaskApps.App> apps,boolean tasksOnly,Runnable then){List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
-        for(TaskApps.App a:apps){labels.add(a.label);actions.add(()->{TaskApps.choose(this,a);toast("Tasks go to "+a.label+". Change it in Settings › Messages › Tasks.");if(then!=null)then.run();else refreshAfterSetting();});}
+        for(TaskApps.App a:apps){labels.add(a.label);actions.add(()->{TaskApps.choose(this,a);toast("Tasks go to "+a.app+". Change it in Settings › Messages › Tasks.");if(then!=null)then.run();else refreshAfterSetting();});}
         if(tasksOnly){labels.add(apps.isEmpty()?"No task app found · choose any app…":"Another app…");actions.add(()->chooseTaskApp(TaskApps.anyApp(this),false,then));}
         else if(apps.isEmpty()){toast("No app on this phone takes text. Install a task app (like Google Tasks, Todoist or TickTick).");return;}
         menuSheet(tasksOnly?"Create tasks in":"Create tasks in another app",labels,actions);}
@@ -3427,6 +3432,8 @@ public class PairedActivity extends Activity {
     // ---- 0.7: swipes, jump to latest, codes, jumbo emoji, details, starred, media, search, scheduling ----
     private Starred starred;private TextView jumpButton;private int newWhileAway;private long newestSeenTime;
     String searchedFor="";private List<JSONObject> searchHits=new ArrayList<>();private int searchGeneration;
+    /** How many of the search hits have everything typed (the rest are the closest matches); whether no chat names matched either. */
+    private int searchFull;private boolean noChatHits;
 
     /** How far the chat slides left to show the times: the time's own width plus the list's edge margin. */
     static final int TIME_REVEAL_DP=84,TIME_LABEL_DP=72,LIST_EDGE_DP=12;
@@ -3620,15 +3627,31 @@ public class PairedActivity extends Activity {
     /** Inbox search also finds messages (not just chat names), searched in the background as you type. */
     private void renderMessageHits(){if(items==null)return;SmartText.Search f=SmartText.parseSearch(query);boolean filters=SmartText.hasFilters(f);
         if(f.text.trim().length()<2&&!filters){searchedFor="";searchHits.clear();return;}String q=query;
-        if(!q.equals(searchedFor)){int g=++searchGeneration;decoder.execute(()->{List<JSONObject> hits=searchMessages(f,60);ui.post(()->{if(g!=searchGeneration)return;searchedFor=q;searchHits=hits;if(screen.equals("inbox")&&query.equals(q))renderInbox();});});return;}
-        if(searchHits.isEmpty()){if(filters){TextView none=text("No messages match.",15,muted,false);none.setGravity(Gravity.CENTER);none.setPadding(dp(24),dp(32),dp(24),dp(24));items.addView(none);}return;}
-        items.addView(sectionLabel("Messages"));for(JSONObject m:searchHits)items.addView(messageResult(m,true));}
-    /** Words plus filters: from:name, has:photo, has:link, last:7d. */
-    private List<JSONObject> searchMessages(SmartText.Search f,int max){long since=f.days>0?System.currentTimeMillis()-f.days*86_400_000L:0;
-        List<JSONObject> candidates=f.text.trim().length()>=2?store.searchAll(f.text,2000):store.recent(4000,since);List<JSONObject> out=new ArrayList<>();
-        if(f.text.trim().length()>=2)candidates=withPictureHits(candidates,f.text,"",2000);
+        if(!q.equals(searchedFor)){int g=++searchGeneration;decoder.execute(()->{int[] full={0};List<JSONObject> hits=searchMessages(f,60,full);ui.post(()->{if(g!=searchGeneration)return;searchedFor=q;searchHits=hits;searchFull=full[0];if(screen.equals("inbox")&&query.equals(q))renderInbox();});});return;}
+        if(searchHits.isEmpty()){if(filters||noChatHits){TextView none=text(filters?"No messages match.":"Nothing matches \u201c"+f.text.trim()+"\u201d.",15,muted,false);none.setGravity(Gravity.CENTER);none.setPadding(dp(24),dp(32),dp(24),dp(24));items.addView(none);}return;}
+        // Everything typed first; then the closest (one word short), so a near miss still turns something up.
+        if(searchFull>0)items.addView(sectionLabel("Messages"));
+        for(int i=0;i<searchHits.size();i++){if(i==searchFull)items.addView(sectionLabel(searchFull>0?"Closest matches":"Closest matches (not every word)"));items.addView(messageResult(searchHits.get(i),true));}}
+    /**
+     * Words plus filters (from:name, has:photo, has:link, last:7d). The words are found forgivingly
+     * (SearchMatch: any order, word starts, plain forms, one slip, "dates" for any date, in the message,
+     * its translation, the chat's name or who sent it). Best first: everything typed, then one word short.
+     * full[0] is set to how many have everything.
+     */
+    private List<JSONObject> searchMessages(SmartText.Search f,int max,int[] full){long since=f.days>0?System.currentTimeMillis()-f.days*86_400_000L:0;
+        SearchMatch words=SearchMatch.of(f.text);int terms=words.terms();List<String> fragments=words.fragments();
+        // Words in photos and voice messages (as typed) first: those copies carry what was read or heard.
+        List<JSONObject> candidates=new ArrayList<>();Set<String> have=new HashSet<>(),inPictures=new HashSet<>();
+        if(f.text.trim().length()>=2)for(JSONObject m:withPictureHits(new ArrayList<>(),f.text,"",200)){String id=m.optString("messageID");if(have.add(id)){inPictures.add(id);candidates.add(m);}}
+        for(JSONObject m:terms==0||words.onlyKinds()?store.recent(4000,since):store.searchAny(fragments,3000))if(have.add(m.optString("messageID")))candidates.add(m);
+        // A slip ("kuaai" for Kauai) isn't in that rough cut: when it finds little, the newest messages are scored as well.
+        if(terms>0&&!words.onlyKinds()&&candidates.size()<50)for(JSONObject m:store.recent(3000,since))if(have.add(m.optString("messageID")))candidates.add(m);
+        // Found by their translation, too.
+        Map<String,String> translated=terms==0?new HashMap<>():SavedTranslations.matching(this,fragments,500);
+        for(String id:translated.keySet())if(!have.contains(id)){JSONObject m=store.message(id);if(m!=null){candidates.add(m);have.add(id);}}
+        long now=System.currentTimeMillis();java.util.TimeZone zone=java.util.TimeZone.getDefault();boolean kinds=words.anyKinds();List<Object[]> scored=new ArrayList<>();
         Map<String,JSONObject> chats=new HashMap<>();String from=f.from.toLowerCase(Locale.ROOT);
-        for(JSONObject m:candidates){if(out.size()>=max)break;if(since>0&&PairedProtocol.time(m)<since)continue;
+        for(JSONObject m:candidates){if(since>0&&PairedProtocol.time(m)<since)continue;
             if(f.photo){boolean pic=false;for(JSONObject a:PairedProtocol.media(m)){String k=PairedProtocol.mediaKind(a);if(k.equals("image")||k.equals("video"))pic=true;}if(!pic)continue;}
             if(f.link&&ChatText.firstUrl(PairedProtocol.text(m)).isEmpty())continue;
             if(!from.isEmpty()){String cid=m.optString("conversationID");JSONObject c=chats.computeIfAbsent(cid,store::chat);
@@ -3636,8 +3659,17 @@ public class PairedActivity extends Activity {
                 if(!who.contains(from)&&!chatName.contains(from))continue;}
             if(unreadOnly){JSONObject conversation=chats.computeIfAbsent(m.optString("conversationID"),store::chat);if(conversation==null||!chatSettings.unread(conversation))continue;}
             if(needsReplyOnly){JSONObject conversation=chats.computeIfAbsent(m.optString("conversationID"),store::chat);if(conversation==null||!needsReply(conversation))continue;}
-            out.add(m);}
-        return out;}
+            int score=terms;String id=m.optString("messageID");
+            if(terms>0&&!inPictures.contains(id)){JSONObject c=chats.computeIfAbsent(m.optString("conversationID"),store::chat);String text=PairedProtocol.text(m);
+                String hay=text+" "+translated.getOrDefault(id,"")+" "+(c==null?"":PairedProtocol.title(c))+(PairedProtocol.outgoing(m,c)?"":" "+senderName(m,c));
+                Set<String> has=null;
+                if(kinds){has=SearchMatch.kindsOf(text,now,zone);for(JSONObject a:PairedProtocol.media(m)){String k=PairedProtocol.mediaKind(a);if(k.equals("image"))has.add("photo");else if(k.equals("video"))has.add("video");}}
+                score=words.score(hay,has);if(score<Math.max(1,terms-1))continue;}
+            scored.add(new Object[]{m,score});}
+        scored.sort((a,b)->{int s=Integer.compare((int)b[1],(int)a[1]);return s!=0?s:Long.compare(PairedProtocol.time((JSONObject)b[0]),PairedProtocol.time((JSONObject)a[0]));});
+        List<JSONObject> out=new ArrayList<>();int all=0;
+        for(Object[] s:scored){if(out.size()>=max)break;out.add((JSONObject)s[0]);if((int)s[1]>=terms)all++;}
+        full[0]=all;return out;}
     private void pickFromFilter(EditText search){List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
         for(JSONObject c:InboxOrder.sort(store.chats("",1),chatSettings::pinned)){if(labels.size()>=25)break;String name=PairedProtocol.title(c);String token="from:\""+name+"\"";
             labels.add(name);actions.add(()->{String t=search.getText().toString().replaceAll("from:(\"[^\"]*\"|\\S+)","").trim();String next=(t+" "+token).trim();search.setText(next);search.setSelection(next.length());});}
@@ -3884,17 +3916,47 @@ public class PairedActivity extends Activity {
                 ()->{clip.setPrimaryClip(ClipData.newPlainText("Tracking number",h.value));toast("Copied");},()->messageSheet(m)));return true;});
         line.addView(card,new LinearLayout.LayoutParams(Math.round(getResources().getDisplayMetrics().widthPixels*0.66f),-2));return line;}
     /** The event to finish in your calendar app: when, a title, and notes. */
-    static Intent calendarEvent(long start,long end,String title,String notes){
-        return new Intent(Intent.ACTION_INSERT).setData(android.provider.CalendarContract.Events.CONTENT_URI)
+    static Intent calendarEvent(long start,long end,String title,String notes){return calendarEvent(start,end,title,notes,false);}
+    /** Whole days (allDay): start and end are noon on the first and last day, so no time zone moves them to another date. */
+    static Intent calendarEvent(long start,long end,String title,String notes,boolean allDay){
+        Intent add=new Intent(Intent.ACTION_INSERT).setData(android.provider.CalendarContract.Events.CONTENT_URI)
             .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME,start).putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME,end)
-            .putExtra(android.provider.CalendarContract.Events.TITLE,title).putExtra(android.provider.CalendarContract.Events.DESCRIPTION,notes);}
-    /** Hold a message → Add to calendar: at the day and time it mentions (else the next whole hour), titled after the chat, the message as notes. */
-    void messageToCalendar(JSONObject m,JSONObject c){
-        CalendarDraft e=CalendarDraft.of(PairedProtocol.text(m),c==null?"":PairedProtocol.title(c),System.currentTimeMillis(),java.util.TimeZone.getDefault());
-        openCalendar(calendarEvent(e.start,e.end,e.title,e.notes));}
+            .putExtra(android.provider.CalendarContract.Events.TITLE,title).putExtra(android.provider.CalendarContract.Events.DESCRIPTION,notes);
+        if(allDay)add.putExtra(android.provider.CalendarContract.EXTRA_EVENT_ALL_DAY,true);
+        return add;}
+    static Intent calendarEvent(CalendarDraft e){return calendarEvent(e.start,e.end,e.title,e.notes,e.allDay);}
+    /** The dates a message mentions, as events ("Friday" being the one after it was sent). */
+    List<CalendarDraft> calendarDrafts(JSONObject m,JSONObject c){long sent=PairedProtocol.time(m);
+        return CalendarDraft.all(PairedProtocol.text(m),c==null?"":PairedProtocol.title(c),sent>0?sent:System.currentTimeMillis(),java.util.TimeZone.getDefault());}
+    /**
+     * Hold a message → Add to calendar: the date it mentions ("Friday at 6" for an hour, "May 21-28" as whole
+     * days, named for what it's for); several → a list to add each from; none → the next whole hour.
+     */
+    void messageToCalendar(JSONObject m,JSONObject c){List<CalendarDraft> found=calendarDrafts(m,c);
+        if(found.size()==1){openCalendar(calendarEvent(found.get(0)));return;}
+        CalendarDraft blank=CalendarDraft.nextHour(PairedProtocol.text(m),c==null?"":PairedProtocol.title(c),System.currentTimeMillis(),java.util.TimeZone.getDefault());
+        if(found.isEmpty()){openCalendar(calendarEvent(blank));return;}
+        // One row each (what, then when). The list stays up, so you come back from your calendar and add the next.
+        LinearLayout content=vertical();Dialog[] d=new Dialog[1];
+        TextView heading=text("Add to calendar",18,ink,true);heading.setPadding(dp(8),0,dp(8),dp(6));content.addView(heading);
+        int tick=chatSettings.theme(chatId).accent(dark);
+        for(CalendarDraft e:found){LinearLayout r=row();r.setPadding(dp(8),dp(12),dp(8),dp(12));r.setGravity(Gravity.CENTER_VERTICAL);
+            ImageView icon=new ImageView(this);icon.setImageResource(R.drawable.ic_event);icon.setImageTintList(ColorStateList.valueOf(muted));r.addView(icon,new LinearLayout.LayoutParams(dp(22),dp(22)));
+            LinearLayout words=vertical();words.setPadding(dp(18),0,dp(8),0);
+            TextView what=text(e.title,17,ink,false);what.setSingleLine(true);what.setEllipsize(TextUtils.TruncateAt.END);words.addView(what);
+            words.addView(text(e.when,14,muted,false));r.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+            TextView added=text("",18,tick,true);r.addView(added);
+            pressable(r);r.setContentDescription("Add "+e.title+", "+e.when);
+            r.setOnClickListener(v->{added.setText("\u2713");r.setContentDescription("Added "+e.title+", "+e.when);openCalendar(calendarEvent(e));});
+            content.addView(r,new LinearLayout.LayoutParams(-1,-2));}
+        sheetItem(content,R.drawable.ic_event,"Another time\u2026",()->{d[0].dismiss();openCalendar(calendarEvent(blank));});
+        d[0]=sheet(content);}
     private void smartTap(SmartText.Hit h,JSONObject m,JSONObject c){
-        if(h.kind.equals("date")){String who=c==null?"":PairedProtocol.title(c);
-            openCalendar(calendarEvent(h.time,h.time+3_600_000L,who.isEmpty()?"Plans":"With "+who,PairedProtocol.text(m)));return;}
+        if(h.kind.equals("date")||h.kind.equals("days")){
+            for(CalendarDraft e:calendarDrafts(m,c))if(e.at==h.start){openCalendar(calendarEvent(e));return;}
+            // The words shown aren't the message's own (a translation): just that day.
+            String who=c==null?"":PairedProtocol.title(c);boolean days=h.kind.equals("days");
+            openCalendar(calendarEvent(h.time,days?h.time:h.time+3_600_000L,who.isEmpty()?"Plans":"With "+who,PairedProtocol.text(m),days));return;}
         String url=h.kind.equals("flight")?SmartText.flightUrl(h):SmartText.trackingUrl(h);
         try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){toast("No browser is installed.");}}
     // Quick replies and @ names: one row of chips above the message box.

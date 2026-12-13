@@ -1738,7 +1738,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             pressText("· Show");check(waitForText("Hide",3000,true),"Show didn't open the transcript");
             check(!tp.getBoolean("audfold|folded",false),"Opening the transcript wasn't remembered");
             // Searchable: search finds the voice message by what was said in it.
-            Object[] hits={null};onMainCall(()->hits[0]=method("searchMessages",SmartText.Search.class,int.class).invoke(a,SmartText.parseSearch("waterfall"),60));
+            Object[] hits={null};onMainCall(()->hits[0]=method("searchMessages",SmartText.Search.class,int.class,int[].class).invoke(a,SmartText.parseSearch("waterfall"),60,new int[1]));
             boolean found=false;for(Object o:(java.util.List<?>)hits[0]){JSONObject h=(JSONObject)o;if("ff-1".equals(h.optString("messageID"))&&h.optString("_transcript").contains("waterfall"))found=true;}
             check(found,"Searching for a word in a transcript didn't find its voice message");
             // The list (and its search) only shows once paired: a stand-in session, as the birthday check uses, removed after.
@@ -1783,6 +1783,43 @@ public final class OnDeviceSmoke extends Instrumentation {
             shoot("shot-message-menu");
             getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);Thread.sleep(400);}
         finally{used.edit().clear().commit();onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("menu-check");}}}
+    /** "May 21-28 Big Island, and Kauai May28-30": found by forgiving search, and both trips go to the calendar as whole days. */
+    private void checkDatesAndSearch(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();String words="May 21-28 Big Island, and Kauai  May28-30";
+        try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'dates-check',name:'Dana Check',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'dd',number:'+15557770166'},fullName:'Dana Check',firstName:'Dana'}]}"));
+            store.message(new JSONObject().put("messageID","dd-1").put("conversationID","dates-check").put("participantID","dd").put("timestamp",(now-60_000L)*1000)
+                .put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",words)))),0,true);}
+        try{
+            // Search: any order, a word's start, a plural, a slip, and "dates" for any date — all with everything typed.
+            for(String q:new String[]{"kauai dates","island big","kaua","big islands","kuaai"}){int[] full={0};Object[] hits={null};
+                onMainCall(()->hits[0]=method("searchMessages",SmartText.Search.class,int.class,int[].class).invoke(a,SmartText.parseSearch(q),60,full));
+                int i=0,at=-1;for(Object o:(java.util.List<?>)hits[0]){if("dd-1".equals(((JSONObject)o).optString("messageID")))at=i;i++;}
+                check(at>=0&&at<full[0],"Searching \""+q+"\" didn't find the message as a full match (at "+at+", "+full[0]+" full of "+i+")");}
+            try(PairedStore store=new PairedStore(ctx)){boolean listed=false;for(JSONObject o:store.chats("check dana",0))if("dates-check".equals(o.optString("conversationID")))listed=true;
+                check(listed,"The chat list's search doesn't match a name by its words in any order");}
+            // The bubble: both dates tappable.
+            onMainCall(()->method("thread",String.class).invoke(a,"dates-check"));waitForIdleSync();
+            check(waitUntil(()->textStarting(a.getWindow().getDecorView(),"May 21-28")!=null,5000),"The dates message isn't in the chat");
+            Object[] links={0};onMainCall(()->{android.widget.TextView t=textStarting(a.getWindow().getDecorView(),"May 21-28");CharSequence cs=t.getText();
+                if(cs instanceof android.text.Spanned){android.text.Spanned sp=(android.text.Spanned)cs;links[0]=sp.getSpans(0,sp.length(),android.text.style.ClickableSpan.class).length;}return null;});
+            check((int)links[0]>=2,"The two dates in the bubble aren't tappable ("+links[0]+" links)");
+            // Holding it: adding both comes first.
+            JSONObject m,c;try(PairedStore store=new PairedStore(ctx)){m=store.message("dd-1");c=store.chat("dates-check");}
+            onMainCall(()->method("messageSheet",JSONObject.class).invoke(a,m));
+            check(waitUntil(()->onScreen("Add 2 dates to calendar")!=null,3000),"Holding a message with two trips doesn't offer adding both dates");
+            shoot("shot-dates-menu");
+            getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);Thread.sleep(400);
+            // Add to calendar: one row each, named for where.
+            onMainCall(()->method("messageToCalendar",JSONObject.class,JSONObject.class).invoke(a,m,c));
+            check(waitUntil(()->onScreen("Big Island")!=null&&onScreen("Kauai")!=null,3000),"Add to calendar doesn't list Big Island and Kauai");
+            shoot("shot-dates-choices");
+            getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);Thread.sleep(400);
+            // Whole days, from the 21st to the 28th.
+            java.util.List<CalendarDraft> drafts=CalendarDraft.all(words,"Dana Check",now,java.util.TimeZone.getDefault());
+            android.content.Intent add=PairedActivity.calendarEvent(drafts.get(0));java.util.Calendar from=java.util.Calendar.getInstance(),to=java.util.Calendar.getInstance();
+            from.setTimeInMillis(add.getLongExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME,0));to.setTimeInMillis(add.getLongExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME,0));
+            check(add.getBooleanExtra(android.provider.CalendarContract.EXTRA_EVENT_ALL_DAY,false)&&from.get(java.util.Calendar.DAY_OF_MONTH)==21&&to.get(java.util.Calendar.DAY_OF_MONTH)==28&&"Big Island".equals(add.getStringExtra(android.provider.CalendarContract.Events.TITLE)),
+                "The Big Island event isn't whole days May 21–28 ("+from.getTime()+" – "+to.getTime()+")");}
+        finally{onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("dates-check");}}}
     /** Screen bounds of the first node showing each text, once two reads 150 ms apart agree (nothing still moving); null if one is missing. */
     private android.graphics.Rect[] settledBounds(String[] texts,long timeoutMs)throws Exception{
         long end=System.currentTimeMillis()+timeoutMs;android.graphics.Rect[] last=null;
@@ -3548,6 +3585,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkVoiceOffScreen((PairedActivity)activity);
         checkTranscriptFold((PairedActivity)activity);
         checkMessageMenu((PairedActivity)activity);
+        checkDatesAndSearch((PairedActivity)activity);
         checkSongPlaying((PairedActivity)activity);
         checkChatReminder((PairedActivity)activity);
         checkSearchClear((PairedActivity)activity);

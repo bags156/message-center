@@ -163,6 +163,8 @@ final class SmartText {
     static List<Hit> all(String text, long now, TimeZone zone) {
         List<Hit> found = new ArrayList<>();
         found.addAll(tracking(text)); found.addAll(flights(text)); found.addAll(dateTimes(text, now, zone));
+        // Days without a time ("May 21-28", "6/3"): whole-day plans.
+        for (DaySpans.Span s : DaySpans.find(text, now, zone)) found.add(new Hit(s.start, s.end, "days", text.substring(s.start, s.end), s.first(zone)));
         found.sort((a, b) -> a.start != b.start ? Integer.compare(a.start, b.start) : Integer.compare(b.end - b.start, a.end - a.start));
         List<Hit> out = new ArrayList<>(); int end = -1;
         for (Hit h : found) if (h.start >= end) { out.add(h); end = h.end; }

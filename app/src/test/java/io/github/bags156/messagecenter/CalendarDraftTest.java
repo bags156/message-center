@@ -21,7 +21,7 @@ public class CalendarDraftTest {
         assertTrue(e.fromMessage);
         assertEquals(at(2026, Calendar.DECEMBER, 11, 18, 0), e.start);
         assertEquals(e.start + 3_600_000L, e.end);
-        assertEquals("With Peyton", e.title);
+        assertEquals("Dinner with Peyton", e.title);
         assertEquals("Dinner Friday at 6?", e.notes);
     }
 
@@ -36,7 +36,11 @@ public class CalendarDraftTest {
         assertEquals(at(2026, Calendar.DECEMBER, 8, 0, 0), CalendarDraft.nextHour(at(2026, Calendar.DECEMBER, 7, 23, 40), ZONE));
     }
 
+    @Test public void aNamedPlanWithoutAChatIsJustItsName() {
+        assertEquals("Lunch", CalendarDraft.of("Lunch tomorrow at noon", "", at(2026, Calendar.DECEMBER, 7, 9, 0), ZONE).title);
+    }
+
     @Test public void noChatNameMeansPlans() {
-        assertEquals("Plans", CalendarDraft.of("Lunch tomorrow at noon", "", at(2026, Calendar.DECEMBER, 7, 9, 0), ZONE).title);
+        assertEquals("Plans", CalendarDraft.of("see you tomorrow at noon", "", at(2026, Calendar.DECEMBER, 7, 9, 0), ZONE).title);
     }
 }

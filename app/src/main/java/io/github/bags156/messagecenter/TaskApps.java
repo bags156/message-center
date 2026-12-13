@@ -26,8 +26,9 @@ final class TaskApps {
 
     /** One task app that can take a new task. */
     static final class App {
-        final ComponentName component; final String label;
-        App(ComponentName component, String label) { this.component = component; this.label = label; }
+        /** The label lists tell apart ("Tasks · Create Task"); the app's own name ("Tasks"). */
+        final ComponentName component; final String label, app;
+        App(ComponentName component, String label, String app) { this.component = component; this.label = label; this.app = app; }
     }
 
     /** Whether a share target looks like a task app: a known one, or one named for tasks, to-dos or reminders. */
@@ -49,7 +50,7 @@ final class TaskApps {
             String label = String.valueOf(r.loadLabel(pm)); String app = String.valueOf(r.activityInfo.applicationInfo.loadLabel(pm));
             if (tasksOnly && !taskLike(pkg, label) && !taskLike(pkg, app)) continue;
             // An app with a share target named for its action ("Add to Tasks") keeps that; otherwise the app's name.
-            out.add(new App(new ComponentName(pkg, r.activityInfo.name), label.equalsIgnoreCase(app) || label.isEmpty() ? app : app + " · " + label));
+            out.add(new App(new ComponentName(pkg, r.activityInfo.name), label.equalsIgnoreCase(app) || label.isEmpty() ? app : app + " · " + label, app));
         }
         if (tasksOnly) out.sort((a, b) -> rank(a.component.getPackageName()) - rank(b.component.getPackageName()));
         else out.sort((a, b) -> a.label.compareToIgnoreCase(b.label));
