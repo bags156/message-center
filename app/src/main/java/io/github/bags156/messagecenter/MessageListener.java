@@ -23,7 +23,7 @@ public final class MessageListener extends NotificationListenerService {
     public static final String GOOGLE_MESSAGES="com.google.android.apps.messaging";
     private static volatile MessageListener connected;
     private final Map<String, StatusBarNotification> active=new ConcurrentHashMap<>();
-    private final ExecutorService writer=Executors.newSingleThreadExecutor();
+    private final ExecutorService writer=CpuUse.one("notif-writer");
     private MessageStore store;
 
     @Override public void onCreate() { super.onCreate(); store=new MessageStore(this); }

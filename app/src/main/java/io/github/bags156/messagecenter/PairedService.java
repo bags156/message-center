@@ -83,13 +83,13 @@ public final class PairedService extends Service {
     private static volatile PairedService current;
     private static volatile String pendingCookies;
     /** The line for loading and checking (swapped for a fresh one if a request gets stuck; see stuckCheck). */
-    private volatile ExecutorService network=Executors.newSingleThreadExecutor();private final ExecutorService events=Executors.newSingleThreadExecutor();
+    private volatile ExecutorService network=CpuUse.one("bridge");private final ExecutorService events=CpuUse.one("events");
     /** Texts go out on their own line, so a slow load or a reconnect never holds up a message you sent. */
-    private final ExecutorService texts=Executors.newSingleThreadExecutor();
+    private final ExecutorService texts=CpuUse.one("texts");
     /** Attachment downloads and uploads run here so a large file never delays sending or loading. */
     /** Downloads: four at a time, in MediaQueue's order (previews, then what's on screen, newest first). */
-    private final java.util.concurrent.ThreadPoolExecutor media=new java.util.concurrent.ThreadPoolExecutor(4,4,30,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.PriorityBlockingQueue<>());
-    private final ExecutorService sending=Executors.newSingleThreadExecutor(),phoneRequests=Executors.newSingleThreadExecutor(),readRequests=Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.ThreadPoolExecutor media=new java.util.concurrent.ThreadPoolExecutor(4,4,30,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.PriorityBlockingQueue<>(),r->new Thread(r,"media"));
+    private final ExecutorService sending=CpuUse.one("sending"),phoneRequests=CpuUse.one("phone-requests"),readRequests=CpuUse.one("read-requests");
     private final Handler main=new Handler(Looper.getMainLooper());
     private final AtomicInteger generation=new AtomicInteger();
     private volatile Client client;
@@ -406,7 +406,7 @@ public final class PairedService extends Service {
     private void stuckCheck(){main.removeCallbacks(stuckCheck);main.postDelayed(stuckCheck,30_000);long since=laneSince;
         if(since==0||System.currentTimeMillis()-since<90_000||opening)return;
         Diagnostics.note("A request to Google was stuck for "+((System.currentTimeMillis()-since)/1000)+" s; starting over");
-        ExecutorService old=network;network=Executors.newSingleThreadExecutor();laneSince=0;old.shutdownNow();syncing=false;
+        ExecutorService old=network;network=CpuUse.one("bridge");laneSince=0;old.shutdownNow();syncing=false;
         ready=false;update("Reconnecting…");network.execute(()->open(null));scheduleAutoReconnect("a request was stuck");}
     private void checkFailed(boolean failed,int token){if(!failed){syncFailures=0;return;}if(generation.get()!=token||!ready)return;
         syncFailures++;Diagnostics.note("A check with Google failed ("+syncFailures+" in a row)");

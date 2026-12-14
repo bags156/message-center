@@ -39,7 +39,7 @@ import java.util.concurrent.Executors;
 final class MarkupEditor {
     interface Done { void done(File edited); }
 
-    private static final ExecutorService work = Executors.newSingleThreadExecutor();
+    private static final ExecutorService work = CpuUse.one("markup");
     private static final int[] COLORS = {0xFFE53935, 0xFFFFFFFF, 0xFF000000, 0xFFFDD835, 0xFF43A047, 0xFF1E88E5, 0xFF8E24AA};
     private static final String DRAW = "Draw", TEXT = "Text", CROP = "Crop";
 

@@ -34,7 +34,7 @@ final class MusicApps {
 
     // What you're waiting on (a song you pasted, an "Open in…" on screen) has its own lane, so it never
     // waits behind the lookups for songs arriving in the background.
-    private static final ExecutorService now = Executors.newFixedThreadPool(2), later = Executors.newSingleThreadExecutor();
+    private static final ExecutorService now = CpuUse.pool("music", 2), later = CpuUse.one("music-later");
     /** Runs on the main thread when an unfinished answer (shown already) has been finished. */
     static volatile Runnable updated;
     private static final Handler main = new Handler(Looper.getMainLooper());

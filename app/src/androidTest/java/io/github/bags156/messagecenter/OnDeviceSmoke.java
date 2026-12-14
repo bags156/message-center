@@ -1786,6 +1786,31 @@ public final class OnDeviceSmoke extends Instrumentation {
             shoot("shot-message-menu");
             getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);Thread.sleep(400);}
         finally{used.edit().clear().commit();onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("menu-check");}}}
+    /**
+     * What the app costs while nothing's happening: processor time by part and frames drawn, sitting on the inbox,
+     * in a chat, and behind another app (handle only). A screen that keeps drawing when nothing changes keeps the
+     * display at its top refresh rate, which is where a phone's battery goes. Fails only on drawing nonstop.
+     */
+    private void probeIdle(PairedActivity a)throws Exception{String pkg=getTargetContext().getPackageName();
+        String[][] places={{"inbox"},{"chat"},{"behind"}};
+        for(String[] place:places){
+            if(place[0].equals("inbox")){onMainCall(()->method("inbox").invoke(a));}
+            else if(place[0].equals("chat")){String id;try(PairedStore store=new PairedStore(getTargetContext())){java.util.List<JSONObject> chats=store.chats("",1);id=chats.isEmpty()?"":chats.get(0).optString("conversationID");}
+                if(id.isEmpty())continue;onMainCall(()->method("thread",String.class).invoke(a,id));}
+            else{getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME);}
+            waitForIdleSync();Thread.sleep(4000);
+            java.util.Map<String,Long> before=CpuUse.byPart();shell("dumpsys gfxinfo "+pkg+" reset");long t0=android.os.SystemClock.elapsedRealtime();
+            Thread.sleep(6000);
+            java.util.Map<String,Long> after=CpuUse.byPart();long took=android.os.SystemClock.elapsedRealtime()-t0;String gfx=shell("dumpsys gfxinfo "+pkg);
+            java.util.regex.Matcher fm=java.util.regex.Pattern.compile("Total frames rendered: (\\d+)").matcher(gfx);int frames=0;while(fm.find())frames+=Integer.parseInt(fm.group(1));
+            java.util.List<String> busy=new java.util.ArrayList<>();long total=after.getOrDefault("",0L)-before.getOrDefault("",0L);
+            java.util.List<java.util.Map.Entry<String,Long>> parts=new java.util.ArrayList<>(after.entrySet());
+            parts.sort((x,y)->Long.compare(y.getValue()-before.getOrDefault(y.getKey(),0L),x.getValue()-before.getOrDefault(x.getKey(),0L)));
+            for(java.util.Map.Entry<String,Long> e:parts){long d=e.getValue()-before.getOrDefault(e.getKey(),0L);if(e.getKey().isEmpty()||d<=0||busy.size()>=6)continue;busy.add(e.getKey()+" "+d+"ms");}
+            note("PROBE idle "+place[0]+": "+total+" ms processor over "+took+" ms ("+(100*total/Math.max(1,took))+"%), "+frames+" frames drawn; "+String.join(", ",busy));
+            check(frames<took/1000*20,"Sitting idle on the "+place[0]+", the app kept drawing ("+frames+" frames in "+took+" ms)");}
+        a.runOnUiThread(()->{});android.content.Intent back=new android.content.Intent(getTargetContext(),PairedActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        getTargetContext().startActivity(back);waitForIdleSync();Thread.sleep(800);onMainCall(()->method("inbox").invoke(a));waitForIdleSync();}
     /** "May 21-28 Big Island, and Kauai May28-30": found by forgiving search, and both trips go to the calendar as whole days. */
     private void checkDatesAndSearch(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();String words="May 21-28 Big Island, and Kauai  May28-30";
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'dates-check',name:'Dana Check',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'dd',number:'+15557770166'},fullName:'Dana Check',firstName:'Dana'}]}"));
@@ -3606,6 +3631,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkEdgePanel((PairedActivity)activity);
         checkCallButton((PairedActivity)activity);
         checkHeldSend();
+        probeIdle((PairedActivity)activity);
         result.putString("stream","MESSAGE_CENTER_SMOKE_PASS: hourly unread pill, five-minute expiry, unread-only inbox; SPEED "+openAndBack+" END_SPEED (voice off screen: "+voiceOffScreen+"), sent text stays put, contact as text, contacts listed once, pins and who's this, emoji picker tabs and search, notes, chat menu sheet, inbox menu sheet, dialog look, settings pages, send while loading, lock screen previews, hold a link, gifs keep playing, sent photos kept, snooze until quiet, bubble steps aside in its open chat, notification privacy, "+speed+", JNI, Keystore, history conflict, ID deduplication, activity launch, bubble chat render with attachments, failed retry, outbox, link, voice transcript, search, code chip, starred, scheduled, preview-only media, location, group events, photo fetch state, placeholder previews, screenshots allowed, backup, addresses, chat background, smart taps, scroll anchoring (chat + inbox), message effects and invisible ink, shared photos/links/files, contact search, voice message cards, sending photos (sized to fit), sending videos (compressed, upright, mono for MMS), iPhone stickers and Genmoji (4:4:4 + monochrome, sandboxed)\n");finish(Activity.RESULT_OK,result);
     }catch(Throwable e){StringBuilder where=new StringBuilder();for(StackTraceElement f:e.getStackTrace())if(f.getClassName().contains("OnDeviceSmoke")&&where.length()<200)where.append(" at ").append(f.getMethodName()).append(':').append(f.getLineNumber());
         result.putString("stream","MESSAGE_CENTER_SMOKE_FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+where+"\n");finish(Activity.RESULT_CANCELED,result);}}

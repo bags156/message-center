@@ -2625,13 +2625,13 @@ public class PairedActivity extends Activity {
     // ---- Attachments ----
     private static final int PICK_MEDIA=41,PICK_FILES=42;
     private static final long MAX_ATTACHMENT=100L<<20,MAX_VIDEO=4L<<30;
-    final java.util.concurrent.ExecutorService decoder=java.util.concurrent.Executors.newFixedThreadPool(2);
+    final java.util.concurrent.ExecutorService decoder=CpuUse.pool("decode",2);
     private final List<Outgoing> outgoing=new ArrayList<>();private String outgoingChat="";
     private LinearLayout attachStrip;private HorizontalScrollView attachScroll;
     /** A file picked to send, copied into this app's cache first. */
     private static final class Outgoing{final File file;final String name,mime;boolean sending,small;volatile PhotoPrep.Ready prepared;volatile String variant="",preparationError="";volatile int preparationToken;volatile boolean preparing;
         Outgoing(File f,String n,String m){file=f;name=n;mime=m;}}
-    private static final java.util.concurrent.ExecutorService photoPreparation=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static final java.util.concurrent.ExecutorService photoPreparation=CpuUse.one("photo-prep");
     String photoQuality(){return PhotoQuality.normalize(getSharedPreferences("paired",MODE_PRIVATE).getString("photo_quality",PhotoQuality.STANDARD));}
     /** Videos have their own Fast / Standard / Full choice (see VideoPlan). */
     String videoQuality(){return PhotoQuality.normalize(getSharedPreferences("paired",MODE_PRIVATE).getString("video_quality",PhotoQuality.STANDARD));}
@@ -3113,7 +3113,7 @@ public class PairedActivity extends Activity {
         attachTile(more,R.drawable.ic_gif,"GIF",()->{d[0].dismiss();gifSheet();});
         content.addView(more,new LinearLayout.LayoutParams(-1,-2));d[0]=sheet(content);}
     // ---- GIFs (GIPHY) ----
-    private static final java.util.concurrent.ExecutorService gifLoads=java.util.concurrent.Executors.newFixedThreadPool(4);
+    private static final java.util.concurrent.ExecutorService gifLoads=CpuUse.pool("gif-load",4);
     /** The open GIF sheet, for the on-device test. */
     Dialog shownGifSheet;
     /**
