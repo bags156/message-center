@@ -181,6 +181,36 @@ final class SmartText {
         return n.matches(".*[A-Za-z].*") && !n.contains("@");
     }
 
+    /**
+     * A number only businesses text from: a short code or a name (above), a US toll-free number
+     * (800, 833, 844, 855, 866, 877, 888), or an RCS business ("…@rbm.goog").
+     */
+    static boolean businessSender(String number) {
+        if (shortCodeSender(number)) return true;
+        if (number == null) return false;
+        String n = number.trim().toLowerCase(Locale.ROOT);
+        if (n.contains("@rbm.")) return true;
+        if (n.startsWith("+") && !n.startsWith("+1")) return false;
+        String d = n.replaceAll("[^0-9]", "");
+        if (d.length() == 11 && d.startsWith("1")) d = d.substring(1);
+        return d.length() == 10 && TOLL_FREE.contains(d.substring(0, 3));
+    }
+    private static final java.util.Set<String> TOLL_FREE = new java.util.HashSet<>(java.util.Arrays.asList("800", "833", "844", "855", "866", "877", "888"));
+
+    /**
+     * The opt-out lines US marketing texts have to carry ("Reply STOP to opt out", "Txt STOP2END",
+     * "Msg&data rates may apply", "Msg freq varies", "Reply HELP for help"). STOP and HELP in capitals, as
+     * businesses write them, so a person's "text stop" doesn't count.
+     */
+    private static final Pattern MARKETING = Pattern.compile(
+        "(?i:\\b(?:reply|text|txt)\\s+)[\"'\u201c]?STOP(?:\\b|(?=2))"
+        + "|\\bSTOP\\s*(?i:to|2)\\s*(?i:end|opt\\s*-?\\s*out|cancel|unsubscribe|unsub|quit|stop)\\b"
+        + "|(?i:\\bmsg\\s*(?:&|and|\\+)\\s*data\\s+rates)"
+        + "|(?i:\\bmsg\\s+freq)"
+        + "|(?i:\\b(?:reply|text|txt)\\s+)HELP\\b");
+    /** Whether a text reads as marketing (see MARKETING). */
+    static boolean marketing(String text) { return text != null && !text.isEmpty() && MARKETING.matcher(text).find(); }
+
     // ---- Keywords ----
     /** The first keyword that appears as a whole word or phrase (any case), or "". */
     static String keyword(String text, List<String> keywords) {

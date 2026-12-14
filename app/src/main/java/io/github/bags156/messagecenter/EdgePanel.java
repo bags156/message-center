@@ -194,11 +194,13 @@ final class EdgePanel {
                     if (pinned || others++ < LIMIT) chats.add(chat);
                     // Missed looks back a week: what this chat's newest message is, and whether it's yours.
                     if (lookBack && (PairedProtocol.time(chat) >= now - EdgePanelPlan.MISSED_DAYS_MS || reminders.containsKey(id))) {
-                        JSONObject m = lastWord(store, chat, id);
+                        List<JSONObject> recent = store.messages(id, 8);
+                        JSONObject m = lastWord(recent, chat);
                         long at = m == null ? PairedProtocol.time(chat) : Math.max(PairedProtocol.time(m), 1);
                         boolean incoming = m != null && !PairedProtocol.outgoing(m, chat) && !answered(chat, m, outbox);
-                        // Automated senders (short codes like your carrier's, which can't be answered) don't count as missed.
-                        boolean leftOut = quiet || automated(chat, settings);
+                        // Automated senders and promotions (short codes, toll-free numbers, businesses, "Reply STOP to opt out")
+                        // don't count as missed: they don't need an answer.
+                        boolean leftOut = quiet || automated(chat, settings, recent);
                         // Unread only counts when they have the last word: not for a reaction to your message, or one you've answered.
                         facts.add(new EdgePanelPlan.Facts(id, isUnread && (m == null || incoming), leftOut, incoming, at, m == null ? "" : CarReading.words(m),
                             dismissed.getOrDefault(id, 0L), reminders.getOrDefault(id, 0L), wasMissed.getOrDefault(id, 0L)));
@@ -275,8 +277,7 @@ final class EdgePanel {
      * The message that has the last word in a chat, for Missed: a reaction ("Laughed at “…”", shown as
      * 😂 to “…”) isn't something to answer, so it's passed over for what came before it.
      */
-    private static JSONObject lastWord(PairedStore store, JSONObject chat, String id) {
-        List<JSONObject> recent = store.messages(id, 8); // oldest first
+    private static JSONObject lastWord(List<JSONObject> recent, JSONObject chat) { // recent: oldest first
         for (int i = recent.size() - 1; i >= 0; i--) {
             JSONObject m = recent.get(i);
             if (PairedProtocol.outgoing(m, chat)) return m;
@@ -295,10 +296,11 @@ final class EdgePanel {
     }
 
     /** A text from an automated sender (a short code like your carrier's 456) that isn't in your contacts or pinned. */
-    private static boolean automated(JSONObject chat, ChatSettings settings) {
+    private static boolean automated(JSONObject chat, ChatSettings settings, List<JSONObject> recent) {
         if (settings.pinned(chat) || Avatars.isGroup(chat)) return false;
         JSONObject other = PairedProtocol.other(chat);
-        return other != null && !PairedProtocol.known(other) && SmartText.shortCodeSender(PairedProtocol.number(other));
+        if (other != null && !PairedProtocol.known(other) && SmartText.businessSender(PairedProtocol.number(other))) return true;
+        return PairedProtocol.promotional(recent, chat);
     }
 
     /** The chat's photo as the inbox shows it (a group's own photo or its members'), or a colored initial; round. */

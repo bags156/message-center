@@ -124,6 +124,15 @@ final class PairedProtocol {
      * encrypted", "This is an RCS for Business chat". Statuses 200-299 are these (Google numbers
      * ones newer than this app's list).
      */
+    /**
+     * Whether a chat's recent messages (any order) read as a business's: marketing lines in what they sent
+     * ("Reply STOP to opt out"), or Google's "This is an RCS for Business chat".
+     */
+    static boolean promotional(java.util.List<JSONObject> recent,JSONObject chat){
+        for(JSONObject m:recent){String s=status(m);
+            if(s.endsWith("RBM_PRIVACY_NOTICE")||s.endsWith("RBM_INCOMING_CONVERSATION_CREATED")||s.equals("241")||s.equals("279"))return true;
+            if(!outgoing(m,chat)&&SmartText.marketing(text(m)))return true;}
+        return false;}
     static boolean notice(JSONObject m) {
         String s=status(m);if(s.contains("TOMBSTONE"))return true;
         try { int n=Integer.parseInt(s); return n>=200 && n<300; } catch(NumberFormatException e) { return false; }

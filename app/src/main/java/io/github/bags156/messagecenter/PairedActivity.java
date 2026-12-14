@@ -3895,9 +3895,11 @@ public class PairedActivity extends Activity {
         if(n>0){unreadBadge.setText(n>99?"99+":String.valueOf(n));unreadBadge.setContentDescription(n+(n==1?" unread message":" unread messages"));}}
     boolean promotionsSeparate(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("promotions_separate",true);}
     /** A one-to-one chat with a short code or business name that isn't a saved contact (a fresh verification code stays in the inbox). */
-    private boolean promotion(JSONObject c){if(chatSettings.pinned(c))return false;JSONObject other=PairedProtocol.other(c);if(other==null||PairedProtocol.known(other))return false;
-        if(!SmartText.shortCodeSender(PairedProtocol.number(other)))return false;
-        JSONObject last=latestStored(c.optString("conversationID"));return last==null||TextScan.code(PairedProtocol.text(last)).isEmpty()||System.currentTimeMillis()-PairedProtocol.time(last)>3_600_000L;}
+    /** From a business (short code, toll-free number, RCS business) or reading like marketing ("Reply STOP to opt out"), and not a contact. */
+    private boolean promotion(JSONObject c){if(chatSettings.pinned(c)||Avatars.isGroup(c))return false;JSONObject other=PairedProtocol.other(c);if(other==null||PairedProtocol.known(other))return false;
+        String id=c.optString("conversationID");
+        if(!SmartText.businessSender(PairedProtocol.number(other))&&!PairedProtocol.promotional(store.messages(id,8),c))return false;
+        JSONObject last=latestStored(id);return last==null||TextScan.code(PairedProtocol.text(last)).isEmpty()||System.currentTimeMillis()-PairedProtocol.time(last)>3_600_000L;}
     private View promotionsRow(List<JSONObject> promos){int unread=0;for(JSONObject c:promos)if(chatSettings.unread(c))unread++;
         LinearLayout entry=row();entry.setPadding(dp(4),dp(9),dp(4),dp(9));entry.setGravity(Gravity.CENTER_VERTICAL);pressable(entry);
         TextView icon=text("🏷",20,ink,false);icon.setGravity(Gravity.CENTER);icon.setBackground(oval(surface));entry.addView(icon,new LinearLayout.LayoutParams(dp(46),dp(46)));
