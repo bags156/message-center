@@ -59,7 +59,7 @@ final class Diagnostics {
             String about = "What happened: " + (description.isEmpty() ? "(not described)" : description) + "\n\n"
                 + "Message Center " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\n"
                 + "Phone: " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + "), " + Build.DISPLAY + "\n"
-                + details + "\n";
+                + details + "\n\n" + CpuUse.report() + "\n";
             put(zip, "about.txt", about.getBytes(StandardCharsets.UTF_8));
             File journal = new File(context.getFilesDir(), "diagnostics.txt");
             if (journal.isFile()) put(zip, "journal.txt", java.nio.file.Files.readAllBytes(journal.toPath()));

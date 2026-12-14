@@ -309,9 +309,15 @@ final class SettingsScreen {
             LinearLayout about=settingsGroup(content,"About");
             settingRow(about,R.drawable.ic_info,0xff64748b,"Message Center","Connects this phone directly to Google. Older history loads in pages and may be incomplete.",BuildConfig.VERSION_NAME,null);
             settingRow(about,R.drawable.ic_bug,0xffef4444,"Report a problem","Makes a file with what went wrong for you to send",null,()->reportProblem(""));
+            settingRow(about,R.drawable.ic_bolt,0xfff59e0b,"Processor use","Which parts of the app have used the processor since it started",null,this::processorUse);
             settingRow(about,R.drawable.ic_download,0xff22c55e,"Updates on GitHub",null,null,()->host.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/bags156/message-center/releases"))));
             break;}
         default:break;}}
+    /** Where the app's processor time has gone since it started, by part (numbers only). */
+    void processorUse(){String text=CpuUse.report();TextView t=host.text(text,15,host.ink,false);t.setTextIsSelectable(true);t.setPadding(host.dp(24),host.dp(12),host.dp(24),0);
+        android.widget.ScrollView s=new android.widget.ScrollView(host);s.addView(t);
+        new AlertDialog.Builder(host).setTitle("Processor use").setView(s).setNegativeButton("Close",null)
+            .setPositiveButton("Copy",(d,w)->host.getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("Processor use",text))).show();}
     /** Asks what happened, then bundles diagnostics (no message text) into a file to send however you like. */
     void reportProblem(String what){LinearLayout content=host.vertical();content.setPadding(host.dp(20),host.dp(8),host.dp(20),0);
         EditText e=host.input("What went wrong? (optional)");e.setSingleLine(false);e.setMinLines(2);e.setText(what);content.addView(e);

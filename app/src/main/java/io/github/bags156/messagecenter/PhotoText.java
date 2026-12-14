@@ -32,7 +32,7 @@ final class PhotoText extends SQLiteOpenHelper {
     /** The worker's own recognizer, kept a minute after use (loading the model takes a moment). */
     private static TessBaseAPI tess;private static long tessUsed;
     interface Done {void done(String text,String error);}
-    private static final java.util.concurrent.ExecutorService worker=Executors.newSingleThreadExecutor();
+    private static final java.util.concurrent.ExecutorService worker=CpuUse.one("photo-text");
     private static final Handler main=new Handler(Looper.getMainLooper());
     private static final AtomicInteger generation=new AtomicInteger();
     private static final Object indexLock=new Object();

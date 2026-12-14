@@ -73,7 +73,7 @@ final class Birthdays {
 
     private static volatile Map<String, Birthday> byNumber;
     private static volatile long loadedAt;
-    private static final ExecutorService loader = Executors.newSingleThreadExecutor();
+    private static final ExecutorService loader = CpuUse.one("birthdays");
     private static volatile boolean loading;
 
     /** The birthday of the person in a one-to-one chat, from what's been read; reads the contacts again in the background now and then. */

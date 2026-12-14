@@ -34,7 +34,7 @@ final class VoiceNotes {
 
     interface Ready { void ready(Info info); }
 
-    private static final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private static final ExecutorService worker = CpuUse.one("voice-notes");
     private static Handler main;
     private static final Set<String> working = new HashSet<>();
 

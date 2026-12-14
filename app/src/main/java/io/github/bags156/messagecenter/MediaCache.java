@@ -154,7 +154,7 @@ final class MediaCache {
         android.graphics.BitmapFactory.decodeFile(file.getPath(), o);
         return o.outWidth > 0 && Math.max(o.outWidth, o.outHeight) < 240;
     }
-    private static final java.util.concurrent.ExecutorService inlineWriter = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static final java.util.concurrent.ExecutorService inlineWriter = CpuUse.one("media-write");
     private static final Handler mainThread = new Handler(Looper.getMainLooper());
     /** The full file isn't downloadable yet; the phone sends it when asked (with or without a preview). */
     static boolean needsPhone(JSONObject media) { return !hasFull(media); }

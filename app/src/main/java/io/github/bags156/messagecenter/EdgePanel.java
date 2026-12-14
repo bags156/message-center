@@ -58,7 +58,7 @@ final class EdgePanel {
     /** Set once the panel has been put back to off (1.5.106 turned it on for people who'd had the pill). */
     private static final String DEFAULT_OFF = "edge_default_off";
     private static final Handler main = new Handler(Looper.getMainLooper());
-    private static final ExecutorService reads = Executors.newSingleThreadExecutor();
+    private static final ExecutorService reads = CpuUse.one("panel");
     private static Context app;
     private static WindowManager windows;
     private static FrameLayout handle;

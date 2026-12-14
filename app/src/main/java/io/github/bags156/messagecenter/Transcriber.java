@@ -38,7 +38,7 @@ final class Transcriber {
 
     interface Done { void done(String text, String error); }
 
-    private static final ExecutorService decoder = Executors.newSingleThreadExecutor();
+    private static final ExecutorService decoder = CpuUse.one("transcribe");
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static boolean running;
 

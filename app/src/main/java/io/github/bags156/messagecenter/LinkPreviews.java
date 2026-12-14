@@ -32,7 +32,7 @@ final class LinkPreviews {
 
     interface Done { void done(JSONObject preview); }
 
-    private static final ExecutorService pool = Executors.newFixedThreadPool(2);
+    private static final ExecutorService pool = CpuUse.pool("link-preview", 2);
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final Map<String, JSONObject> memory = new HashMap<>();
     private static final Set<String> loading = new HashSet<>();
