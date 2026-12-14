@@ -1999,8 +1999,15 @@ public final class OnDeviceSmoke extends Instrumentation {
             .put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","Are you coming tonight?")))),0,true);
         java.util.function.Function<String,android.view.View> missedRow=id->{try{android.view.View open=(android.view.View)field(EdgePanel.class,"panel").get(null);return open==null?null:open.findViewWithTag("missed:"+id);}catch(Exception e){throw new RuntimeException(e);}};
         java.util.function.Consumer<String> tapTab=which->{try{android.view.View open=(android.view.View)field(EdgePanel.class,"panel").get(null);android.graphics.Rect r=placed(open.findViewWithTag("tab:"+which));press(r.exactCenterX(),r.exactCenterY());}catch(Exception e){throw new RuntimeException(e);}};
+        // A promotion from an ordinary number, unread: it reads as marketing, so it's no one to answer.
+        store.chat(new JSONObject("{conversationID:'edge-promo',name:'Shop Deals',status:'ACTIVE',unread:true,lastMessageTimestamp:"+(now-60_000L)*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'sd',number:'+14795550188'},fullName:'Shop Deals'}]}"));
+        store.message(new JSONObject().put("messageID","edge-promo-1").put("conversationID","edge-promo").put("participantID","sd").put("timestamp",(now-60_000L)*1000)
+            .put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","Holiday sale! 30% off everything. Reply STOP to opt out")))),0,true);
         try{EdgePanel.refresh(ctx);
             check(waitUntil(()->{android.view.View bar=(android.view.View)field(EdgePanel.class,"bar").get(null);return bar!=null&&"missed".equals(bar.getTag());},3000),"The handle didn't turn green with something missed");shoot("shot-edge-green");
+            check(waitUntil(()->{java.util.List<?> missed=(java.util.List<?>)field(EdgePanel.class,"missedList").get(null);boolean question=false,promo=false;
+                for(Object x:missed){java.lang.reflect.Field idField=x.getClass().getDeclaredField("id");idField.setAccessible(true);Object id=idField.get(x);if("edge-question".equals(id))question=true;if("edge-promo".equals(id))promo=true;}return question&&!promo;},3000),
+                "Missed should hold the unanswered question but not the promotion");
             // Your own color for missed instead of green; back to green after.
             EdgePanel.setColor(ctx,EdgePanel.MISSED_COLOR,0xff8b5cf6);
             check(waitUntil(()->{android.view.View bar=(android.view.View)field(EdgePanel.class,"bar").get(null);return bar!=null&&bar.getBackground() instanceof android.graphics.drawable.GradientDrawable
@@ -2164,7 +2171,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             prefs.edit().putString(ChatHeads.STYLE,ChatHeads.OFF).commit();
             check(PairedService.showBubble(ctx,"hourly-unread").contains("Floating chats are off"),"Floating a chat still worked with floating chats off");
         }finally{EdgePanel.peekMs=peekWas;prefs.edit().remove(EdgeReminders.PEEK).putString(ChatHeads.STYLE,styleWas).commit();
-            EdgeReminders.replied(ctx,"hourly-read");store.deleteChat("edge-question");EdgePanel.refresh(ctx);}
+            EdgeReminders.replied(ctx,"hourly-read");store.deleteChat("edge-question");store.deleteChat("edge-promo");EdgePanel.refresh(ctx);}
     }
 
     /** A send held for undo says when it's due, so the connection can send it then on its own (the reply window that sent it may be gone). */
