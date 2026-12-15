@@ -1553,17 +1553,23 @@ public class PairedActivity extends Activity {
         LinearLayout chips=row();HorizontalScrollView hs=new HorizontalScrollView(this);hs.setHorizontalScrollBarEnabled(false);hs.addView(chips);
         if(counts.size()>1){content.addView(hs);gap(content,8);}
         LinearLayout list=vertical();ScrollView ls=new ScrollView(this);ls.addView(list);content.addView(ls,new LinearLayout.LayoutParams(-1,-2));
-        String[] filter={""};List<TextView> chipViews=new ArrayList<>();Runnable[] fill=new Runnable[1];
+        String[] filter={""};List<TextView> chipViews=new ArrayList<>();Runnable[] fill=new Runnable[1];Dialog[] d=new Dialog[1];
         fill[0]=()->{for(TextView t:chipViews){boolean on=filter[0].equals(t.getTag());t.setBackground(shape(on?fab:surface,16));t.setTextColor(on?onFab:ink);}
             list.removeAllViews();
             for(String[] r:all){if(!filter[0].isEmpty()&&!filter[0].equals(r[0]))continue;JSONObject p=PairedProtocol.participant(c,r[1]);String name=PairedProtocol.person(c,r[1],null);
-                LinearLayout row=row();row.setPadding(0,dp(10),0,dp(10));row.addView(personAvatar(p,name,40));
-                TextView n=text(name,16,ink,false);n.setPadding(dp(16),0,dp(8),0);n.setSingleLine(true);n.setEllipsize(TextUtils.TruncateAt.END);row.addView(n,new LinearLayout.LayoutParams(0,-2,1));
+                boolean yours=PairedProtocol.isMe(c,r[1]);
+                LinearLayout row=row();row.setPadding(0,dp(10),0,dp(10));row.setGravity(Gravity.CENTER_VERTICAL);row.addView(personAvatar(p,name,40));
+                LinearLayout who=vertical();who.setPadding(dp(16),0,dp(8),0);
+                TextView n=text(yours?"You":name,16,ink,false);n.setSingleLine(true);n.setEllipsize(TextUtils.TruncateAt.END);who.addView(n);
+                // Yours: tap it to take it off (as in WhatsApp).
+                if(yours){who.addView(text("Tap to remove",13,muted,false));pressable(row);row.setContentDescription("Your reaction "+r[0]+", tap to remove");
+                    String emoji=r[0];row.setOnClickListener(v->{if(d[0]!=null)d[0].dismiss();react(m,emoji,"remove");});}
+                row.addView(who,new LinearLayout.LayoutParams(0,-2,1));
                 row.addView(text(r[0],24,ink,false));list.addView(row);}};
         List<String> keys=new ArrayList<>();keys.add("");keys.addAll(counts.keySet());
         for(String key:keys){TextView chip=text(key.isEmpty()?"All  "+all.size():key+"  "+counts.get(key),15,ink,true);chip.setTag(key);chip.setPadding(dp(14),dp(8),dp(14),dp(8));
             chip.setOnClickListener(v->{filter[0]=key;fill[0].run();});LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(-2,-2);cl.setMarginEnd(dp(8));chips.addView(chip,cl);chipViews.add(chip);}
-        fill[0].run();sheet(content);
+        fill[0].run();d[0]=sheet(content);
         requestMemberPhotos(c,()->{});
     }
     private static boolean sending(String status){return switch(status){case "OUTGOING_SENDING","OUTGOING_YET_TO_SEND","OUTGOING_RESENDING","OUTGOING_VALIDATING","OUTGOING_AWAITING_RETRY"->true;default->false;};}
@@ -1807,9 +1813,10 @@ public class PairedActivity extends Activity {
         else if(apps.isEmpty()){toast("No app on this phone takes text. Install a task app (like Google Tasks, Todoist or TickTick).");return;}
         menuSheet(tasksOnly?"Create tasks in":"Create tasks in another app",labels,actions);}
     /** One reaction in the menu's rows: ringed if it's yours; picking yours again changes nothing (nothing is sent). */
+    /** One reaction to pick; yours is circled, and tapping it again takes it off (as everywhere else). */
     private TextView reactionChoice(JSONObject m,String e,String current,Dialog[] d){TextView t=text(e,24,ink,false);t.setGravity(Gravity.CENTER);boolean selected=e.equals(current);if(selected)t.setBackground(oval(fab));
-        t.setContentDescription(selected?"Your reaction: "+e:"React with "+e);
-        t.setOnClickListener(v->{d[0].dismiss();if(!selected)react(m,e,current.isEmpty()?"add":"switch");});return t;}
+        t.setContentDescription(selected?"Your reaction "+e+", tap to remove":"React with "+e);
+        t.setOnClickListener(v->{d[0].dismiss();react(m,e,selected?"remove":current.isEmpty()?"add":"switch");});return t;}
     /** A menu line: an icon, then the words (red for Delete). */
     private LinearLayout sheetItem(LinearLayout parent,int icon,String label,Runnable action){return sheetItem(parent,icon,label,false,action);}
     private LinearLayout sheetItem(LinearLayout parent,int icon,String label,boolean red,Runnable action){LinearLayout r=row();r.setPadding(dp(8),dp(12),dp(8),dp(12));r.setGravity(Gravity.CENTER_VERTICAL);

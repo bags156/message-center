@@ -1811,6 +1811,20 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(frames<took/1000*20,"Sitting idle on the "+place[0]+", the app kept drawing ("+frames+" frames in "+took+" ms)");}
         a.runOnUiThread(()->{});android.content.Intent back=new android.content.Intent(getTargetContext(),PairedActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         getTargetContext().startActivity(back);waitForIdleSync();Thread.sleep(800);onMainCall(()->method("inbox").invoke(a));waitForIdleSync();}
+    /** Your reaction can come off three ways: tap it again in the hold menu, "Remove your ❤️ reaction", or "Tap to remove" in who reacted. */
+    private void checkRemoveReaction(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
+        try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'rx-remove',name:'Riley Check',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'rc',number:'+15557770177'},fullName:'Riley Check'}]}"));
+            store.message(new JSONObject("{messageID:'rr-1',conversationID:'rx-remove',participantID:'rc',timestamp:"+(now-60_000L)*1000+",messageStatus:{status:'INCOMING_COMPLETE'},messageInfo:[{messageContent:{content:'Dinner at 7?'}}],reactions:[{data:{unicode:'❤️'},participantIDs:['me']}]}"),0,true);}
+        try{onMainCall(()->method("thread",String.class).invoke(a,"rx-remove"));waitForIdleSync();
+            JSONObject m,c;try(PairedStore store=new PairedStore(ctx)){m=store.message("rr-1");c=store.chat("rx-remove");}
+            onMainCall(()->method("messageSheet",JSONObject.class).invoke(a,m));
+            check(waitUntil(()->onTop("Your reaction ❤️, tap to remove")&&onScreen("Remove your ❤️ reaction")!=null,3000),"The hold menu doesn't show your reaction as removable");
+            shoot("shot-remove-reaction");
+            getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);Thread.sleep(400);
+            onMainCall(()->method("reactionSheet",JSONObject.class,JSONObject.class).invoke(a,m,c));
+            check(waitUntil(()->onScreen("Tap to remove")!=null&&onScreen("You")!=null,3000),"Who reacted doesn't let you tap your own reaction to remove it");
+            getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);Thread.sleep(400);}
+        finally{onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("rx-remove");}}}
     /** "May 21-28 Big Island, and Kauai May28-30": found by forgiving search, and both trips go to the calendar as whole days. */
     private void checkDatesAndSearch(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();String words="May 21-28 Big Island, and Kauai  May28-30";
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'dates-check',name:'Dana Check',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'dd',number:'+15557770166'},fullName:'Dana Check',firstName:'Dana'}]}"));
@@ -3621,6 +3635,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkTranscriptFold((PairedActivity)activity);
         checkMessageMenu((PairedActivity)activity);
         checkDatesAndSearch((PairedActivity)activity);
+        checkRemoveReaction((PairedActivity)activity);
         checkSongPlaying((PairedActivity)activity);
         checkChatReminder((PairedActivity)activity);
         checkSearchClear((PairedActivity)activity);
