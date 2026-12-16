@@ -4505,10 +4505,10 @@ public class PairedActivity extends Activity {
     private void newMessage(){startNewChat();}
     /** The new-conversation screen, and everyone to pick from loading into it: your contacts, Google's list and your chats. */
     private void startNewChat(){picked.clear();groupMode=false;contactQuery="";people=null;frequentPeople=null;newChat();
-        peopleChanged();loadPhoneContacts();if(contacts==null)loadContactsWhenConnected(0);}
-    /** Google Messages' contacts once the connection's up (the phone's own show meanwhile). */
-    private void loadContactsWhenConnected(int tries){if(isFinishing()||isDestroyed()||contacts!=null)return;
-        if(PairedService.ready()||tries>=30){loadContacts();return;}ui.postDelayed(()->loadContactsWhenConnected(tries+1),1000);}
+        peopleChanged();loadPhoneContacts();if(contacts==null){loadContacts();if(!PairedService.ready())loadContactsWhenConnected(0);}}
+    /** Not connected yet: the phone's contacts show now, and Google Messages' list is asked for again once the connection's up. */
+    private void loadContactsWhenConnected(int tries){if(isFinishing()||isDestroyed()||contacts!=null||!screen.equals("newchat"))return;
+        if(PairedService.ready()){loadContacts();return;}if(tries<30)ui.postDelayed(()->loadContactsWhenConnected(tries+1),1000);}
     /** Google Messages' contacts: its "frequent" list, and the first few hundred of the rest. */
     private void loadContacts(){contactsFailed=false;PairedService.execute(c->c.contacts(),(raw,e)->{if(!e.isEmpty()){contactsFailed=true;if(screen.equals("newchat"))renderContacts();return;}
         try{contacts=new JSONObject(raw);}catch(Exception ex){contactsFailed=true;}peopleChanged();});}
