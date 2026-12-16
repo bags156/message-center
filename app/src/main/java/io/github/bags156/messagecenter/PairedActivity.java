@@ -1677,19 +1677,39 @@ public class PairedActivity extends Activity {
         if(link.numbers.isEmpty()){newMessage();return true;}
         List<String> numbers=new ArrayList<>();for(String n:link.numbers){String norm=ChatText.normalizeNumber(n);numbers.add(norm.isEmpty()?n:norm);}
         String known=numbers.size()==1?chatWith(numbers.get(0)):"";
-        if(!known.isEmpty()){prefill(known,link.body);thread(known);return true;}
-        if(!PairedService.ready()){toast("Connect to Google Messages first, then open the link again.");return true;}
-        toast(numbers.size()==1?"Opening the chat…":"Starting the group…");String csv=String.join(",",numbers);
-        PairedService.execute(c->numbers.size()==1?c.createChat(numbers.get(0)):c.createGroup(csv,""),(raw,e)->{if(!e.isEmpty()){error(e);return;}
-            try{JSONObject chat=new JSONObject(raw);store.chat(chat);String id=chat.getString("conversationID");prefill(id,link.body);thread(id);}catch(Exception ex){error("The conversation could not be opened.");}});
+        if(!known.isEmpty()){openWithWords(known,link.body);return true;}
+        startChatFromLink(numbers,link.body,0);
         return true;}
+    /**
+     * A new chat for a texting link. Just woken up (from another app, say), the connection may not be up yet:
+     * wait for it (up to half a minute) rather than drop the link and its words.
+     */
+    private void startChatFromLink(List<String> numbers,String body,int tries){
+        if(isFinishing()||isDestroyed())return;
+        if(!PairedService.ready()){
+            if(tries==0)toast("Connecting, then opening the chat\u2026");
+            if(tries<30){ui.postDelayed(()->startChatFromLink(numbers,body,tries+1),1000);return;}
+            if(body!=null&&!body.trim().isEmpty())getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Message",body));
+            error(body!=null&&!body.trim().isEmpty()?"Couldn't connect to open the chat. Your message is copied, so you can paste it once you're connected.":"Couldn't connect to open the chat. Try again once you're connected.");return;}
+        String known=numbers.size()==1?chatWith(numbers.get(0)):"";
+        if(!known.isEmpty()){openWithWords(known,body);return;}
+        toast(numbers.size()==1?"Opening the chat\u2026":"Starting the group\u2026");String csv=String.join(",",numbers);
+        PairedService.execute(c->numbers.size()==1?c.createChat(numbers.get(0)):c.createGroup(csv,""),(raw,e)->{if(!e.isEmpty()){error(e);return;}
+            try{JSONObject chat=new JSONObject(raw);store.chat(chat);openWithWords(chat.getString("conversationID"),body);}catch(Exception ex){error("The conversation could not be opened.");}});}
+    /**
+     * Opens a chat with a link's words waiting in its message box (not over something you'd already started).
+     * Set after the chat opens: opening it first saves what's in the box, which used to wipe the link's words
+     * when that chat was the last one you had open.
+     */
+    private void openWithWords(String id,String body){thread(id);
+        if(body==null||body.trim().isEmpty()||composer==null||!id.equals(chatId))return;
+        if(!composer.getText().toString().trim().isEmpty())return;
+        composer.setText(body);composer.setSelection(composer.getText().length());drafts.put(id,body);}
     /** The one-to-one chat with this number, if there is one here ("" if not). */
     private String chatWith(String number){String want=ChatText.normalizeNumber(number);if(want.isEmpty())want=number;
         for(JSONObject c:store.chats("",1)){JSONObject other=PairedProtocol.other(c);if(other==null)continue;String n=ChatText.normalizeNumber(PairedProtocol.number(other));
             if(!n.isEmpty()&&n.equals(want))return c.optString("conversationID");}
         return "";}
-    /** Words from a link wait in the chat's message box (not over something you'd already started). */
-    private void prefill(String id,String body){if(body==null||body.trim().isEmpty())return;if(drafts.getOrDefault(id,"").trim().isEmpty())drafts.put(id,body);}
     private void startChat(String typed){if(!PairedService.ready()){toast("Connect first, then start a chat.");return;}String n=ChatText.normalizeNumber(typed),value=n.isEmpty()?typed:n;
         PairedService.execute(c->c.createChat(value),(raw,e)->{if(!e.isEmpty()){error(e);return;}try{JSONObject chat=new JSONObject(raw);store.chat(chat);
             String id=chat.getString("conversationID");

@@ -114,6 +114,12 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(waitUntil(()->"album-check".equals(field("chatId").get(a))&&field("composer").get(a)!=null&&"Hello from a link".contentEquals(((android.widget.EditText)field("composer").get(a)).getText()),4000),
                 "A texting link didn't open the chat with its words ("+field("chatId").get(a)+")");
             runOnMainSync(()->{try{((android.widget.EditText)field("composer").get(a)).setText("");}catch(Exception x){throw new RuntimeException(x);}});
+            // The same, with that chat already open (the last one you were in): the words used to be wiped as the chat reopened.
+            runOnMainSync(()->{try{java.lang.reflect.Method open=PairedActivity.class.getDeclaredMethod("thread",String.class);open.setAccessible(true);open.invoke(a,"album-check");}catch(Exception x){throw new RuntimeException(x);}
+                a.receiveTextLink(new Intent(Intent.ACTION_SENDTO,android.net.Uri.parse("smsto:(555)%20010-5555")).putExtra("sms_body","Again from a link"));});
+            check(waitUntil(()->"Again from a link".contentEquals(((android.widget.EditText)field("composer").get(a)).getText()),4000),
+                "A texting link for the chat already open lost its words ("+((android.widget.EditText)field("composer").get(a)).getText()+")");
+            runOnMainSync(()->{try{((android.widget.EditText)field("composer").get(a)).setText("");}catch(Exception x){throw new RuntimeException(x);}});
             // Catch me up, with no model on this phone: it explains, and offers the download (not tapped: no 2.5 GB in this check).
             if(!SummaryModel.ready(ctx)&&SummaryModel.supported()){runOnMainSync(a::catchUp);check(waitUntil(()->field("shownCatchUp").get(a)!=null,3000),"Catch me up didn't open");
                 android.view.View up=((android.app.Dialog)field("shownCatchUp").get(a)).getWindow().getDecorView();
