@@ -1710,13 +1710,31 @@ public class PairedActivity extends Activity {
         for(JSONObject c:store.chats("",1)){JSONObject other=PairedProtocol.other(c);if(other==null)continue;String n=ChatText.normalizeNumber(PairedProtocol.number(other));
             if(!n.isEmpty()&&n.equals(want))return c.optString("conversationID");}
         return "";}
-    private void startChat(String typed){if(!PairedService.ready()){toast("Connect first, then start a chat.");return;}String n=ChatText.normalizeNumber(typed),value=n.isEmpty()?typed:n;
-        PairedService.execute(c->c.createChat(value),(raw,e)->{if(!e.isEmpty()){error(e);return;}try{JSONObject chat=new JSONObject(raw);store.chat(chat);
-            String id=chat.getString("conversationID");
-            if(bubble()&&!opensChatsHere()){startActivity(new Intent(this,PairedActivity.class).setAction(OPEN_CHAT).putExtra("chat",id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP));return;}
-            // The floating window: the chat opens right in it, and counts as the chat on screen.
-            if(bubble()){getIntent().putExtra("chat",id);ChatHeads.floating(this,id);hideKeyboard(getWindow().getDecorView());}
-            thread(id);}catch(Exception ex){error("The new conversation could not be opened.");}});}
+    /**
+     * Picking someone for a new conversation. A chat you already have with them opens at once, connected or
+     * not. Otherwise Google is asked for one, which can take a while (Google Messages on the phone answers,
+     * and the app may be just waking up, from a share): it says so, waits for the connection, and a second
+     * tap doesn't ask twice. It used to look like nothing happened.
+     */
+    private void startChat(String typed){String n=ChatText.normalizeNumber(typed),value=n.isEmpty()?typed:n;
+        String known=chatWith(value);
+        if(!known.isEmpty()){openStartedChat(known);return;}
+        if(startingChat)return;startingChat=true;
+        toast(PairedService.ready()?"Opening the chat\u2026":"Connecting, then opening the chat\u2026");
+        askForChat(value,0);}
+    private boolean startingChat;
+    private void askForChat(String value,int tries){if(isFinishing()||isDestroyed()){startingChat=false;return;}
+        if(!PairedService.ready()){if(tries<30){ui.postDelayed(()->askForChat(value,tries+1),1000);return;}
+            startingChat=false;error("Couldn't connect to Google Messages to start the chat. Try again in a moment.");return;}
+        String known=chatWith(value);if(!known.isEmpty()){startingChat=false;openStartedChat(known);return;}
+        Runnable slow=()->{if(startingChat)toast("Still waiting on Google Messages\u2026");};ui.postDelayed(slow,10_000);
+        PairedService.execute(c->c.createChat(value),(raw,e)->{startingChat=false;ui.removeCallbacks(slow);if(!e.isEmpty()){error(e);return;}
+            try{JSONObject chat=new JSONObject(raw);store.chat(chat);openStartedChat(chat.getString("conversationID"));}catch(Exception ex){error("The new conversation could not be opened.");}});}
+    private void openStartedChat(String id){if(isFinishing()||isDestroyed())return;
+        if(bubble()&&!opensChatsHere()){startActivity(new Intent(this,PairedActivity.class).setAction(OPEN_CHAT).putExtra("chat",id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP));return;}
+        // The floating window: the chat opens right in it, and counts as the chat on screen.
+        if(bubble()){getIntent().putExtra("chat",id);ChatHeads.floating(this,id);hideKeyboard(getWindow().getDecorView());}
+        thread(id);}
     /** Long-press a message: react (tap your current reaction to remove it), reply, copy, or see reactions. */
     /**
      * Holding a message: reactions (the usual ones, then under them the ones you use most), then
@@ -4483,10 +4501,14 @@ public class PairedActivity extends Activity {
         menuSheet("This chat's notifications show",labels,actions);}
 
     // Contacts and new conversations
-    private void newMessage(){if(!PairedService.ready()){toast("Connect first, then start a chat.");return;}startNewChat();}
+    /** Picking someone works offline too (a chat you have opens at once; a new one waits for the connection). */
+    private void newMessage(){startNewChat();}
     /** The new-conversation screen, and everyone to pick from loading into it: your contacts, Google's list and your chats. */
     private void startNewChat(){picked.clear();groupMode=false;contactQuery="";people=null;frequentPeople=null;newChat();
-        peopleChanged();loadPhoneContacts();if(contacts==null)loadContacts();}
+        peopleChanged();loadPhoneContacts();if(contacts==null)loadContactsWhenConnected(0);}
+    /** Google Messages' contacts once the connection's up (the phone's own show meanwhile). */
+    private void loadContactsWhenConnected(int tries){if(isFinishing()||isDestroyed()||contacts!=null)return;
+        if(PairedService.ready()||tries>=30){loadContacts();return;}ui.postDelayed(()->loadContactsWhenConnected(tries+1),1000);}
     /** Google Messages' contacts: its "frequent" list, and the first few hundred of the rest. */
     private void loadContacts(){contactsFailed=false;PairedService.execute(c->c.contacts(),(raw,e)->{if(!e.isEmpty()){contactsFailed=true;if(screen.equals("newchat"))renderContacts();return;}
         try{contacts=new JSONObject(raw);}catch(Exception ex){contactsFailed=true;}peopleChanged();});}

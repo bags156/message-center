@@ -120,6 +120,11 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(waitUntil(()->"Again from a link".contentEquals(((android.widget.EditText)field("composer").get(a)).getText()),4000),
                 "A texting link for the chat already open lost its words ("+((android.widget.EditText)field("composer").get(a)).getText()+")");
             runOnMainSync(()->{try{((android.widget.EditText)field("composer").get(a)).setText("");}catch(Exception x){throw new RuntimeException(x);}});
+            // New conversation: picking someone you already have a chat with opens it at once, even before the connection's up
+            // (shared a photo, then picked them: it used to look like nothing happened while it asked Google).
+            runOnMainSync(()->{try{java.lang.reflect.Method m=PairedActivity.class.getDeclaredMethod("inbox");m.setAccessible(true);m.invoke(a);
+                java.lang.reflect.Method pick=PairedActivity.class.getDeclaredMethod("startChat",String.class);pick.setAccessible(true);pick.invoke(a,"5550105555");}catch(Exception x){throw new RuntimeException(x);}});
+            check(waitUntil(()->"album-check".equals(field("chatId").get(a))&&"chat".equals(field("screen").get(a)),3000),"Picking someone you already have a chat with didn't open it ("+field("screen").get(a)+")");
             // Catch me up, with no model on this phone: it explains, and offers the download (not tapped: no 2.5 GB in this check).
             if(!SummaryModel.ready(ctx)&&SummaryModel.supported()){runOnMainSync(a::catchUp);check(waitUntil(()->field("shownCatchUp").get(a)!=null,3000),"Catch me up didn't open");
                 android.view.View up=((android.app.Dialog)field("shownCatchUp").get(a)).getWindow().getDecorView();
