@@ -1822,6 +1822,19 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(frames<took/1000*20,"Sitting idle on the "+place[0]+", the app kept drawing ("+frames+" frames in "+took+" ms)");}
         a.runOnUiThread(()->{});android.content.Intent back=new android.content.Intent(getTargetContext(),PairedActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         getTargetContext().startActivity(back);waitForIdleSync();Thread.sleep(800);onMainCall(()->method("inbox").invoke(a));waitForIdleSync();}
+    /** Read stays under the last message of each run you sent that was read, not only the latest. */
+    private void checkReadKept(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
+        String[][] said={{"rk-1","me","OUTGOING_DISPLAYED"},{"rk-2","rk","INCOMING_COMPLETE"},{"rk-3","me","OUTGOING_DISPLAYED"},{"rk-4","me","OUTGOING_DISPLAYED"},{"rk-5","rk","INCOMING_COMPLETE"},{"rk-6","me","OUTGOING_DELIVERED"}};
+        try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'rk-check',name:'Reese Check',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'rk',number:'+15557770182'},fullName:'Reese Check'}]}"));
+            for(int i=0;i<said.length;i++)store.message(new JSONObject().put("messageID",said[i][0]).put("conversationID","rk-check").put("participantID",said[i][1]).put("timestamp",(now-600_000L+i*60_000L)*1000)
+                .put("messageStatus",new JSONObject().put("status",said[i][2])).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","Synthetic line "+i)))),0,true);}
+        try{onMainCall(()->method("thread",String.class).invoke(a,"rk-check"));waitForIdleSync();
+            check(waitUntil(()->countDescribed(a.getWindow().getDecorView(),"Read")==2&&countDescribed(a.getWindow().getDecorView(),"Delivered")==1,5000),
+                "Read should stay under each run of sent messages that was read (found "+countDescribed(a.getWindow().getDecorView(),"Read")+" read, "+countDescribed(a.getWindow().getDecorView(),"Delivered")+" delivered)");
+            shoot("shot-read-kept");}
+        finally{onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("rk-check");}}}
+    private static int countDescribed(android.view.View v,String description){int n=v.getVisibility()==android.view.View.VISIBLE&&description.contentEquals(v.getContentDescription()==null?"":v.getContentDescription())?1:0;
+        if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++)n+=countDescribed(g.getChildAt(i),description);}return n;}
     /**
      * Pause read receipts here: a message read at a saved place is skipped and says why; one read elsewhere and still
      * waiting to go stays waiting when seen again at the place; can't-tell-where is skipped with its own reason; and
@@ -3674,6 +3687,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkDatesAndSearch((PairedActivity)activity);
         checkRemoveReaction((PairedActivity)activity);
         checkReceiptPlaces();
+        checkReadKept((PairedActivity)activity);
         checkSongPlaying((PairedActivity)activity);
         checkChatReminder((PairedActivity)activity);
         checkSearchClear((PairedActivity)activity);
