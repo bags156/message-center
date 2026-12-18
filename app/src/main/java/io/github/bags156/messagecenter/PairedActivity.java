@@ -858,6 +858,7 @@ public class PairedActivity extends Activity {
         String label=switch(state){
             case "accepted"->"Read "+(android.text.format.DateUtils.isToday(at)?timeOnly(at):separatorStamp(at));
             case "google_off"->"Read receipt not sent • Google Messages' “Send read receipts” is off";
+            case "withheld"->"Read receipt skipped";
             case "waiting","queued","retrying"->"Read receipt sending…";
             default->null;};
         if(label==null)return null;TextView t=text(label,11,muted,false);t.setPadding(dp(16),dp(2),dp(16),0);t.setContentDescription(label+". Tap for details.");t.setOnClickListener(v->details());return t;}
@@ -1640,6 +1641,7 @@ public class PairedActivity extends Activity {
             case "no_message" -> "Enable this chat, then view an incoming message. Its read request status will appear here.";
             case "sms" -> "The last viewed incoming message is SMS/MMS. Sender read receipts require RCS.";
             case "google_off" -> chatSettings.phoneRcs()==0?"Blocked: Google Messages reports RCS is off. Enable RCS and Send read receipts there.":"Blocked: Google's Send read receipts setting is off. Enable it in Google Messages → Messages settings → RCS chats.";
+            case "withheld" -> "Skipped because of your saved-place privacy rule.";
             case "waiting" -> "Viewed message saved. Its read request will retry when the connection returns.";
             case "retrying" -> "Read request failed and is queued for retry. "+entry.optString("error");
             case "accepted" -> "Read request accepted by Google Messages at "+DateFormat.getTimeFormat(this).format(new Date(entry.optLong("requestedAt")))+". This is not confirmation that the other phone displayed it."+(google<0?" Google's master setting has not been reported; check Send read receipts in Google Messages.":"");
@@ -3823,31 +3825,43 @@ public class PairedActivity extends Activity {
 
     // ---- Quiet places: no peeks there, the side panel's handle flashes instead ----
 
-    private static final int QUIET_PERMISSION=85,QUIET_BACKGROUND=86;private Runnable quietAfter;
+    private static final int QUIET_PERMISSION=85,QUIET_BACKGROUND=86;private Runnable quietAfter;private String placePrivacyKey=QuietPlaces.KEY;
     /** Settings → Side panel → Quiet places: precise location all the time (each step says why first), then which of your places. */
-    void quietPlaces(Runnable after){quietAfter=after;
+    void quietPlaces(Runnable after){choosePrivacyPlaces(QuietPlaces.KEY,after);}
+    void receiptPlaces(Runnable after){
+        if(!Arrivals.allowed(this)&&!QuietPlaces.chosen(this,QuietPlaces.RECEIPTS).isEmpty()){
+            new AlertDialog.Builder(this).setTitle("Pause read receipts here")
+                .setMessage("Receipts are paused because Message Center can’t confirm your location. Allow location to resume outside your saved places, or edit the list to turn the rule off.")
+                .setPositiveButton("Allow location",(d,w)->choosePrivacyPlaces(QuietPlaces.RECEIPTS,after))
+                .setNeutralButton("Edit places",(d,w)->{placePrivacyKey=QuietPlaces.RECEIPTS;quietAfter=after;pickQuietPlaces();})
+                .setNegativeButton("Cancel",null).show();return;}
+        choosePrivacyPlaces(QuietPlaces.RECEIPTS,after);
+    }
+    private boolean receiptPlacesSelected(){return QuietPlaces.RECEIPTS.equals(placePrivacyKey);}
+    private String placePrivacyTitle(){return receiptPlacesSelected()?"Pause read receipts here":"Quiet places";}
+    private void choosePrivacyPlaces(String key,Runnable after){placePrivacyKey=key;quietAfter=after;
         if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){
             if(checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED&&!shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)&&getSharedPreferences("paired",MODE_PRIVATE).getBoolean("asked_arrival",false)){
                 toast("Turn on “Use precise location” for Message Center under Permissions › Location.");openAppSettings();return;}
-            new AlertDialog.Builder(this).setTitle("Quiet places").setMessage("At places you pick, like work, new texts won't slide out beside the side panel's handle. The handle just flashes. Message Center needs your precise location to tell where you are. It only looks when a text comes in, and your location stays on this phone.")
+            new AlertDialog.Builder(this).setTitle(placePrivacyTitle()).setMessage(receiptPlacesSelected()?"Message Center checks your location before requesting a receipt. It skips receipts for reads at your selected places or when it can’t confirm you’re away. Your location stays on this phone.":"At places you pick, like work, new texts won't slide out beside the side panel's handle. The handle just flashes. Message Center needs your precise location to tell where you are. It only looks when a text comes in, and your location stays on this phone.")
                 .setPositiveButton("Continue",(d,w)->{getSharedPreferences("paired",MODE_PRIVATE).edit().putBoolean("asked_arrival",true).apply();requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},QUIET_PERMISSION);}).setNegativeButton("Not now",null).show();return;}
         if(checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION)!=PackageManager.PERMISSION_GRANTED){
-            new AlertDialog.Builder(this).setTitle("Allow location all the time").setMessage("Texts usually come in while you're in another app, so Message Center needs location “all the time” to know you're at a quiet place. On the next screen, choose “Allow all the time”. It only looks when a text comes in.")
+            new AlertDialog.Builder(this).setTitle("Allow location all the time").setMessage(receiptPlacesSelected()?"Queued receipts can retry while Message Center is in the background. Choose “Allow all the time” so it can check your location first.":"Texts usually come in while you're in another app, so Message Center needs location “all the time” to know you're at a quiet place. On the next screen, choose “Allow all the time”. It only looks when a text comes in.")
                 .setPositiveButton("Continue",(d,w)->requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION},QUIET_BACKGROUND)).setNegativeButton("Not now",null).show();return;}
         pickQuietPlaces();}
     /** Your saved places to tick, and a way to add one. */
-    private void pickQuietPlaces(){List<JSONObject> places=Arrivals.places(this);List<String> quiet=QuietPlaces.chosen(this);
+    private void pickQuietPlaces(){List<JSONObject> places=Arrivals.places(this);List<String> quiet=QuietPlaces.chosen(this,placePrivacyKey);
         String[] names=new String[places.size()];boolean[] on=new boolean[places.size()];
         for(int i=0;i<places.size();i++){names[i]=places.get(i).optString("name");on[i]=quiet.contains(names[i]);}
-        Runnable add=()->menuSheet("Add a quiet place",java.util.Arrays.asList("Where I am now…","Search for an address…"),java.util.Arrays.<Runnable>asList(
+        Runnable add=()->menuSheet("Add a place",java.util.Arrays.asList("Where I am now…","Search for an address…"),java.util.Arrays.<Runnable>asList(
             ()->placeHere(this::quietPlaceAdded),()->searchPlace(this::quietPlaceAdded)));
         if(places.isEmpty()){add.run();return;}
-        new AlertDialog.Builder(this).setTitle("Quiet places").setMultiChoiceItems(names,on,(d,i,checked)->on[i]=checked)
-            .setPositiveButton("Done",(d,w)->{List<String> keep=new ArrayList<>();for(int i=0;i<names.length;i++)if(on[i])keep.add(names[i]);QuietPlaces.set(this,keep);
-                toast(keep.isEmpty()?"No quiet places: new texts peek out everywhere.":"At "+String.join(", ",keep)+", new texts just flash the handle.");if(quietAfter!=null)quietAfter.run();})
+        new AlertDialog.Builder(this).setTitle(placePrivacyTitle()).setMultiChoiceItems(names,on,(d,i,checked)->on[i]=checked)
+            .setPositiveButton("Done",(d,w)->{List<String> keep=new ArrayList<>();for(int i=0;i<names.length;i++)if(on[i])keep.add(names[i]);QuietPlaces.set(this,placePrivacyKey,keep);
+                toast(receiptPlacesSelected()?(keep.isEmpty()?"Receipt pause is off.":"Receipt pause places saved."):keep.isEmpty()?"No quiet places: new texts peek out everywhere.":"At "+String.join(", ",keep)+", new texts just flash the handle.");if(quietAfter!=null)quietAfter.run();})
             .setNeutralButton("Add a place…",(d,w)->add.run()).setNegativeButton("Cancel",null).show();}
-    private void quietPlaceAdded(JSONObject place){List<String> quiet=QuietPlaces.chosen(this);String name=place.optString("name");if(!quiet.contains(name))quiet.add(name);QuietPlaces.set(this,quiet);
-        toast("At "+name+", new texts just flash the handle.");if(quietAfter!=null)quietAfter.run();}
+    private void quietPlaceAdded(JSONObject place){List<String> quiet=QuietPlaces.chosen(this,placePrivacyKey);String name=place.optString("name");if(!quiet.contains(name))quiet.add(name);QuietPlaces.set(this,placePrivacyKey,quiet);
+        toast(receiptPlacesSelected()?"Receipt pause place saved.":"At "+name+", new texts just flash the handle.");if(quietAfter!=null)quietAfter.run();}
     /** When (arriving or leaving), what to say, once or every time, and an optional check-in time for arrivals. */
     private void arrivalDetails(String id,JSONObject place,double metersAway){String where=place.optString("name");LinearLayout box=vertical();box.setPadding(dp(20),dp(8),dp(20),0);
         android.widget.RadioGroup when=new android.widget.RadioGroup(this);when.setOrientation(LinearLayout.HORIZONTAL);
@@ -4921,8 +4935,8 @@ public class PairedActivity extends Activity {
         if(request==79){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startDictation();else toast("Message Center needs the microphone for speech to text.");}
         if(request==CALL_LOG_PERMISSION){boolean yes=results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED;
             toast(yes?"Calls will show in your chats.":"Calls can't show in chats without access to your call log.");if(yes)watchCalls(true);if(screen.equals("settings"))settings();return;}
-        if(request==QUIET_PERMISSION){boolean any=false;for(int r:results)if(r==PackageManager.PERMISSION_GRANTED)any=true;if(any)quietPlaces(quietAfter);else toast("Location is needed to know when you're at a quiet place.");return;}
-        if(request==QUIET_BACKGROUND){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)quietPlaces(quietAfter);else toast("Choose “Allow all the time” for Location, so a text that comes in while you're in another app knows where you are.");return;}
+        if(request==QUIET_PERMISSION){boolean any=false;for(int r:results)if(r==PackageManager.PERMISSION_GRANTED)any=true;if(any)choosePrivacyPlaces(placePrivacyKey,quietAfter);else toast("Location is needed to know when you're at a quiet place.");return;}
+        if(request==QUIET_BACKGROUND){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)choosePrivacyPlaces(placePrivacyKey,quietAfter);else toast("Choose “Allow all the time” for Location, so a text that comes in while you're in another app knows where you are.");return;}
         if(request==ARRIVAL_PERMISSION){boolean any=false;for(int r:results)if(r==PackageManager.PERMISSION_GRANTED)any=true;if(any)arrivalText(arrivalChat);else toast("Location is needed to text them when you arrive.");return;}
         if(request==ARRIVAL_BACKGROUND){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)arrivalText(arrivalChat);else toast("Choose “Allow all the time” for Location, so the text can go while your phone is in your pocket.");return;}
         if(request==LOCATION_PERMISSION){boolean any=false;for(int r:results)if(r==PackageManager.PERMISSION_GRANTED)any=true;if(any)shareLocation();else toast("Location permission is needed to share where you are.");return;}

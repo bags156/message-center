@@ -90,6 +90,8 @@ Reply navigation uses provider message IDs and exact identity aliases, with save
 
 Read receipts are off per chat unless enabled. Enable Google's own **RCS chats → Send read receipts** setting too. Viewed-message read requests are persisted and retried; chat details show queued, failed/retrying, setting-blocked, and Google-accepted status. An accepted request does not prove the other phone displayed a receipt. SMS/MMS has no sender read receipts.
 
+Under Settings → Pause read receipts here, choose saved places where Message Center skips new read requests and pauses queued retries. When it can’t confirm you’re away, it holds queued requests and skips new ones. A later read request marks the conversation read through that newer message, so it can also mark earlier messages read. Opening a chat directly in Google Messages follows Google’s own setting.
+
 ## Privacy
 
 The app communicates directly with Google using the signed-in account and paired session. It adds no message-processing server. The Google session is powerful account data: it is never written to logs or sent to this repository, and the saved paired session is encrypted with a non-exportable Android Keystore key. WebView sign-in cookies are removed locally after connection is established. Never paste Google cookies or passwords into chat or an issue.

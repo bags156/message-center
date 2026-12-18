@@ -611,8 +611,17 @@ public final class PairedService extends Service {
     /** Persist the exact message viewed even when disconnected. Read requests are idempotent. */
     static void viewedForReceipts(Context context,JSONObject chat,JSONObject message,boolean force){
         if(chat==null||message==null||!new ChatSettings(context).receipts(chat.optString("conversationID")))return;
-        ReadReceiptQueue queue=new ReadReceiptQueue(context);boolean changed=queue.viewed(chat,message,force);PairedService s=current;
-        if(s!=null){if(changed)s.changed("READ_RECEIPT");s.main.post(s::flushReadReceipts);}
+        Context app=context.getApplicationContext();
+        ReadReceiptQueue queue=new ReadReceiptQueue(app);
+        JSONObject previous=queue.get(chat.optString("conversationID"));
+        if(previous!=null && previous.optBoolean("withheld")
+                && message.optString("messageID").equals(previous.optString("messageID")))return;
+        QuietPlaces.checkReceipts(app,allowed->{
+            if(!new ChatSettings(app).receipts(chat.optString("conversationID")))return;
+            boolean changed=queue.viewed(chat,message,force,!allowed);
+            PairedService s=current;
+            if(s!=null){if(changed)s.changed("READ_RECEIPT");if(allowed)s.main.post(s::flushReadReceipts);}
+        });
     }
     static void refreshReceiptSettings(){PairedService s=current;if(s==null||!s.ready)return;
         s.readRequests.execute(()->{try{if(s.client!=null)s.client.reactivate();}catch(Exception e){Diagnostics.note("Refreshing read-receipt settings failed: "+e.getClass().getSimpleName());}s.main.post(s::flushReadReceipts);});}
@@ -622,6 +631,17 @@ public final class PairedService extends Service {
         java.util.function.Predicate<String> enabled=id->settings.receipts(id)&&store.chat(id)!=null;
         JSONObject next=receipts.next(System.currentTimeMillis(),google,enabled);
         if(next==null){long delay=receipts.retryDelay(System.currentTimeMillis(),google,enabled);if(delay>=0)main.postDelayed(receiptRetry,Math.max(500,delay));return;}
+        readingReceipt=true;
+        QuietPlaces.checkReceipts(this,allowed->{
+            readingReceipt=false;
+            if(!ready||client==null||readRequests.isShutdown())return;
+            if(!allowed){main.removeCallbacks(receiptRetry);main.postDelayed(receiptRetry,30_000L);return;}
+            JSONObject due=receipts.next(System.currentTimeMillis(),settings.receiptAvailability(),enabled);
+            if(due==null){main.post(receiptRetry);return;}
+            submitReadReceipt(due);
+        });
+    }
+    private void submitReadReceipt(JSONObject next){
         String chat=next.optString("chat"),message=next.optString("messageID");long revision=next.optLong("revision");int token=generation.get();Client source=client;readingReceipt=true;
         readRequests.execute(()->{String error="";try{source.markRead(chat,message);}catch(Exception e){error="Could not deliver the read request to Google Messages.";}
             String failure=error;main.post(()->{readingReceipt=false;if(generation.get()!=token){main.post(receiptRetry);return;}

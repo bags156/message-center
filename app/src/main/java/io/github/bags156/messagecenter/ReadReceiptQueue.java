@@ -31,28 +31,34 @@ final class ReadReceiptQueue {
             && !status.contains("TOMBSTONE") && !status.contains("DELETED") && !PairedProtocol.body(m).isEmpty();
     }
     boolean viewed(JSONObject chat,JSONObject message,boolean force) {
+        return viewed(chat,message,force,false);
+    }
+    boolean viewed(JSONObject chat,JSONObject message,boolean force,boolean withheld) {
         if(chat==null || message==null || !eligible(message,chat))return false;
         String id=chat.optString("conversationID"),mid=message.optString("messageID");
         if(id.isEmpty() || !id.equals(message.optString("conversationID")))return false;
         synchronized(LOCK){JSONObject root=load(),old=root.optJSONObject(id);long time=PairedProtocol.time(message);
             String kind=PairedProtocol.kind(message,chat);
             if(old!=null){if(time<old.optLong("time"))return false;
-                if(!force && mid.equals(old.optString("messageID")) && kind.equals(old.optString("kind")))return false;}
+                if(mid.equals(old.optString("messageID")) && old.optBoolean("withheld"))return false;
+                if(mid.equals(old.optString("messageID")) && kind.equals(old.optString("kind"))
+                        && ((!force&&!withheld) || (withheld&&old.optBoolean("submitted"))))return false;}
             JSONObject e=new JSONObject();put(e,"chat",id);put(e,"messageID",mid);put(e,"time",time);put(e,"kind",kind);
             long revision=root.optLong("_revision")+1;put(root,"_revision",revision);put(e,"revision",revision);
-            put(e,"submitted",false);put(e,"attempts",0);put(e,"nextAttempt",0);put(root,id,e);save(root);return true;
+            put(e,"withheld",withheld);put(e,"submitted",false);put(e,"attempts",0);put(e,"nextAttempt",0);put(root,id,e);save(root);return true;
         }
     }
     JSONObject get(String chat){synchronized(LOCK){JSONObject e=load().optJSONObject(chat);return e==null?null:copy(e);}}
     long retryDelay(long now,int google,Predicate<String> enabled){synchronized(LOCK){JSONObject root=load();long delay=Long.MAX_VALUE;
-        for(String id:keys(root)){JSONObject e=root.optJSONObject(id);if(e==null||e.optBoolean("submitted")||!enabled.test(id)||google==0&&"RCS".equals(e.optString("kind")))continue;
+        for(String id:keys(root)){JSONObject e=root.optJSONObject(id);if(e==null||e.optBoolean("withheld")||e.optBoolean("submitted")||!enabled.test(id)||google==0&&"RCS".equals(e.optString("kind")))continue;
             delay=Math.min(delay,Math.max(0,e.optLong("nextAttempt")-now));}return delay==Long.MAX_VALUE?-1:delay;}}
-    void cancel(String chat){synchronized(LOCK){JSONObject root=load();root.remove(chat);save(root);}}
+    void cancel(String chat){synchronized(LOCK){JSONObject root=load();JSONObject entry=root.optJSONObject(chat);if(entry!=null&&!entry.optBoolean("withheld")){root.remove(chat);save(root);}}}
     void clear(){synchronized(LOCK){storage.write("{}");}}
     /** Returns a due request, with the selected chat's opt-in checked again immediately before sending. */
     JSONObject next(long now,int google,Predicate<String> enabled) {
         synchronized(LOCK){JSONObject root=load(),found=null;List<String> remove=new ArrayList<>();
             for(String id:keys(root)){JSONObject e=root.optJSONObject(id);if(e==null)continue;
+                if(e.optBoolean("withheld"))continue;
                 if(!enabled.test(id)){remove.add(id);continue;}
                 if(e.optBoolean("submitted") || e.optLong("nextAttempt")>now || google==0 && "RCS".equals(e.optString("kind")))continue;
                 if(found==null || e.optLong("time")<found.optLong("time"))found=e;
@@ -73,11 +79,12 @@ final class ReadReceiptQueue {
     }
     /** Google's master switch may have prevented a previously accepted request from producing a receipt. */
     void googleEnabled(){synchronized(LOCK){JSONObject root=load();for(String id:keys(root)){JSONObject e=root.optJSONObject(id);
-        if(e!=null && "RCS".equals(e.optString("kind"))){long revision=root.optLong("_revision")+1;put(root,"_revision",revision);put(e,"revision",revision);put(e,"submitted",false);put(e,"nextAttempt",0);put(e,"error","");}}
+        if(e!=null && !e.optBoolean("withheld") && "RCS".equals(e.optString("kind"))){long revision=root.optLong("_revision")+1;put(root,"_revision",revision);put(e,"revision",revision);put(e,"submitted",false);put(e,"nextAttempt",0);put(e,"error","");}}
         save(root);}}
     static String state(JSONObject e,boolean enabled,boolean connected,int google){
         if(!enabled)return "off";if(e==null)return "no_message";
         if(!"RCS".equals(e.optString("kind")))return "sms";
+        if(e.optBoolean("withheld"))return "withheld";
         if(google==0)return "google_off";
         if(e.optBoolean("submitted"))return "accepted";
         if(!connected)return "waiting";

@@ -20,6 +20,7 @@ import java.util.function.Consumer;
  */
 final class QuietPlaces {
     static final String KEY = "edge_quiet_places";
+    static final String RECEIPTS = "receipt_quiet_places";
     /** How long an answer holds; how old a known location may be; how long to wait for a fresh one. */
     static final long REUSE_MS = 120_000L, FRESH_MS = 10 * 60_000L, WAIT_MS = 4_000L;
     /** For the device checks: the answer to give instead of looking (null: look). */
@@ -30,18 +31,21 @@ final class QuietPlaces {
     private QuietPlaces() {}
 
     /** The names of your quiet places. */
-    static List<String> chosen(Context c) {
+    static List<String> chosen(Context c) { return chosen(c, KEY); }
+    static List<String> chosen(Context c, String key) {
         List<String> out = new ArrayList<>();
-        try { JSONArray a = new JSONArray(prefs(c).getString(KEY, "[]")); for (int i = 0; i < a.length(); i++) out.add(a.getString(i)); } catch (Exception ignored) {}
+        try { JSONArray a = new JSONArray(prefs(c).getString(key, "[]")); for (int i = 0; i < a.length(); i++) out.add(a.getString(i)); } catch (Exception ignored) {}
         return out;
     }
-    static void set(Context c, List<String> names) {
+    static void set(Context c, List<String> names) { set(c, KEY, names); }
+    static void set(Context c, String key, List<String> names) {
         JSONArray a = new JSONArray(); for (String n : names) a.put(n);
-        prefs(c).edit().putString(KEY, a.toString()).apply(); answeredAt = 0;
+        prefs(c).edit().putString(key, a.toString()).apply(); answeredAt = 0;
     }
     /** Quiet places that are still saved places (one you deleted stops counting). */
-    static List<JSONObject> places(Context c) {
-        List<String> names = chosen(c); List<JSONObject> out = new ArrayList<>();
+    static List<JSONObject> places(Context c) { return places(c, KEY); }
+    private static List<JSONObject> places(Context c, String key) {
+        List<String> names = chosen(c, key); List<JSONObject> out = new ArrayList<>();
         if (names.isEmpty()) return out;
         for (JSONObject p : Arrivals.places(c)) if (names.contains(p.optString("name"))) out.add(p);
         return out;
@@ -93,6 +97,49 @@ final class QuietPlaces {
             main.postDelayed(() -> { if (!done.get()) { stop.cancel(); decide.accept(null); } }, WAIT_MS);
             lm.getCurrentLocation(provider, stop, c.getMainExecutor(), decide::accept);
         } catch (SecurityException | IllegalArgumentException e) { decide.accept(null); }
+    }
+
+    /** For receipts, an uncertain position blocks sending. Check the full accuracy circle. */
+    static boolean allowsReceipts(List<JSONObject> places, double lat, double lng, float accuracy) {
+        if (!Double.isFinite(lat) || !Double.isFinite(lng) || !Float.isFinite(accuracy)
+                || accuracy < 0 || accuracy > 150) return false;
+        for (JSONObject place : places) {
+            double distance = ArrivalPlan.meters(lat, lng, place.optDouble("lat"), place.optDouble("lng"));
+            if (!Double.isFinite(distance) || distance <= place.optDouble("radius", ArrivalPlan.RADIUS_M) + accuracy) return false;
+        }
+        return true;
+    }
+
+    static void checkReceipts(Context context, Consumer<Boolean> allowed) {
+        Context c = context.getApplicationContext();
+        if (places(c, RECEIPTS).isEmpty()) { allowed.accept(true); return; }
+        Handler main = new Handler(Looper.getMainLooper());
+        AtomicBoolean done = new AtomicBoolean();
+        Consumer<Location> decide = fix -> {
+            if (!done.compareAndSet(false, true)) return;
+            List<JSONObject> selected = places(c, RECEIPTS);
+            boolean send = selected.isEmpty() || (fix != null && Arrivals.allowed(c)
+                    && fix.hasAccuracy() && freshForReceipts(fix)
+                    && allowsReceipts(selected, fix.getLatitude(), fix.getLongitude(), fix.getAccuracy()));
+            main.post(() -> allowed.accept(send));
+        };
+        LocationManager lm = c.getSystemService(LocationManager.class);
+        if (lm == null || !Arrivals.allowed(c) || !lm.isLocationEnabled()) { decide.accept(null); return; }
+        Location known = latest(lm);
+        if (known != null && known.hasAccuracy() && freshForReceipts(known)) { decide.accept(known); return; }
+        try {
+            String provider = lm.hasProvider(LocationManager.FUSED_PROVIDER) && lm.isProviderEnabled(LocationManager.FUSED_PROVIDER)
+                    ? LocationManager.FUSED_PROVIDER : lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+                    ? LocationManager.NETWORK_PROVIDER : LocationManager.GPS_PROVIDER;
+            CancellationSignal stop = new CancellationSignal();
+            main.postDelayed(() -> { if (!done.get()) { stop.cancel(); decide.accept(null); } }, WAIT_MS);
+            lm.getCurrentLocation(provider, stop, c.getMainExecutor(), decide::accept);
+        } catch (SecurityException | IllegalArgumentException e) { decide.accept(null); }
+    }
+
+    private static boolean freshForReceipts(Location fix) {
+        long age = android.os.SystemClock.elapsedRealtimeNanos() - fix.getElapsedRealtimeNanos();
+        return age >= 0 && age <= 5_000_000_000L;
     }
 
     private static Location latest(LocationManager lm) {
