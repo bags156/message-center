@@ -48,6 +48,26 @@ public class ReadReceiptQueueTest {
         ReadReceiptQueue q=new ReadReceiptQueue(new Memory());q.viewed(chat(),message("a",1).put("type",1),false);
         assertEquals("sms",ReadReceiptQueue.state(q.get("chat"),true,true,1));
     }
+    @Test public void aWaitingReceiptSeenAgainAtASavedPlaceStaysWaiting()throws Exception{
+        ReadReceiptQueue q=new ReadReceiptQueue(new Memory());
+        assertTrue(q.viewed(chat(),message("home",1000),false));
+        assertFalse(q.viewed(chat(),message("home",1000),true,true,"place"));
+        assertFalse(q.get("chat").optBoolean("withheld"));
+        assertEquals("home",q.next(0,1,id->true).getString("messageID"));
+    }
+    @Test public void aSkippedReceiptSaysWhy()throws Exception{
+        ReadReceiptQueue q=new ReadReceiptQueue(new Memory());
+        assertTrue(q.viewed(chat(),message("a",1000),false,true,"unknown"));
+        assertEquals("unknown",q.get("chat").optString("withheldWhy"));
+        assertTrue(q.viewed(chat(),message("b",2000),false,true,"place"));
+        assertEquals("place",q.get("chat").optString("withheldWhy"));
+    }
+    @Test public void heldReceiptsWaitLongerTheLongerYouStay(){
+        assertEquals(30_000L,ReadReceiptQueue.nextHold(0));
+        assertEquals(60_000L,ReadReceiptQueue.nextHold(30_000L));
+        long hold=0;for(int i=0;i<20;i++)hold=ReadReceiptQueue.nextHold(hold);
+        assertEquals(15*60_000L,hold);
+    }
     @Test public void withheldReadStaysWithheldAfterRestartAndOptOut()throws Exception{
         Memory memory=new Memory();ReadReceiptQueue q=new ReadReceiptQueue(memory);
         assertTrue(q.viewed(chat(),message("private",1000),false,true));

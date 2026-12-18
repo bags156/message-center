@@ -90,7 +90,7 @@ Reply navigation uses provider message IDs and exact identity aliases, with save
 
 Read receipts are off per chat unless enabled. Enable Google's own **RCS chats → Send read receipts** setting too. Viewed-message read requests are persisted and retried; chat details show queued, failed/retrying, setting-blocked, and Google-accepted status. An accepted request does not prove the other phone displayed a receipt. SMS/MMS has no sender read receipts.
 
-Under Settings → Pause read receipts here, choose saved places where Message Center skips new read requests and pauses queued retries. When it can’t confirm you’re away, it holds queued requests and skips new ones. A later read request marks the conversation read through that newer message, so it can also mark earlier messages read. Opening a chat directly in Google Messages follows Google’s own setting.
+Under Settings → Pause read receipts here, choose saved places where Message Center skips new read requests and pauses queued retries (checking again after 30 seconds, then less often the longer you stay, up to every 15 minutes). A location from the last two minutes counts, and an answer is reused for a minute, so reading doesn't start a location fix per message. A request already waiting to go isn't cancelled by seeing the message again at a saved place. When it can’t confirm you’re away, it holds queued requests and skips new ones, and says so (in the chat, once as a notice, and in Settings). A later read request marks the conversation read through that newer message, so it can also mark earlier messages read. Opening a chat directly in Google Messages follows Google’s own setting.
 
 ## Privacy
 
