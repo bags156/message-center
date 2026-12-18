@@ -48,4 +48,16 @@ public class ReadReceiptQueueTest {
         ReadReceiptQueue q=new ReadReceiptQueue(new Memory());q.viewed(chat(),message("a",1).put("type",1),false);
         assertEquals("sms",ReadReceiptQueue.state(q.get("chat"),true,true,1));
     }
+    @Test public void withheldReadStaysWithheldAfterRestartAndOptOut()throws Exception{
+        Memory memory=new Memory();ReadReceiptQueue q=new ReadReceiptQueue(memory);
+        assertTrue(q.viewed(chat(),message("private",1000),false,true));
+        q.cancel("chat");
+        q=new ReadReceiptQueue(memory);q.googleEnabled();
+        assertFalse(q.viewed(chat(),message("private",1000),true));
+        assertNull(q.next(0,1,id->true));
+        assertEquals(-1L,q.retryDelay(0,1,id->true));
+        assertEquals("withheld",ReadReceiptQueue.state(q.get("chat"),true,true,1));
+        assertTrue(q.viewed(chat(),message("new",2000),false));
+        assertEquals("new",q.next(0,1,id->true).getString("messageID"));
+    }
 }

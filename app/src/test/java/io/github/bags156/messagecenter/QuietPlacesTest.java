@@ -37,4 +37,11 @@ public class QuietPlacesTest {
         List<JSONObject> places = Arrays.asList(place("Office", 36.3729, -94.2088, 150), place("Town", 36.3729, -94.2088, 3000));
         assertEquals("Office", QuietPlaces.at(places, 36.3729, -94.2088, 10));
     }
+    @Test public void receiptRequiresAnAccurateLocationClearOfTheSavedArea() throws Exception {
+        List<JSONObject> places = Arrays.asList(place("Work", 10, 12, 150));
+        org.junit.Assert.assertFalse(QuietPlaces.allowsReceipts(places, 10, 12, 10));
+        org.junit.Assert.assertFalse(QuietPlaces.allowsReceipts(places, 10.0015, 12, 40));
+        org.junit.Assert.assertFalse(QuietPlaces.allowsReceipts(places, 11, 12, 300));
+        org.junit.Assert.assertTrue(QuietPlaces.allowsReceipts(places, 11, 12, 10));
+    }
 }
