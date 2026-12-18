@@ -1190,6 +1190,10 @@ public class PairedActivity extends Activity {
             replyTo[i]=ReplyReferences.isReply(m);
             reacted[i]=!reactorsOf(m).isEmpty();}
         int lastOut=-1;for(int i=n-1;i>=0;i--)if(out[i]&&line[i]==null){lastOut=i;break;}
+        // Read stays with each run of messages you sent (its last one), not just the latest, so scrolling back shows what was read.
+        boolean[] keepsRead=new boolean[n];
+        for(int i=0;i<n;i++)if(out[i]&&line[i]==null&&i!=lastOut&&(i==n-1||!(out[i+1]&&line[i+1]==null)))
+            keepsRead[i]="OUTGOING_DISPLAYED".equals(PairedProtocol.status(messages.get(i)));
         // Opening a chat or loading older messages draws without motion; so does a catch-up that brings many at once.
         boolean fresh=!chatId.equals(motionChat)||anchorOlder;if(!chatId.equals(motionChat)){motionChat=chatId;motionSeen.clear();motionOutbox.clear();motionReactions.clear();motionRunning.clear();motionOutboxBefore=0;}
         int arriving=0;for(JSONObject m:messages)if(!motionSeen.contains(m.optString(PhotoAlbums.FIRST,m.optString("messageID"))))arriving++;
@@ -1235,7 +1239,7 @@ public class PairedActivity extends Activity {
             if(rem!=null){TextView rt=text("⏰ Reminder "+separatorStamp(rem.optLong("at")),11,muted,false);rt.setGravity(out[i]?Gravity.END:Gravity.START);rt.setPadding(dp(16),dp(2),dp(16),0);rt.setOnClickListener(v->remindMenu(m));items.addView(rt,new LinearLayout.LayoutParams(-1,-2));}
             if(starred.has(m.optString("messageID"))){TextView st=text("★ Starred",11,muted,false);st.setGravity(out[i]?Gravity.END:Gravity.START);st.setPadding(dp(16),dp(2),dp(16),0);items.addView(st,new LinearLayout.LayoutParams(-1,-2));}
             if(!out[i]&&receipt!=null&&receipt.optString("messageID").equals(m.optString("messageID"))){View read=readLine(receipt);if(read!=null)items.addView(read,new LinearLayout.LayoutParams(-1,-2));}
-            if(i==lastOut||(out[i]&&PairedProtocol.failed(m)))items.addView(statusRow(m,theme));Perf.end("bubble: extras",perfB);
+            if(i==lastOut||keepsRead[i]||(out[i]&&PairedProtocol.failed(m)))items.addView(statusRow(m,theme));Perf.end("bubble: extras",perfB);
         }
         Perf.end("messages: bubbles",perf);perf=Perf.start();
         renderOutbox(theme,OutboxEcho.toDraw(queued,messages,System.currentTimeMillis()));renderPendingMedia(theme);renderScheduled(theme);renderArrivals(theme);if(inline!=null&&!inlineSeen)stopInline();
