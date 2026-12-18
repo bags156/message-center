@@ -899,6 +899,7 @@ public class PairedActivity extends Activity {
         pinBar=vertical();root.addView(pinBar,new LinearLayout.LayoutParams(-1,-2));pinShown=0;renderPinBar();
         birthdayBar=vertical();root.addView(birthdayBar,new LinearLayout.LayoutParams(-1,-2));renderBirthday();
         if(c!=null){View who2=whoIsThisCard(c);if(who2!=null)root.addView(who2);}
+        chatZoom=chatSettings.zoom(id);zoomTexts.clear();zoomBadge=null;
         scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);items=vertical();items.setPadding(dp(12),dp(8),dp(12),dp(8));Fonts.area(items,"messages");
         // A short chat sits at the bottom, just above the message box, like any messaging app.
         scroll.setFillViewport(true);items.setGravity(Gravity.BOTTOM);scroll.addView(items);
@@ -906,7 +907,8 @@ public class PairedActivity extends Activity {
         // Dragging left slides the whole list over (one move, so a redraw mid-drag keeps it there) and the
         // times, waiting just past the right edge, come into view. Nothing clips the slide short of the screen's edges.
         items.setClipToPadding(false);items.setClipChildren(false);scroll.setClipChildren(false);LinearLayout listed=items;
-        TimeRevealLayout reveal=new TimeRevealLayout(this,dp(TIME_REVEAL_DP),amount->revealTimes(listed,amount));reveal.addView(scroll,new FrameLayout.LayoutParams(-1,-1));chatFrame.addView(reveal,new FrameLayout.LayoutParams(-1,-1));root.addView(chatFrame,new LinearLayout.LayoutParams(-1,0,1));
+        TimeRevealLayout reveal=new TimeRevealLayout(this,dp(TIME_REVEAL_DP),amount->revealTimes(listed,amount));reveal.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+        PinchFrame pinch=new PinchFrame(this,pinchListener());pinch.addView(reveal,new FrameLayout.LayoutParams(-1,-1));chatFrame.addView(pinch,new FrameLayout.LayoutParams(-1,-1));root.addView(chatFrame,new LinearLayout.LayoutParams(-1,0,1));
         jumpButton=text("↓",15,ink,true);jumpButton.setPadding(dp(18),dp(10),dp(18),dp(10));jumpButton.setBackground(shape(card,22));jumpButton.setElevation(dp(4));jumpButton.setVisibility(View.GONE);
         jumpButton.setOnClickListener(v->jumpToLatest());FrameLayout.LayoutParams jl=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END);jl.setMargins(0,0,dp(16),dp(12));chatFrame.addView(jumpButton,jl);
         newWhileAway=0;newestSeenTime=0;
@@ -1002,6 +1004,8 @@ public class PairedActivity extends Activity {
         menuRow(settings,R.drawable.ic_bell,0xff8b5cf6,"Notifications",notify,false,closing.apply(()->notificationChoices(id)));
         menuRow(settings,R.drawable.ic_translate,0xff3b82f6,"Sending language",translationSummary(id),false,closing.apply(()->translationSettings(id)));
         menuSwitch(settings,R.drawable.ic_eye,0xff3b82f6,"Read receipts",chatSettings.receipts(id),on->toggleReceipts(id));
+        float zoom=chatSettings.zoom(id);
+        menuRow(settings,R.drawable.ic_text_size,0xff8b5cf6,"Text size",Math.abs(zoom-1f)<0.01f?"Default • pinch the chat to change":Math.round(zoom*100)+"% • pinch the chat to change",false,closing.apply(()->chatTextSize(id)));
         gap(content,12);
         // Where it opens, and putting it away.
         boolean archived=c.optString("status").contains("ARCHIVED"),blocked=c.optString("status").equals("BLOCKED_FOLDER")||c.optString("status").equals("SPAM_FOLDER");
@@ -1045,6 +1049,26 @@ public class PairedActivity extends Activity {
         r.addView(menuChip(icon,color),new LinearLayout.LayoutParams(dp(32),dp(32)));TextView name=text(label,16,red?danger:ink,false);name.setPadding(dp(14),0,dp(8),0);
         r.addView(name,new LinearLayout.LayoutParams(0,-2,1));r.setContentDescription(label);return r;}
     /** A row that does something (value shows its current setting; a › means it leads to more choices). */
+    /** Pinch the chat: its messages' text grows or shrinks around your fingers, and the size stays with this chat. */
+    private PinchFrame.Listener pinchListener(){return new PinchFrame.Listener(){String anchor;int offset;
+        @Override public void begin(float focusY){anchor=null;if(scroll==null||items==null)return;int y=scroll.getScrollY()+Math.round(focusY);
+            for(java.util.Map.Entry<String,View> e:messageViews.entrySet()){View v=e.getValue();
+                if(v.getParent()==items&&v.getTop()<=y&&v.getBottom()>y){anchor=e.getKey();offset=v.getTop()-scroll.getScrollY();break;}}
+            showZoom();}
+        @Override public void scale(float factor){setChatZoom(chatZoom*factor);if(anchor!=null&&!pinnedBottom)keepSpot=new Spot(anchor,offset);showZoom();}
+        @Override public void end(){setChatZoom(Math.abs(chatZoom-1f)<0.05f?1f:Math.round(chatZoom*20)/20f);if(!chatId.isEmpty())chatSettings.setZoom(chatId,chatZoom);showZoom();ui.postDelayed(hideZoom,900);}};}
+    private void setChatZoom(float z){chatZoom=Math.max(0.8f,Math.min(2f,z));for(TextView t:new ArrayList<>(zoomTexts))t.setTextSize(17*textScale*chatZoom);}
+    /** "Text size: 130%" over the chat while you pinch. */
+    private void showZoom(){if(chatFrame==null)return;
+        if(zoomBadge==null||zoomBadge.getParent()!=chatFrame){zoomBadge=text("",14,ink,true);zoomBadge.setPadding(dp(14),dp(6),dp(14),dp(6));zoomBadge.setBackground(shape(card,16));zoomBadge.setElevation(dp(4));
+            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);lp.topMargin=dp(12);chatFrame.addView(zoomBadge,lp);}
+        ui.removeCallbacks(hideZoom);zoomBadge.animate().cancel();zoomBadge.setAlpha(1f);zoomBadge.setVisibility(View.VISIBLE);
+        zoomBadge.setText(Math.abs(chatZoom-1f)<0.01f?"Text size: default":"Text size: "+Math.round(chatZoom*100)+"%");}
+    private final Runnable hideZoom=()->{TextView b=zoomBadge;if(b!=null)b.animate().alpha(0f).setDuration(200).withEndAction(()->b.setVisibility(View.GONE));};
+    /** The chat menu's Text size: the same sizes without pinching. */
+    private void chatTextSize(String id){float[] sizes={1f,1.25f,1.5f,1.75f};List<Runnable> actions=new ArrayList<>();
+        for(float z:sizes)actions.add(()->{chatSettings.setZoom(id,z);if(id.equals(chatId)&&screen.equals("chat"))setChatZoom(z);toast(z==1f?"Default text size in this chat.":"Text in this chat: "+Math.round(z*100)+"%.");});
+        menuSheet("Text size in this chat",java.util.Arrays.asList("Default","125%","150%","175%"),actions);}
     private void menuRow(LinearLayout group,int icon,int color,String label,String value,boolean red,Runnable action){LinearLayout r=menuLine(icon,color,label,red);pressable(r);
         if(value!=null){TextView v=text((value.isEmpty()?"":value+"  ")+"\u203a",14,muted,false);v.setSingleLine(true);r.addView(v);if(!value.isEmpty())r.setContentDescription(label+": "+value);}
         r.setOnClickListener(x->action.run());addSettingRow(group,r);}
@@ -1362,9 +1386,9 @@ public class PairedActivity extends Activity {
         // Sent after translating: shown as sent, with what you wrote a tap away.
         SentOriginals.Original wrote=outgoing&&tr==null?SentOriginals.find(this,chatId,fallback!=null?fallback:body):null;boolean wroteShown=wrote!=null&&showingWritten.contains(mid);
         String displayed=translatedShown?tr[0]:wroteShown?wrote.text:(fallback!=null?fallback:body);
-        TextView text=text(displayed,17,outgoing?theme.onBubble(dark):ink,false);text.setTextSize(17*textScale);text.setLineSpacing(0,1.1f);text.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*0.72f));b.addView(text);
+        TextView text=text(displayed,17,outgoing?theme.onBubble(dark):ink,false);text.setTextSize(17*textScale*chatZoom);text.setLineSpacing(0,1.1f);text.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*0.72f));b.addView(text);zoomTexts.add(text);
         // One to three emoji alone are shown large, without a bubble.
-        if(media.isEmpty()&&target.isEmpty()&&fallback==null){int jumbo=ChatText.emojiOnly(body);if(jumbo>0){text.setTextSize(jumbo==1?48:jumbo==2?40:34);b.setBackground(null);b.setPadding(dp(4),0,dp(4),0);}}
+        if(media.isEmpty()&&target.isEmpty()&&fallback==null){int jumbo=ChatText.emojiOnly(body);if(jumbo>0){zoomTexts.remove(text);text.setTextSize(jumbo==1?48:jumbo==2?40:34);b.setBackground(null);b.setPadding(dp(4),0,dp(4),0);}}
         TextScan scan=TextScan.of(text.getText().toString(),PairedProtocol.time(m)>0?PairedProtocol.time(m):System.currentTimeMillis());
         if(applyLinks(text,scan)){text.setLinkTextColor(outgoing?theme.onBubble(dark):ink);text.setHighlightColor(Color.TRANSPARENT);text.setMovementMethod(LinkMovementMethod.getInstance());text.setOnLongClickListener(v->{messageSheet(m);return true;});}
         // Street addresses open in your maps app.
@@ -4130,7 +4154,10 @@ public class PairedActivity extends Activity {
         if(autoReplyActive()){labels.add("Turn off");actions.add(()->{PairedService.setAutoReply(this,0);settings();});}
         menuSheet("Busy auto-reply",labels,actions);}
     // ---- 0.9: forward, select, mark all read, theme, text size, backup ----
-    float textScale=1f;private boolean forwardingNow,selecting;private final LinkedHashMap<String,JSONObject> chosen=new LinkedHashMap<>();
+    float textScale=1f;
+    /** This chat's own text size (pinch it), and the message texts it applies to. */
+    private float chatZoom=1f;private final java.util.Set<TextView> zoomTexts=java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());private TextView zoomBadge;
+    private boolean forwardingNow,selecting;private final LinkedHashMap<String,JSONObject> chosen=new LinkedHashMap<>();
     private LinearLayout selectionBar;private FrameLayout chatFrame;static final int RESTORE_BACKUP=93;
     static String scaleLabel(float s){return s<1f?"Small":s<1.15f?"Default":s<1.3f?"Large":"Larger";}
     /** Forward: copies the text and downloads the attachments, then you pick the chat (like sharing in). */
