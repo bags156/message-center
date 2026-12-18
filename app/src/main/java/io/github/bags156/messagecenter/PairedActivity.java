@@ -3828,7 +3828,15 @@ public class PairedActivity extends Activity {
     private static final int QUIET_PERMISSION=85,QUIET_BACKGROUND=86;private Runnable quietAfter;private String placePrivacyKey=QuietPlaces.KEY;
     /** Settings → Side panel → Quiet places: precise location all the time (each step says why first), then which of your places. */
     void quietPlaces(Runnable after){choosePrivacyPlaces(QuietPlaces.KEY,after);}
-    void receiptPlaces(Runnable after){choosePrivacyPlaces(QuietPlaces.RECEIPTS,after);}
+    void receiptPlaces(Runnable after){
+        if(!Arrivals.allowed(this)&&!QuietPlaces.chosen(this,QuietPlaces.RECEIPTS).isEmpty()){
+            new AlertDialog.Builder(this).setTitle("Pause read receipts here")
+                .setMessage("Receipts are paused because Message Center can’t confirm your location. Allow location to resume outside your saved places, or edit the list to turn the rule off.")
+                .setPositiveButton("Allow location",(d,w)->choosePrivacyPlaces(QuietPlaces.RECEIPTS,after))
+                .setNeutralButton("Edit places",(d,w)->{placePrivacyKey=QuietPlaces.RECEIPTS;quietAfter=after;pickQuietPlaces();})
+                .setNegativeButton("Cancel",null).show();return;}
+        choosePrivacyPlaces(QuietPlaces.RECEIPTS,after);
+    }
     private boolean receiptPlacesSelected(){return QuietPlaces.RECEIPTS.equals(placePrivacyKey);}
     private String placePrivacyTitle(){return receiptPlacesSelected()?"Pause read receipts here":"Quiet places";}
     private void choosePrivacyPlaces(String key,Runnable after){placePrivacyKey=key;quietAfter=after;
