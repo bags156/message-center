@@ -1064,7 +1064,7 @@ public class PairedActivity extends Activity {
             FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);lp.topMargin=dp(12);chatFrame.addView(zoomBadge,lp);}
         ui.removeCallbacks(hideZoom);zoomBadge.animate().cancel();zoomBadge.setAlpha(1f);zoomBadge.setVisibility(View.VISIBLE);
         zoomBadge.setText(Math.abs(chatZoom-1f)<0.01f?"Text size: default":"Text size: "+Math.round(chatZoom*100)+"%");}
-    private final Runnable hideZoom=()->{TextView b=zoomBadge;if(b!=null)b.animate().alpha(0f).setDuration(200).withEndAction(()->b.setVisibility(View.GONE));};
+    private final Runnable hideZoom=()->{TextView b=this.zoomBadge;if(b!=null)b.animate().alpha(0f).setDuration(200).withEndAction(()->b.setVisibility(View.GONE));};
     /** The chat menu's Text size: the same sizes without pinching. */
     private void chatTextSize(String id){float[] sizes={1f,1.25f,1.5f,1.75f};List<Runnable> actions=new ArrayList<>();
         for(float z:sizes)actions.add(()->{chatSettings.setZoom(id,z);if(id.equals(chatId)&&screen.equals("chat"))setChatZoom(z);toast(z==1f?"Default text size in this chat.":"Text in this chat: "+Math.round(z*100)+"%.");});
