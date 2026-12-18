@@ -33,7 +33,9 @@ final class ReadReceiptQueue {
     boolean viewed(JSONObject chat,JSONObject message,boolean force) {
         return viewed(chat,message,force,false);
     }
-    boolean viewed(JSONObject chat,JSONObject message,boolean force,boolean withheld) {
+    boolean viewed(JSONObject chat,JSONObject message,boolean force,boolean withheld){return viewed(chat,message,force,withheld,"");}
+    /** withheld: viewed where receipts pause; why: "place" (at a saved place) or "unknown" (couldn't tell where you were). */
+    boolean viewed(JSONObject chat,JSONObject message,boolean force,boolean withheld,String why) {
         if(chat==null || message==null || !eligible(message,chat))return false;
         String id=chat.optString("conversationID"),mid=message.optString("messageID");
         if(id.isEmpty() || !id.equals(message.optString("conversationID")))return false;
@@ -41,13 +43,16 @@ final class ReadReceiptQueue {
             String kind=PairedProtocol.kind(message,chat);
             if(old!=null){if(time<old.optLong("time"))return false;
                 if(mid.equals(old.optString("messageID")) && old.optBoolean("withheld"))return false;
-                if(mid.equals(old.optString("messageID")) && kind.equals(old.optString("kind"))
-                        && ((!force&&!withheld) || (withheld&&old.optBoolean("submitted"))))return false;}
+                // Seen again where receipts pause: a request already made for it, or still waiting to go, stands
+                // (paused while you're there, not cancelled).
+                if(mid.equals(old.optString("messageID")) && kind.equals(old.optString("kind")) && (withheld || !force))return false;}
             JSONObject e=new JSONObject();put(e,"chat",id);put(e,"messageID",mid);put(e,"time",time);put(e,"kind",kind);
             long revision=root.optLong("_revision")+1;put(root,"_revision",revision);put(e,"revision",revision);
-            put(e,"withheld",withheld);put(e,"submitted",false);put(e,"attempts",0);put(e,"nextAttempt",0);put(root,id,e);save(root);return true;
+            put(e,"withheld",withheld);if(withheld)put(e,"withheldWhy",why==null?"":why);put(e,"submitted",false);put(e,"attempts",0);put(e,"nextAttempt",0);put(root,id,e);save(root);return true;
         }
     }
+    /** How long to hold receipts while they can't go (at a saved place, or location unknown): 30 seconds, doubling to 15 minutes. */
+    static long nextHold(long previous){return previous<=0?30_000L:Math.min(15*60_000L,previous*2);}
     JSONObject get(String chat){synchronized(LOCK){JSONObject e=load().optJSONObject(chat);return e==null?null:copy(e);}}
     long retryDelay(long now,int google,Predicate<String> enabled){synchronized(LOCK){JSONObject root=load();long delay=Long.MAX_VALUE;
         for(String id:keys(root)){JSONObject e=root.optJSONObject(id);if(e==null||e.optBoolean("withheld")||e.optBoolean("submitted")||!enabled.test(id)||google==0&&"RCS".equals(e.optString("kind")))continue;

@@ -25,6 +25,15 @@ final class QuietPlaces {
     static final long REUSE_MS = 120_000L, FRESH_MS = 10 * 60_000L, WAIT_MS = 4_000L;
     /** For the device checks: the answer to give instead of looking (null: look). */
     static volatile Boolean forChecks;
+    /** For the device checks: the receipt verdict to give instead of looking ("send", "place", "unknown"; null: look). */
+    static volatile String receiptsForChecks;
+    /**
+     * Receipts: how old a location may be (a minute or two tells work from home), and how long an answer holds
+     * (each viewed message used to start a fresh location fix of its own).
+     */
+    static final long RECEIPT_FIX_MS = 120_000L, RECEIPT_REUSE_MS = 60_000L;
+    private static volatile long receiptAnsweredAt;
+    private static volatile String receiptAnswer = "";
     private static volatile long answeredAt;
     private static volatile boolean lastAnswer;
 
@@ -40,7 +49,20 @@ final class QuietPlaces {
     static void set(Context c, List<String> names) { set(c, KEY, names); }
     static void set(Context c, String key, List<String> names) {
         JSONArray a = new JSONArray(); for (String n : names) a.put(n);
-        prefs(c).edit().putString(key, a.toString()).apply(); answeredAt = 0;
+        prefs(c).edit().putString(key, a.toString()).apply(); answeredAt = 0; receiptAnsweredAt = 0;
+    }
+    /** The chosen places that are still saved places, by name (one you deleted no longer shows or counts). */
+    static List<String> names(Context c, String key) {
+        List<String> out = new ArrayList<>();
+        for (JSONObject p : places(c, key)) out.add(p.optString("name"));
+        return out;
+    }
+    /** Receipt places are set, but where you are can't be known (location off, or not allowed all the time): receipts are paused everywhere. */
+    static boolean receiptsBlind(Context context) {
+        Context c = context.getApplicationContext();
+        if (places(c, RECEIPTS).isEmpty()) return false;
+        LocationManager lm = c.getSystemService(LocationManager.class);
+        return lm == null || !Arrivals.allowed(c) || !lm.isLocationEnabled();
     }
     /** Quiet places that are still saved places (one you deleted stops counting). */
     static List<JSONObject> places(Context c) { return places(c, KEY); }
@@ -99,29 +121,44 @@ final class QuietPlaces {
         } catch (SecurityException | IllegalArgumentException e) { decide.accept(null); }
     }
 
-    /** For receipts, an uncertain position blocks sending. Check the full accuracy circle. */
-    static boolean allowsReceipts(List<JSONObject> places, double lat, double lng, float accuracy) {
+    /**
+     * What a position says for receipts, counting its whole accuracy circle: "send" (clear of every selected
+     * place), "place" (at or near one), "unknown" (too vague to tell, which also blocks sending).
+     */
+    static String receiptVerdict(List<JSONObject> places, double lat, double lng, float accuracy) {
         if (!Double.isFinite(lat) || !Double.isFinite(lng) || !Float.isFinite(accuracy)
-                || accuracy < 0 || accuracy > 150) return false;
+                || accuracy < 0 || accuracy > 150) return "unknown";
+        boolean near = false;
         for (JSONObject place : places) {
             double distance = ArrivalPlan.meters(lat, lng, place.optDouble("lat"), place.optDouble("lng"));
-            if (!Double.isFinite(distance) || distance <= place.optDouble("radius", ArrivalPlan.RADIUS_M) + accuracy) return false;
+            if (!Double.isFinite(distance)) return "unknown";
+            if (distance <= place.optDouble("radius", ArrivalPlan.RADIUS_M) + accuracy) near = true;
         }
-        return true;
+        return near ? "place" : "send";
+    }
+    /** For receipts, an uncertain position blocks sending. Check the full accuracy circle. */
+    static boolean allowsReceipts(List<JSONObject> places, double lat, double lng, float accuracy) {
+        return "send".equals(receiptVerdict(places, lat, lng, accuracy));
     }
 
-    static void checkReceipts(Context context, Consumer<Boolean> allowed) {
+    /** Whether a read receipt may go now: "send", "place" (you're at a selected place) or "unknown" (can't tell). */
+    static void checkReceipts(Context context, Consumer<String> verdict) {
         Context c = context.getApplicationContext();
-        if (places(c, RECEIPTS).isEmpty()) { allowed.accept(true); return; }
         Handler main = new Handler(Looper.getMainLooper());
+        String forced = receiptsForChecks;
+        if (forced != null) { main.post(() -> verdict.accept(forced)); return; }
+        if (places(c, RECEIPTS).isEmpty()) { verdict.accept("send"); return; }
+        String recent = receiptAnswer;
+        if (!recent.isEmpty() && android.os.SystemClock.elapsedRealtime() - receiptAnsweredAt < RECEIPT_REUSE_MS) { main.post(() -> verdict.accept(recent)); return; }
         AtomicBoolean done = new AtomicBoolean();
         Consumer<Location> decide = fix -> {
             if (!done.compareAndSet(false, true)) return;
             List<JSONObject> selected = places(c, RECEIPTS);
-            boolean send = selected.isEmpty() || (fix != null && Arrivals.allowed(c)
-                    && fix.hasAccuracy() && freshForReceipts(fix)
-                    && allowsReceipts(selected, fix.getLatitude(), fix.getLongitude(), fix.getAccuracy()));
-            main.post(() -> allowed.accept(send));
+            String answer = selected.isEmpty() ? "send"
+                    : fix == null || !Arrivals.allowed(c) || !fix.hasAccuracy() || !freshForReceipts(fix) ? "unknown"
+                    : receiptVerdict(selected, fix.getLatitude(), fix.getLongitude(), fix.getAccuracy());
+            receiptAnswer = answer; receiptAnsweredAt = android.os.SystemClock.elapsedRealtime();
+            main.post(() -> verdict.accept(answer));
         };
         LocationManager lm = c.getSystemService(LocationManager.class);
         if (lm == null || !Arrivals.allowed(c) || !lm.isLocationEnabled()) { decide.accept(null); return; }
@@ -139,7 +176,7 @@ final class QuietPlaces {
 
     private static boolean freshForReceipts(Location fix) {
         long age = android.os.SystemClock.elapsedRealtimeNanos() - fix.getElapsedRealtimeNanos();
-        return age >= 0 && age <= 5_000_000_000L;
+        return age >= 0 && age <= RECEIPT_FIX_MS * 1_000_000L;
     }
 
     private static Location latest(LocationManager lm) {

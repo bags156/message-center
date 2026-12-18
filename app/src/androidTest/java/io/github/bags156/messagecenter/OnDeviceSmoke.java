@@ -1822,6 +1822,32 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(frames<took/1000*20,"Sitting idle on the "+place[0]+", the app kept drawing ("+frames+" frames in "+took+" ms)");}
         a.runOnUiThread(()->{});android.content.Intent back=new android.content.Intent(getTargetContext(),PairedActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         getTargetContext().startActivity(back);waitForIdleSync();Thread.sleep(800);onMainCall(()->method("inbox").invoke(a));waitForIdleSync();}
+    /**
+     * Pause read receipts here: a message read at a saved place is skipped and says why; one read elsewhere and still
+     * waiting to go stays waiting when seen again at the place; can't-tell-where is skipped with its own reason; and
+     * Settings only lists places that still exist.
+     */
+    private void checkReceiptPlaces()throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();ChatSettings settings=new ChatSettings(ctx);
+        JSONObject chat;try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'rp-check',name:'Rowan Check',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'rw',number:'+15557770181'},fullName:'Rowan Check'}]}"));chat=store.chat("rp-check");}
+        java.util.function.BiFunction<String,Long,JSONObject> message=(id,at)->{try{return new JSONObject("{conversationID:'rp-check',type:4,participantID:'rw',messageStatus:{status:'INCOMING_COMPLETE'},messageInfo:[{messageContent:{content:'Synthetic receipt check'}}]}").put("messageID",id).put("timestamp",at*1000);}catch(Exception e){throw new RuntimeException(e);}};
+        ReadReceiptQueue queue=new ReadReceiptQueue(ctx);settings.setReceipts("rp-check",true);
+        try{
+            QuietPlaces.receiptsForChecks="place";
+            PairedService.viewedForReceipts(ctx,chat,message.apply("rp-1",now-50_000L),false);
+            check(waitUntil(()->{JSONObject e=queue.get("rp-check");return e!=null&&"rp-1".equals(e.optString("messageID"))&&e.optBoolean("withheld")&&"place".equals(e.optString("withheldWhy"));},3000),"A message read at a saved place wasn't skipped with its reason");
+            QuietPlaces.receiptsForChecks="send";
+            PairedService.viewedForReceipts(ctx,chat,message.apply("rp-2",now-40_000L),false);
+            check(waitUntil(()->{JSONObject e=queue.get("rp-check");return e!=null&&"rp-2".equals(e.optString("messageID"))&&!e.optBoolean("withheld");},3000),"A message read away from saved places wasn't queued to send");
+            QuietPlaces.receiptsForChecks="place";
+            PairedService.viewedForReceipts(ctx,chat,message.apply("rp-2",now-40_000L),true);Thread.sleep(800);
+            check(!queue.get("rp-check").optBoolean("withheld"),"A receipt waiting to go was cancelled when the message was seen again at a saved place");
+            QuietPlaces.receiptsForChecks="unknown";
+            PairedService.viewedForReceipts(ctx,chat,message.apply("rp-3",now-30_000L),false);
+            check(waitUntil(()->{JSONObject e=queue.get("rp-check");return e!=null&&"rp-3".equals(e.optString("messageID"))&&"unknown".equals(e.optString("withheldWhy"));},3000),"A receipt skipped for lack of a location doesn't say so");
+            QuietPlaces.set(ctx,QuietPlaces.RECEIPTS,java.util.Collections.singletonList("A place that was deleted"));
+            check(QuietPlaces.names(ctx,QuietPlaces.RECEIPTS).isEmpty()&&!QuietPlaces.receiptsBlind(ctx),"A deleted place still counts for receipts");}
+        finally{QuietPlaces.receiptsForChecks=null;settings.setReceipts("rp-check",false);QuietPlaces.set(ctx,QuietPlaces.RECEIPTS,new java.util.ArrayList<>());queue.clear();
+            try(PairedStore store=new PairedStore(ctx)){store.deleteChat("rp-check");}}}
     /** Your reaction can come off three ways: tap it again in the hold menu, "Remove your ❤️ reaction", or "Tap to remove" in who reacted. */
     private void checkRemoveReaction(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'rx-remove',name:'Riley Check',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'rc',number:'+15557770177'},fullName:'Riley Check'}]}"));
@@ -3647,6 +3673,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkMessageMenu((PairedActivity)activity);
         checkDatesAndSearch((PairedActivity)activity);
         checkRemoveReaction((PairedActivity)activity);
+        checkReceiptPlaces();
         checkSongPlaying((PairedActivity)activity);
         checkChatReminder((PairedActivity)activity);
         checkSearchClear((PairedActivity)activity);

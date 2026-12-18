@@ -616,13 +616,22 @@ public final class PairedService extends Service {
         JSONObject previous=queue.get(chat.optString("conversationID"));
         if(previous!=null && previous.optBoolean("withheld")
                 && message.optString("messageID").equals(previous.optString("messageID")))return;
-        QuietPlaces.checkReceipts(app,allowed->{
+        QuietPlaces.checkReceipts(app,verdict->{
             if(!new ChatSettings(app).receipts(chat.optString("conversationID")))return;
-            boolean changed=queue.viewed(chat,message,force,!allowed);
+            boolean allowed="send".equals(verdict);
+            boolean changed=queue.viewed(chat,message,force,!allowed,allowed?"":verdict);
+            // Skipped only because where you are can't be known: say so once (the rule otherwise stops receipts silently, everywhere).
+            if(changed&&"unknown".equals(verdict)&&!warnedReceiptsBlind){warnedReceiptsBlind=true;
+                android.widget.Toast.makeText(app,"Read receipt skipped: Message Center can't confirm you're away from your saved places. Turn on location, or change Settings › Pause read receipts here.",android.widget.Toast.LENGTH_LONG).show();}
             PairedService s=current;
-            if(s!=null){if(changed)s.changed("READ_RECEIPT");if(allowed)s.main.post(s::flushReadReceipts);}
+            if(s!=null){if(changed)s.changed("READ_RECEIPT");if(allowed){s.receiptHold=0;s.main.post(s::flushReadReceipts);}}
         });
     }
+    private static volatile boolean warnedReceiptsBlind;
+    /** Receipt places changed: try held receipts again now rather than at the end of the current wait. */
+    static void receiptRulesChanged(){PairedService s=current;if(s==null)return;s.main.post(()->{s.receiptHold=0;s.flushReadReceipts();});}
+    /** How long receipts are being held at a saved place (ReadReceiptQueue.nextHold): grows while you stay, so it isn't a location fix every 30 seconds. */
+    private long receiptHold;
     static void refreshReceiptSettings(){PairedService s=current;if(s==null||!s.ready)return;
         s.readRequests.execute(()->{try{if(s.client!=null)s.client.reactivate();}catch(Exception e){Diagnostics.note("Refreshing read-receipt settings failed: "+e.getClass().getSimpleName());}s.main.post(s::flushReadReceipts);});}
     private void flushReadReceipts(){
@@ -632,10 +641,11 @@ public final class PairedService extends Service {
         JSONObject next=receipts.next(System.currentTimeMillis(),google,enabled);
         if(next==null){long delay=receipts.retryDelay(System.currentTimeMillis(),google,enabled);if(delay>=0)main.postDelayed(receiptRetry,Math.max(500,delay));return;}
         readingReceipt=true;
-        QuietPlaces.checkReceipts(this,allowed->{
+        QuietPlaces.checkReceipts(this,verdict->{
             readingReceipt=false;
             if(!ready||client==null||readRequests.isShutdown())return;
-            if(!allowed){main.removeCallbacks(receiptRetry);main.postDelayed(receiptRetry,30_000L);return;}
+            if(!"send".equals(verdict)){receiptHold=ReadReceiptQueue.nextHold(receiptHold);main.removeCallbacks(receiptRetry);main.postDelayed(receiptRetry,receiptHold);return;}
+            receiptHold=0;
             JSONObject due=receipts.next(System.currentTimeMillis(),settings.receiptAvailability(),enabled);
             if(due==null){main.post(receiptRetry);return;}
             submitReadReceipt(due);
