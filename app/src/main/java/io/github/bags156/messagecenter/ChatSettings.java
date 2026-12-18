@@ -103,6 +103,11 @@ final class ChatSettings {
 
     /** Whether opening this chat marks it read on the phone (which sends RCS read receipts). Off unless turned on for this chat. */
     boolean receipts(String id) { return prefs.getBoolean("receipts:" + id, false); }
+    /** This chat's own text size (pinch the chat), on top of the app's Text size: 1 is the same. */
+    float zoom(String id) { return prefs.getFloat("zoom:" + id, 1f); }
+    void setZoom(String id, float zoom) {
+        if (Math.abs(zoom - 1f) < 0.01f) prefs.edit().remove("zoom:" + id).apply(); else prefs.edit().putFloat("zoom:" + id, zoom).apply();
+    }
     void setReceipts(String id, boolean on) { prefs.edit().putBoolean("receipts:" + id, on).apply(); }
 
     long seen(String id) { return prefs.getLong("seen:" + id, 0); }

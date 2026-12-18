@@ -1,5 +1,6 @@
 package io.github.bags156.messagecenter;
 
+import android.view.MotionEvent;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Intent;
@@ -1822,6 +1823,40 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(frames<took/1000*20,"Sitting idle on the "+place[0]+", the app kept drawing ("+frames+" frames in "+took+" ms)");}
         a.runOnUiThread(()->{});android.content.Intent back=new android.content.Intent(getTargetContext(),PairedActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         getTargetContext().startActivity(back);waitForIdleSync();Thread.sleep(800);onMainCall(()->method("inbox").invoke(a));waitForIdleSync();}
+    /** Two fingers spread over a chat make its text bigger, the size stays with that chat (and only that chat), and the menu offers the same sizes. */
+    private void checkPinchText(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();ChatSettings settings=new ChatSettings(ctx);
+        try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'pz-check',name:'Parker Check',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'pz',number:'+15557770183'},fullName:'Parker Check'}]}"));
+            for(int i=0;i<4;i++)store.message(new JSONObject().put("messageID","pz-"+i).put("conversationID","pz-check").put("participantID",i%2==0?"pz":"me").put("timestamp",(now-300_000L+i*60_000L)*1000)
+                .put("messageStatus",new JSONObject().put("status",i%2==0?"INCOMING_COMPLETE":"OUTGOING_DELIVERED")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","Synthetic pinch "+i)))),0,true);}
+        settings.setZoom("pz-check",1f);
+        try{onMainCall(()->method("thread",String.class).invoke(a,"pz-check"));waitForIdleSync();
+            check(waitUntil(()->textStarting(a.getWindow().getDecorView(),"Synthetic pinch 0")!=null,5000),"The pinch chat didn't open");
+            float[] before={0};onMainCall(()->{before[0]=textStarting(a.getWindow().getDecorView(),"Synthetic pinch 0").getTextSize();return null;});
+            // A real two-finger spread, sent to the chat.
+            onMainCall(()->{PinchFrame pinch=findPinch(a.getWindow().getDecorView());if(pinch==null)throw new IllegalStateException("No pinch layer over the chat");
+                int cx=pinch.getWidth()/2,top=pinch.getHeight()/2-250,bottom=pinch.getHeight()/2+250;long t0=android.os.SystemClock.uptimeMillis();
+                pinch.dispatchTouchEvent(twoFinger(t0,t0,MotionEvent.ACTION_DOWN,1,cx,top,cx,bottom));
+                pinch.dispatchTouchEvent(twoFinger(t0,t0+10,MotionEvent.ACTION_POINTER_DOWN|(1<<MotionEvent.ACTION_POINTER_INDEX_SHIFT),2,cx,top,cx,bottom));
+                for(int step=1;step<=10;step++){int d=step*20;pinch.dispatchTouchEvent(twoFinger(t0,t0+10+step*16,MotionEvent.ACTION_MOVE,2,cx,top-d,cx,bottom+d));}
+                pinch.dispatchTouchEvent(twoFinger(t0,t0+200,MotionEvent.ACTION_POINTER_UP|(1<<MotionEvent.ACTION_POINTER_INDEX_SHIFT),2,cx,top-200,cx,bottom+200));
+                pinch.dispatchTouchEvent(twoFinger(t0,t0+210,MotionEvent.ACTION_UP,1,cx,top-200,cx,bottom+200));return null;});
+            check(waitUntil(()->settings.zoom("pz-check")>1.2f,2000),"Spreading two fingers over the chat didn't make its text bigger (saved "+settings.zoom("pz-check")+")");
+            float[] after={0};onMainCall(()->{after[0]=textStarting(a.getWindow().getDecorView(),"Synthetic pinch 0").getTextSize();return null;});
+            check(after[0]>before[0]*1.2f,"The chat's text didn't grow with the pinch ("+before[0]+" → "+after[0]+")");
+            shoot("shot-pinch-text");
+            // It stays with this chat when you come back, and no other chat changes.
+            onMainCall(()->method("inbox").invoke(a));waitForIdleSync();onMainCall(()->method("thread",String.class).invoke(a,"pz-check"));waitForIdleSync();
+            check(waitUntil(()->{android.widget.TextView t=textStarting(a.getWindow().getDecorView(),"Synthetic pinch 0");return t!=null&&Math.abs(t.getTextSize()-after[0])<1f;},4000),"The chat's text size wasn't kept when it reopened");
+            check(Math.abs(settings.zoom("album-check")-1f)<0.01f,"Another chat's text size changed too");}
+        finally{settings.setZoom("pz-check",1f);onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("pz-check");}}}
+    private static PinchFrame findPinch(android.view.View v){if(v instanceof PinchFrame)return (PinchFrame)v;
+        if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++){PinchFrame p=findPinch(g.getChildAt(i));if(p!=null)return p;}}return null;}
+    private static MotionEvent twoFinger(long down,long at,int action,int count,float x0,float y0,float x1,float y1){
+        MotionEvent.PointerProperties[] props=new MotionEvent.PointerProperties[count];MotionEvent.PointerCoords[] coords=new MotionEvent.PointerCoords[count];
+        float[][] xy={{x0,y0},{x1,y1}};
+        for(int i=0;i<count;i++){props[i]=new MotionEvent.PointerProperties();props[i].id=i;props[i].toolType=MotionEvent.TOOL_TYPE_FINGER;
+            coords[i]=new MotionEvent.PointerCoords();coords[i].x=xy[i][0];coords[i].y=xy[i][1];coords[i].pressure=1;coords[i].size=1;}
+        return MotionEvent.obtain(down,at,action,count,props,coords,0,0,1,1,0,0,android.view.InputDevice.SOURCE_TOUCHSCREEN,0);}
     /** Read stays under the last message of each run you sent that was read, not only the latest. */
     private void checkReadKept(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
         String[][] said={{"rk-1","me","OUTGOING_DISPLAYED"},{"rk-2","rk","INCOMING_COMPLETE"},{"rk-3","me","OUTGOING_DISPLAYED"},{"rk-4","me","OUTGOING_DISPLAYED"},{"rk-5","rk","INCOMING_COMPLETE"},{"rk-6","me","OUTGOING_DELIVERED"}};
@@ -3688,6 +3723,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkRemoveReaction((PairedActivity)activity);
         checkReceiptPlaces();
         checkReadKept((PairedActivity)activity);
+        checkPinchText((PairedActivity)activity);
         checkSongPlaying((PairedActivity)activity);
         checkChatReminder((PairedActivity)activity);
         checkSearchClear((PairedActivity)activity);
