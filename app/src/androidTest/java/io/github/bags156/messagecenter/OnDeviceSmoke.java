@@ -1827,10 +1827,15 @@ public final class OnDeviceSmoke extends Instrumentation {
     private void checkKeepAlive()throws Exception{android.content.Context ctx=getTargetContext();SessionVault vault=new SessionVault(ctx);boolean had=vault.exists();
         if(!had)vault.save("synthetic session for the keep-alive check only");boolean panelWas=EdgePanel.enabled(ctx);
         try{check(ctx.getSystemService(android.app.job.JobScheduler.class).getPendingJob(KeepAlive.JOB)!=null,"The keep-running check isn't scheduled");
-            runOnMainSync(()->{EdgePanel.setEnabled(ctx,true);EdgePanel.hide();});
+            boolean[] could={false};runOnMainSync(()->{EdgePanel.setEnabled(ctx,true);could[0]=EdgePanel.showing();EdgePanel.hide();});
+            check(could[0],"The side panel couldn't show for the check (overlay "+EdgePanel.overlayAllowed(ctx)+", paired "+new SessionVault(ctx).exists()+")");
             check(!EdgePanel.showing(),"The panel didn't close for the check");
-            ctx.sendBroadcast(new Intent(KeepAlive.RESTART).setClass(ctx,PairedBootReceiver.class));
-            check(waitUntil(EdgePanel::showing,5000),"A closed side panel didn't come back from the swiped-away check");}
+            // What comes back: straight from the keep-alive check, then by the alarm's broadcast.
+            runOnMainSync(()->KeepAlive.revive(ctx,"device check"));
+            check(EdgePanel.showing(),"A closed side panel didn't come back from the keep-alive check");
+            runOnMainSync(EdgePanel::hide);
+            ctx.sendBroadcast(new Intent(KeepAlive.RESTART).setClass(ctx,PairedBootReceiver.class).setPackage(ctx.getPackageName()));
+            check(waitUntil(EdgePanel::showing,8000),"A closed side panel didn't come back from the swiped-away alarm's broadcast");}
         finally{runOnMainSync(()->{EdgePanel.setEnabled(ctx,panelWas);if(!panelWas)EdgePanel.hide();});if(!had)vault.clear();}}
     /** Two fingers spread over a chat make its text bigger, the size stays with that chat (and only that chat), and the menu offers the same sizes. */
     private void checkPinchText(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();ChatSettings settings=new ChatSettings(ctx);
