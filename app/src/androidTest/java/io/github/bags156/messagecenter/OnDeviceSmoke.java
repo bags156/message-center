@@ -1823,6 +1823,15 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(frames<took/1000*20,"Sitting idle on the "+place[0]+", the app kept drawing ("+frames+" frames in "+took+" ms)");}
         a.runOnUiThread(()->{});android.content.Intent back=new android.content.Intent(getTargetContext(),PairedActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         getTargetContext().startActivity(back);waitForIdleSync();Thread.sleep(800);onMainCall(()->method("inbox").invoke(a));waitForIdleSync();}
+    /** The side panel doesn't need the app open: the 30-minute check is set, and the swiped-away alarm brings a closed panel back. */
+    private void checkKeepAlive()throws Exception{android.content.Context ctx=getTargetContext();SessionVault vault=new SessionVault(ctx);boolean had=vault.exists();
+        if(!had)vault.save("synthetic session for the keep-alive check only");boolean panelWas=EdgePanel.enabled(ctx);
+        try{check(ctx.getSystemService(android.app.job.JobScheduler.class).getPendingJob(KeepAlive.JOB)!=null,"The keep-running check isn't scheduled");
+            runOnMainSync(()->{EdgePanel.setEnabled(ctx,true);EdgePanel.hide();});
+            check(!EdgePanel.showing(),"The panel didn't close for the check");
+            ctx.sendBroadcast(new Intent(KeepAlive.RESTART).setClass(ctx,PairedBootReceiver.class));
+            check(waitUntil(EdgePanel::showing,5000),"A closed side panel didn't come back from the swiped-away check");}
+        finally{runOnMainSync(()->{EdgePanel.setEnabled(ctx,panelWas);if(!panelWas)EdgePanel.hide();});if(!had)vault.clear();}}
     /** Two fingers spread over a chat make its text bigger, the size stays with that chat (and only that chat), and the menu offers the same sizes. */
     private void checkPinchText(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();ChatSettings settings=new ChatSettings(ctx);
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'pz-check',name:'Parker Check',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'pz',number:'+15557770183'},fullName:'Parker Check'}]}"));
@@ -3724,6 +3733,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkReceiptPlaces();
         checkReadKept((PairedActivity)activity);
         checkPinchText((PairedActivity)activity);
+        checkKeepAlive();
         checkSongPlaying((PairedActivity)activity);
         checkChatReminder((PairedActivity)activity);
         checkSearchClear((PairedActivity)activity);
