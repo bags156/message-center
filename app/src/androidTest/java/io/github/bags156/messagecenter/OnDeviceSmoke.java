@@ -1884,6 +1884,15 @@ public final class OnDeviceSmoke extends Instrumentation {
                 "Read should stay under each run of sent messages that was read (found "+countDescribed(a.getWindow().getDecorView(),"Read")+" read, "+countDescribed(a.getWindow().getDecorView(),"Delivered")+" delivered)");
             shoot("shot-read-kept");}
         finally{onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("rk-check");}}}
+    /** An end-to-end encrypted RCS chat is sent as RCS only; switching back to texting (or a group's notice) doesn't count. */
+    private void checkForceRcs()throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
+        try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'fr-check',name:'Parker Check',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'fr',number:'+15557770199'},fullName:'Parker Check'}]}"));
+            String[] steps={"INCOMING_COMPLETE","MESSAGE_STATUS_TOMBSTONE_PROTOCOL_SWITCH_RCS_TO_E2EE","OUTGOING_DELIVERED","MESSAGE_STATUS_TOMBSTONE_GROUP_PROTOCOL_SWITCH_E2EE_TO_RCS","MESSAGE_STATUS_TOMBSTONE_PROTOCOL_SWITCH_E2EE_TO_TEXT","238","237"};
+            boolean[] want={false,true,true,true,false,false,true};
+            for(int i=0;i<steps.length;i++){store.message(new JSONObject().put("messageID","fr-"+i).put("conversationID","fr-check").put("participantID",i%2==0?"fr":"me").put("timestamp",(now-600_000L+i*60_000L)*1000)
+                    .put("messageStatus",new JSONObject().put("status",steps[i])).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","Synthetic line "+i)))),0,true);
+                check(store.switchedToEncrypted("fr-check")==want[i],"After "+steps[i]+" the chat should "+(want[i]?"":"not ")+"be held to RCS");}
+            store.deleteChat("fr-check");}}
     private static int countDescribed(android.view.View v,String description){int n=v.getVisibility()==android.view.View.VISIBLE&&description.contentEquals(v.getContentDescription()==null?"":v.getContentDescription())?1:0;
         if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++)n+=countDescribed(g.getChildAt(i),description);}return n;}
     /**
@@ -3739,6 +3748,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkRemoveReaction((PairedActivity)activity);
         checkReceiptPlaces();
         checkReadKept((PairedActivity)activity);
+        checkForceRcs();
         checkPinchText((PairedActivity)activity);
         checkKeepAlive();
         checkSongPlaying((PairedActivity)activity);

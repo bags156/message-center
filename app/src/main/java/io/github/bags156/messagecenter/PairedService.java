@@ -141,6 +141,14 @@ public final class PairedService extends Service {
     static String emoji() {PairedService s=current;return s==null?"":s.emoji;}
     static boolean ready() {PairedService s=current;return s!=null && s.ready;}
     static boolean running() {return current!=null;}
+    /**
+     * The chat as sent with: an end-to-end encrypted RCS chat is marked so the phone sends it as RCS only, never
+     * quietly as SMS (the bridge reads and removes the mark).
+     */
+    String forSend(JSONObject chat){
+        try{if(store!=null&&store.switchedToEncrypted(chat.optString("conversationID")))return new JSONObject(chat.toString()).put("mcForceRCS",true).toString();}
+        catch(Exception ignored){}
+        return chat.toString();}
     static void execute(Operation work,Result result) {run(work,result,0);}
     static void executeText(Operation work,Result result) {run(work,result,3);}
     static void executeMedia(Operation work,Result result) {executeMedia(work,result,MediaQueue.SHOWN);}
@@ -1116,7 +1124,7 @@ public final class PairedService extends Service {
         PairedService s=current;
         if(s==null||!s.ready||s.store.chat(chat)==null){new Outbox(context).add(chat,text,"");if(s!=null){s.changed("OUTBOX");s.showReply(chat,text,"will send when connected");}else{try{start(context);}catch(Exception e){Diagnostics.note("A reply is waiting but the connection couldn't start: "+e.getClass().getSimpleName());}}done.run();return;}
         JSONObject c=s.store.chat(chat);
-        execute(cl->cl.sendText(c.toString(),text,""),(v,e)->{
+        execute(cl->cl.sendText(s.forSend(c),text,""),(v,e)->{
             if(e.isEmpty())s.showReply(chat,text,null);
             else if(e.startsWith("Not sent:")){Outbox box=new Outbox(context);JSONObject o=box.add(chat,text,"");box.retryLater(o.optString("id"),e);s.changed("OUTBOX");s.scheduleRetries();s.showReply(chat,text,"will send when the signal's back");}
             else {Outbox box=new Outbox(context);JSONObject o=box.add(chat,text,"");box.setState(o.optString("id"),e.startsWith("Send outcome unknown")?Outbox.UNSURE:Outbox.FAILED,e);s.changed("OUTBOX");if(e.startsWith("Send outcome unknown"))s.main.post(()->s.checkUnsure(chat));s.showReply(chat,text,e.startsWith("Send outcome unknown")?"sent to Google, waiting to confirm delivery":"not sent, open the chat to retry");}
@@ -1161,7 +1169,7 @@ public final class PairedService extends Service {
         sending.execute(()->{try{
             if(captionOnly){
                 // The reply link went with the first attachment; the text after it is a plain message.
-                attachmentOutbox.captionAccepted(id,attempt,source.sendText(conversation.toString(),job.optString("caption"),""));
+                attachmentOutbox.captionAccepted(id,attempt,source.sendText(forSend(conversation),job.optString("caption"),""));
             }else{
                 java.io.File original=new java.io.File(job.optString("file"));if(!original.isFile())throw new java.io.IOException("The saved attachment is missing. Choose it again.");
                 boolean mms=job.optBoolean("forceSmall")||!PairedProtocol.rcs(conversation);PhotoPrep.Ready prepared=null;java.io.File cached=new java.io.File(job.optString("prepared"));
@@ -1175,7 +1183,7 @@ public final class PairedService extends Service {
                 // Persist this BEFORE entering JNI. A process death anywhere in upload/submission is reviewed, never blindly resent.
                 attachmentOutbox.bridgeStarting(id,attempt);attachmentOutbox.progress(id,attempt,MediaOutbox.UPLOADING,-1,"");changed("MEDIA_OUTBOX");
                 // The attachment goes alone; its text follows once your phone has sent it (MediaOutbox.captionReady).
-                JSONObject result=new JSONObject(source.sendMediaTracked(conversation.toString(),prepared.file.getPath(),prepared.name,prepared.mime,"",job.optString("reply"),id+"|"+attempt));
+                JSONObject result=new JSONObject(source.sendMediaTracked(forSend(conversation),prepared.file.getPath(),prepared.name,prepared.mime,"",job.optString("reply"),id+"|"+attempt));
                 attachmentOutbox.finish(id,attempt,result);
                 // Sent again in place of a failed one: the failed copy goes.
                 String replaced=job.optString("replaces");
@@ -1204,7 +1212,7 @@ public final class PairedService extends Service {
         if(chat==null){outbox.setState(id,Outbox.FAILED,"This conversation isn't synced yet. Open it, then retry.");changed("OUTBOX");main.post(this::flushOutbox);return;}
         flushing=true;outbox.setState(id,Outbox.SENDING,"");changed("OUTBOX");
         String chatId=o.optString("chat");
-        executeText(c->c.sendText(chat.toString(),o.optString("text"),o.optString("reply")),(v,e)->{flushing=false;
+        executeText(c->c.sendText(forSend(chat),o.optString("text"),o.optString("reply")),(v,e)->{flushing=false;
             // Accepted: it stays drawn until Google's copy is in the chat, so the message never vanishes for a moment.
             // Marked first, then checked, so a copy that arrives at any point in between still clears it.
             if(e.isEmpty()){if(v==null||v.isEmpty())outbox.remove(id);else{outbox.sent(id,v);JSONObject copy=store.sentCopy(chatId,v);
@@ -1242,7 +1250,7 @@ public final class PairedService extends Service {
         PairedService s=current;
         if(s==null||!s.ready){new Outbox(context).add(chat,text,reply);if(s!=null)s.changed("OUTBOX");done.done("queued","");return;}
         JSONObject c=s.store.chat(chat);if(c==null){done.done("","Refresh this conversation before sending.");return;}
-        executeText(cl->cl.sendText(c.toString(),text,reply),done);
+        executeText(cl->cl.sendText(s.forSend(c),text,reply),done);
     }
     /** Sends whatever is waiting in the outbox now, starting the connection first if it isn't running. */
     static void flushOutboxNow(Context context) {PairedService s=current;

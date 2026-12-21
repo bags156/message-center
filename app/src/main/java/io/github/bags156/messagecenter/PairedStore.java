@@ -65,6 +65,16 @@ final class PairedStore extends SQLiteOpenHelper {
         return out;
     }
     /**
+     * Whether the chat's latest protocol-switch notice put it on end-to-end encrypted RCS (Google's "now end-to-end
+     * encrypted"), as upstream's bridge decides; one back to RCS or texting ends it. Its texts then go as RCS only.
+     */
+    synchronized boolean switchedToEncrypted(String chat) {
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT data FROM items WHERE chat=? AND (data LIKE '%PROTOCOL_SWITCH%' OR data LIKE '%\"status\":23_%' OR data LIKE '%\"status\":\"23_\"%') ORDER BY time DESC LIMIT 20",new String[]{chat})){
+            while(c.moveToNext()){int on=PairedProtocol.encryptionSwitch(PairedProtocol.status(json(c.getString(0))));if(on!=0)return on>0;}
+        }
+        return false;
+    }
+    /**
      * Messages whose stored data has any of these bits of text (lowercase), newest first: the rough cut
      * that forgiving search (SearchMatch) then scores on the messages' words.
      */
