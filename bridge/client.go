@@ -359,6 +359,33 @@ func parseChat(raw string) (*gmproto.Conversation, error) {
 	}
 	return p, nil
 }
+
+// The key the app adds to a chat it sends to once that chat has switched to end-to-end encrypted RCS.
+const forceRCSKey = "mcForceRCS"
+
+// parseChatForSend reads the chat the app sends to, and whether it asked for RCS only: an encrypted chat's texts
+// must not go out as SMS. Upstream's bridge (and Google's own web client) ask the phone for RCS only in that
+// case; without it, the phone was free to send them as SMS.
+func parseChatForSend(raw string) (*gmproto.Conversation, bool, error) {
+	force := false
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(raw), &fields) == nil {
+		if v, ok := fields[forceRCSKey]; ok {
+			_ = json.Unmarshal(v, &force)
+			delete(fields, forceRCSKey)
+			if b, e := json.Marshal(fields); e == nil {
+				raw = string(b)
+			}
+		}
+	}
+	conv, e := parseChat(raw)
+	if e != nil {
+		return nil, false, e
+	}
+	// As upstream: only an RCS chat in automatic mode (not one you've set to text) is held to RCS.
+	return conv, force && conv.GetType() == gmproto.ConversationType_RCS && conv.GetSendMode() == gmproto.ConversationSendMode_SEND_MODE_AUTO, nil
+}
+
 func (c *Client) SendText(chatJSON, text, replyID string) (string, error) {
 	if strings.TrimSpace(text) == "" {
 		return "", errors.New("Enter a message first.")
@@ -493,7 +520,7 @@ func (c *Client) send(chatJSON, replyID string, infos []*gmproto.MessageInfo) (s
 	return c.sendTracked(chatJSON, replyID, infos, nil)
 }
 func (c *Client) sendTracked(chatJSON, replyID string, infos []*gmproto.MessageInfo, onSubmit func(string)) (string, error) {
-	conv, e := parseChat(chatJSON)
+	conv, forceRCS, e := parseChatForSend(chatJSON)
 	if e != nil {
 		return "", e
 	}
@@ -503,7 +530,8 @@ func (c *Client) sendTracked(chatJSON, replyID string, infos []*gmproto.MessageI
 	}
 	tmp := uuid.NewString()
 	req := &gmproto.SendMessageRequest{ConversationID: conv.GetConversationID(), TmpID: tmp, SIMPayload: sim,
-		MessagePayload: &gmproto.MessagePayload{TmpID: tmp, TmpID2: tmp, ConversationID: conv.GetConversationID(), ParticipantID: conv.GetDefaultOutgoingID(), MessageInfo: infos}}
+		MessagePayload: &gmproto.MessagePayload{TmpID: tmp, TmpID2: tmp, ConversationID: conv.GetConversationID(), ParticipantID: conv.GetDefaultOutgoingID(), MessageInfo: infos},
+		ForceRCS:       forceRCS}
 	if replyID != "" {
 		req.Reply = &gmproto.ReplyPayload{MessageID: replyID}
 	}

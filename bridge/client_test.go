@@ -359,3 +359,23 @@ func TestCreatedConversationGetsNestedID(t *testing.T) {
 	}
 }
 
+
+func TestParseChatForSendHoldsEncryptedRCSChatsToRCS(t *testing.T) {
+	rcs := `{"conversationID":"c1","type":"RCS","sendMode":"SEND_MODE_AUTO","mcForceRCS":true}`
+	conv, force, err := parseChatForSend(rcs)
+	if err != nil || conv.GetConversationID() != "c1" || !force {
+		t.Fatalf("encrypted RCS chat: conv=%v force=%v err=%v", conv, force, err)
+	}
+	if _, force, _ := parseChatForSend(`{"conversationID":"c2","type":"RCS","sendMode":"SEND_MODE_AUTO"}`); force {
+		t.Fatal("a chat the app didn't mark was held to RCS")
+	}
+	if _, force, _ := parseChatForSend(`{"conversationID":"c3","type":"SMS","mcForceRCS":true}`); force {
+		t.Fatal("an SMS chat was held to RCS")
+	}
+	if _, force, _ := parseChatForSend(`{"conversationID":"c4","type":"RCS","sendMode":"SEND_MODE_XMS","mcForceRCS":true}`); force {
+		t.Fatal("a chat set to text was held to RCS")
+	}
+	if _, _, err := parseChatForSend(`{"conversationID":"c5","type":"RCS","mcForceRCS":false}`); err != nil {
+		t.Fatalf("the app's key wasn't removed before reading the chat: %v", err)
+	}
+}

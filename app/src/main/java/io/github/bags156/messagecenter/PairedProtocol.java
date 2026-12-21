@@ -17,6 +17,13 @@ final class PairedProtocol {
     }
     static long time(JSONObject m) { return millis(m.optLong("timestamp",m.optLong("lastMessageTimestamp",0))); }
     static String status(JSONObject m) { return string(m.optJSONObject("messageStatus"),"status"); }
+    /** A one-to-one chat's switch notice: 1 to end-to-end encrypted RCS, -1 back to RCS or texting, 0 neither (as upstream's bridge reads them). */
+    static int encryptionSwitch(String status) {
+        if (status == null || status.contains("GROUP_")) return 0;
+        if (status.endsWith("PROTOCOL_SWITCH_RCS_TO_E2EE") || status.endsWith("PROTOCOL_SWITCH_TEXT_TO_E2EE") || status.equals("235") || status.equals("237")) return 1;
+        if (status.endsWith("PROTOCOL_SWITCH_E2EE_TO_RCS") || status.endsWith("PROTOCOL_SWITCH_E2EE_TO_TEXT") || status.equals("236") || status.equals("238")) return -1;
+        return 0;
+    }
     /**
      * Direction comes from the message status first: Google numbers outgoing
      * statuses 1-99 and incoming 100-199. The sender's isMe flag is not reliable
