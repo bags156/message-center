@@ -1,0 +1,5 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- A white bubble beside a blue handle: the side panel. Kept inside the adaptive-icon safe zone; also the themed (monochrome) icon. -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M40,36H56A10,10 0 0 1 66,46V54A10,10 0 0 1 56,64H42L34,70L35.5,62.9A10,10 0 0 1 30,54V46A10,10 0 0 1 40,36Z"/>
+    <path android:fillColor="#FF4D86FF" android:pathData="M75,32A3,3 0 0 1 78,35V73A3,3 0 0 1 75,76A3,3 0 0 1 72,73V35A3,3 0 0 1 75,32Z"/>
+</vector>

@@ -75,10 +75,7 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="false">
         <activity android:name=".PairedActivity" android:exported="true" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+            <!-- Its home-screen entry is one of the app-icon aliases below. -->
             <!-- Share text, photos, videos, or files into a chat from other apps. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -112,8 +109,57 @@
                 <data android:scheme="sms" />
                 <data android:scheme="smsto" />
             </intent-filter>
-            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <!-- App icon (Settings › Appearance): one home-screen entry per icon, only the chosen one enabled. Never rename these:
+             a phone keeps which one is on across updates. -->
+        <activity-alias android:name=".LauncherClassic" android:targetActivity=".PairedActivity" android:exported="true" android:enabled="true"
+            android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:label="Message Center">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".LauncherLinkedDark" android:targetActivity=".PairedActivity" android:exported="true" android:enabled="false"
+            android:icon="@mipmap/ic_launcher_linked_dark" android:roundIcon="@mipmap/ic_launcher_linked_dark" android:label="Message Center">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".LauncherLinked" android:targetActivity=".PairedActivity" android:exported="true" android:enabled="false"
+            android:icon="@mipmap/ic_launcher_linked" android:roundIcon="@mipmap/ic_launcher_linked" android:label="Message Center">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".LauncherCenter" android:targetActivity=".PairedActivity" android:exported="true" android:enabled="false"
+            android:icon="@mipmap/ic_launcher_center" android:roundIcon="@mipmap/ic_launcher_center" android:label="Message Center">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".LauncherSidePanel" android:targetActivity=".PairedActivity" android:exported="true" android:enabled="false"
+            android:icon="@mipmap/ic_launcher_side_panel" android:roundIcon="@mipmap/ic_launcher_side_panel" android:label="Message Center">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias android:name=".LauncherCorner" android:targetActivity=".PairedActivity" android:exported="true" android:enabled="false"
+            android:icon="@mipmap/ic_launcher_corner" android:roundIcon="@mipmap/ic_launcher_corner" android:label="Message Center">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
         <!-- A chat opened from a floating chat head: its own task, a rounded window over whatever app is on screen. -->
         <activity android:name=".FloatingChatActivity" android:exported="false" android:theme="@style/FloatingChat"
             android:taskAffinity="io.github.bags156.messagecenter.floating" android:launchMode="singleTask" android:excludeFromRecents="true"
