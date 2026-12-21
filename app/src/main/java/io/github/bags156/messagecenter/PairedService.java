@@ -1124,7 +1124,7 @@ public final class PairedService extends Service {
         PairedService s=current;
         if(s==null||!s.ready||s.store.chat(chat)==null){new Outbox(context).add(chat,text,"");if(s!=null){s.changed("OUTBOX");s.showReply(chat,text,"will send when connected");}else{try{start(context);}catch(Exception e){Diagnostics.note("A reply is waiting but the connection couldn't start: "+e.getClass().getSimpleName());}}done.run();return;}
         JSONObject c=s.store.chat(chat);
-        execute(cl->cl.sendText(forSend(c),text,""),(v,e)->{
+        execute(cl->cl.sendText(s.forSend(c),text,""),(v,e)->{
             if(e.isEmpty())s.showReply(chat,text,null);
             else if(e.startsWith("Not sent:")){Outbox box=new Outbox(context);JSONObject o=box.add(chat,text,"");box.retryLater(o.optString("id"),e);s.changed("OUTBOX");s.scheduleRetries();s.showReply(chat,text,"will send when the signal's back");}
             else {Outbox box=new Outbox(context);JSONObject o=box.add(chat,text,"");box.setState(o.optString("id"),e.startsWith("Send outcome unknown")?Outbox.UNSURE:Outbox.FAILED,e);s.changed("OUTBOX");if(e.startsWith("Send outcome unknown"))s.main.post(()->s.checkUnsure(chat));s.showReply(chat,text,e.startsWith("Send outcome unknown")?"sent to Google, waiting to confirm delivery":"not sent, open the chat to retry");}
@@ -1250,7 +1250,7 @@ public final class PairedService extends Service {
         PairedService s=current;
         if(s==null||!s.ready){new Outbox(context).add(chat,text,reply);if(s!=null)s.changed("OUTBOX");done.done("queued","");return;}
         JSONObject c=s.store.chat(chat);if(c==null){done.done("","Refresh this conversation before sending.");return;}
-        executeText(cl->cl.sendText(forSend(c),text,reply),done);
+        executeText(cl->cl.sendText(s.forSend(c),text,reply),done);
     }
     /** Sends whatever is waiting in the outbox now, starting the connection first if it isn't running. */
     static void flushOutboxNow(Context context) {PairedService s=current;
