@@ -1,5 +1,0 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- An outline bubble with one blue dot in the middle: the "center". Kept inside the adaptive-icon safe zone; also the themed (monochrome) icon. -->
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="5" android:strokeLineJoin="round" android:pathData="M43,33H65A12,12 0 0 1 77,45V57A12,12 0 0 1 65,69H46L36,76L37,67.4A12,12 0 0 1 31,57V45A12,12 0 0 1 43,33Z"/>
-    <path android:fillColor="#FF4D86FF" android:pathData="M47.5,51a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0Z"/>
-</vector>

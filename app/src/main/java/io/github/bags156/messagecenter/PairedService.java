@@ -1105,14 +1105,6 @@ public final class PairedService extends Service {
             .putExtra(Settings.EXTRA_CHANNEL_ID,MESSAGES).putExtra(Settings.EXTRA_CONVERSATION_ID,shortcut).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try{context.startActivity(settings);}catch(Exception e){context.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,context.getPackageName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
     }
-    /**
-     * Publishes the recent chats' shortcuts again. Android drops an app's chat shortcuts (the share sheet's
-     * people, conversation notifications) when its home-screen entry changes, as when you pick another app icon.
-     */
-    static void republishShortcuts() {PairedService s=current;if(s==null)return;
-        s.events.execute(()->{try{List<JSONObject> chats=s.store.chats("",1);
-            for(int i=0;i<Math.min(8,chats.size());i++){JSONObject chat=chats.get(i);String id=chat.optString("conversationID");if(id.isEmpty())continue;
-                String title=PairedProtocol.title(chat);s.publishShortcut(id,title,s.chatIcon(chat,title));}}catch(Exception ignored){}});}
     /** Publishes a chat's conversation shortcut (needed before it can have its own notification settings). */
     static void ensureShortcut(Context context,String id) {PairedService s=current;if(s==null)return;JSONObject chat=s.store.chat(id);if(chat==null)return;
         String title=PairedProtocol.title(chat);s.publishShortcut(id,title,s.chatIcon(chat,title));}

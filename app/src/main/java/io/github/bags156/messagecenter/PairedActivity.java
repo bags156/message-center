@@ -650,26 +650,6 @@ public class PairedActivity extends Activity {
      * Colors for one chat, or (id "") for every chat. A chat can follow the all-chats colors ("Same as all
      * chats") or have its own, and its own colors can be made everyone's.
      */
-    /** Settings › Appearance › App icon: the home-screen icons side by side, today's (Classic) the default. */
-    void chooseAppIcon(){
-        LinearLayout list=vertical();Dialog[] dialog=new Dialog[1];AppIcons.Icon now=AppIcons.current(this);
-        TextView heading=text("App icon",18,ink,true);heading.setPadding(dp(8),0,dp(8),dp(4));list.addView(heading);
-        TextView sub=text("Some home screens drop the old icon when it changes. It's still in your app drawer.",13,muted,false);sub.setPadding(dp(8),0,dp(8),dp(10));list.addView(sub);
-        LinearLayout line=null;
-        for(int i=0;i<AppIcons.ALL.length;i++){AppIcons.Icon icon=AppIcons.ALL[i];boolean on=icon==now;
-            if(i%3==0){line=row();line.setGravity(Gravity.TOP);list.addView(line);}
-            LinearLayout tile=vertical();tile.setGravity(Gravity.CENTER_HORIZONTAL);tile.setPadding(dp(4),dp(8),dp(4),dp(8));pressable(tile);
-            ImageView image=new ImageView(this);image.setImageDrawable(getDrawable(icon.mipmap));int pad=dp(4);image.setPadding(pad,pad,pad,pad);
-            if(on){GradientDrawable ring=oval(0);ring.setStroke(dp(3),BLUE);image.setBackground(ring);}
-            image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            tile.addView(image,new LinearLayout.LayoutParams(dp(72),dp(72)));
-            TextView label=text(icon.label+(on?" ✓":""),13,on?BLUE:ink,on);label.setGravity(Gravity.CENTER);label.setPadding(0,dp(6),0,0);tile.addView(label);
-            tile.setContentDescription(icon.label+" icon"+(on?", selected":""));
-            tile.setOnClickListener(v->{dialog[0].dismiss();if(icon==AppIcons.current(this))return;
-                try{AppIcons.set(this,icon);}catch(Exception e){toast("Couldn't change the icon.");return;}
-                toast("App icon: "+icon.label);PairedService.republishShortcuts();if(screen.equals("settings"))settings();});
-            line.addView(tile,new LinearLayout.LayoutParams(0,-2,1));}
-        dialog[0]=sheet(list);}
     void chooseTheme(String id){boolean all=id.isEmpty();
         LinearLayout list=vertical();Dialog[] dialog=new Dialog[1];TextView heading=text(all?"Color for all chats":"Chat theme",18,ink,true);heading.setPadding(dp(8),0,dp(8),dp(6));list.addView(heading);
         if(all){TextView sub=text("Any chat can still have its own: ⋮ → Theme in that chat.",13,muted,false);sub.setPadding(dp(8),0,dp(8),dp(8));list.addView(sub);}

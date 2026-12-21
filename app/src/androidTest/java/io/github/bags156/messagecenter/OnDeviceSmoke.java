@@ -1884,26 +1884,6 @@ public final class OnDeviceSmoke extends Instrumentation {
                 "Read should stay under each run of sent messages that was read (found "+countDescribed(a.getWindow().getDecorView(),"Read")+" read, "+countDescribed(a.getWindow().getDecorView(),"Delivered")+" delivered)");
             shoot("shot-read-kept");}
         finally{onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("rk-check");}}}
-    /**
-     * App icon: every icon is an adaptive icon with a themed version; Classic is the default; picking another
-     * leaves only that one on the home screen, and Classic comes back.
-     */
-    private void checkAppIcons(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();android.content.pm.PackageManager pm=ctx.getPackageManager();
-        String classic=AppIcons.component(ctx,AppIcons.CLASSIC).getClassName();
-        check(AppIcons.current(ctx)==AppIcons.CLASSIC&&launcherEntries(pm,ctx).equals(java.util.Collections.singletonList(classic)),"Classic should be the only home-screen icon by default (found "+launcherEntries(pm,ctx)+")");
-        for(AppIcons.Icon icon:AppIcons.ALL){android.graphics.drawable.Drawable d=ctx.getDrawable(icon.mipmap);
-            check(d instanceof android.graphics.drawable.AdaptiveIconDrawable&&((android.graphics.drawable.AdaptiveIconDrawable)d).getMonochrome()!=null,icon.label+" should be an adaptive icon with a themed version");}
-        onMainCall(()->method("chooseAppIcon").invoke(a));waitForIdleSync();Thread.sleep(400);shoot("shot-app-icons");
-        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);Thread.sleep(300);
-        AppIcons.Icon dark=AppIcons.ALL[1];String darkName=AppIcons.component(ctx,dark).getClassName();
-        try{AppIcons.set(ctx,dark);
-            check(waitUntil(()->launcherEntries(pm,ctx).equals(java.util.Collections.singletonList(darkName)),5000),"Only "+dark.label+" should be on the home screen (found "+launcherEntries(pm,ctx)+")");
-            check(AppIcons.current(ctx)==dark,"Settings should show "+dark.label+" as the app icon");}
-        finally{AppIcons.set(ctx,AppIcons.CLASSIC);}
-        check(waitUntil(()->launcherEntries(pm,ctx).equals(java.util.Collections.singletonList(classic)),5000),"Classic should be back as the only home-screen icon (found "+launcherEntries(pm,ctx)+")");}
-    private static java.util.List<String> launcherEntries(android.content.pm.PackageManager pm,android.content.Context ctx){java.util.List<String> out=new java.util.ArrayList<>();
-        for(android.content.pm.ResolveInfo r:pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(ctx.getPackageName()),0))out.add(r.activityInfo.name);
-        return out;}
     /** An end-to-end encrypted RCS chat is sent as RCS only; switching back to texting (or a group's notice) doesn't count. */
     private void checkForceRcs()throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'fr-check',name:'Parker Check',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'fr',number:'+15557770199'},fullName:'Parker Check'}]}"));
@@ -3769,7 +3749,6 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkReceiptPlaces();
         checkReadKept((PairedActivity)activity);
         checkForceRcs();
-        checkAppIcons((PairedActivity)activity);
         checkPinchText((PairedActivity)activity);
         checkKeepAlive();
         checkSongPlaying((PairedActivity)activity);
