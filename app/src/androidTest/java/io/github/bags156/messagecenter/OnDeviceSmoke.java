@@ -1825,7 +1825,8 @@ public final class OnDeviceSmoke extends Instrumentation {
         getTargetContext().startActivity(back);waitForIdleSync();Thread.sleep(800);onMainCall(()->method("inbox").invoke(a));waitForIdleSync();}
     /** The side panel doesn't need the app open: the 30-minute check is set, and the swiped-away alarm brings a closed panel back. */
     private void checkKeepAlive()throws Exception{android.content.Context ctx=getTargetContext();SessionVault vault=new SessionVault(ctx);boolean had=vault.exists();
-        if(!had)vault.save("synthetic session for the keep-alive check only");boolean panelWas=EdgePanel.enabled(ctx);
+        if(!had)vault.save("synthetic session for the keep-alive check only");boolean panelWas=EdgePanel.enabled(ctx),overlayWas=android.provider.Settings.canDrawOverlays(ctx);
+        if(!overlayWas){shell("appops set "+ctx.getPackageName()+" SYSTEM_ALERT_WINDOW allow");check(waitUntil(()->android.provider.Settings.canDrawOverlays(ctx),3000),"Couldn't allow the side panel's overlay");}
         try{check(ctx.getSystemService(android.app.job.JobScheduler.class).getPendingJob(KeepAlive.JOB)!=null,"The keep-running check isn't scheduled");
             boolean[] could={false};runOnMainSync(()->{EdgePanel.setEnabled(ctx,true);could[0]=EdgePanel.showing();EdgePanel.hide();});
             check(could[0],"The side panel couldn't show for the check (overlay "+EdgePanel.overlayAllowed(ctx)+", paired "+new SessionVault(ctx).exists()+")");
@@ -1836,7 +1837,8 @@ public final class OnDeviceSmoke extends Instrumentation {
             runOnMainSync(EdgePanel::hide);
             ctx.sendBroadcast(new Intent(KeepAlive.RESTART).setClass(ctx,PairedBootReceiver.class).setPackage(ctx.getPackageName()));
             check(waitUntil(EdgePanel::showing,8000),"A closed side panel didn't come back from the swiped-away alarm's broadcast");}
-        finally{runOnMainSync(()->{EdgePanel.setEnabled(ctx,panelWas);if(!panelWas)EdgePanel.hide();});if(!had)vault.clear();}}
+        finally{runOnMainSync(()->{EdgePanel.setEnabled(ctx,panelWas);if(!panelWas)EdgePanel.hide();});if(!had)vault.clear();
+            if(!overlayWas){runOnMainSync(EdgePanel::hide);shell("appops set "+ctx.getPackageName()+" SYSTEM_ALERT_WINDOW default");}}}
     /** Two fingers spread over a chat make its text bigger, the size stays with that chat (and only that chat), and the menu offers the same sizes. */
     private void checkPinchText(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();ChatSettings settings=new ChatSettings(ctx);
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'pz-check',name:'Parker Check',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'pz',number:'+15557770183'},fullName:'Parker Check'}]}"));
