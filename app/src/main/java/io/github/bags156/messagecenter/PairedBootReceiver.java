@@ -4,6 +4,9 @@ import android.content.Context;
 import android.content.Intent;
 public final class PairedBootReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context,Intent intent) {
+        // A moment after the app was swiped away (KeepAlive): the panel and connection, if they were closed with it.
+        if(KeepAlive.RESTART.equals(intent.getAction())){KeepAlive.revive(context,"swiped away");return;}
+        if(Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction()) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction()))KeepAlive.schedule(context);
         // Alarms for scheduled messages don't survive a restart or an app update; set them again.
         if(Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction()) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())){Scheduled.rearmAll(context);Reminders.rearmAll(context);Nudges.reschedule(context);Arrivals.registerAll(context);EdgeReminders.schedule(context);}
         if((Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction()) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction()))

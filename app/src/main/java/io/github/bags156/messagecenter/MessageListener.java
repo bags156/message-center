@@ -29,6 +29,8 @@ public final class MessageListener extends NotificationListenerService {
     @Override public void onCreate() { super.onCreate(); store=new MessageStore(this); }
     @Override public void onListenerConnected() {
         connected=this;
+        // Android reconnects notification access after the app's been closed: bring the panel and connection back with it.
+        KeepAlive.revive(this,"notification access");
         try { for(StatusBarNotification n:getActiveNotifications()) onNotificationPosted(n); }
         catch(SecurityException ignored) { /* Access can be revoked during connection. */ }
         changed();

@@ -140,6 +140,7 @@ public final class PairedService extends Service {
     static String status(Context context) {PairedService s=current;return s==null?"Connection stopped":s.status;}
     static String emoji() {PairedService s=current;return s==null?"":s.emoji;}
     static boolean ready() {PairedService s=current;return s!=null && s.ready;}
+    static boolean running() {return current!=null;}
     static void execute(Operation work,Result result) {run(work,result,0);}
     static void executeText(Operation work,Result result) {run(work,result,3);}
     static void executeMedia(Operation work,Result result) {executeMedia(work,result,MediaQueue.SHOWN);}
@@ -192,7 +193,7 @@ public final class PairedService extends Service {
         if(Build.VERSION.SDK_INT>=34)startForeground(FOREGROUND_ID,foreground,ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
         else startForeground(FOREGROUND_ID,foreground);
         // A bubble put away while its chat was open comes back if the app was closed before you left the chat.
-        ChatBubbles.restoreSoon(this);EdgePanel.migrate(this);EdgePanel.show(this);
+        ChatBubbles.restoreSoon(this);EdgePanel.migrate(this);EdgePanel.show(this);KeepAlive.schedule(this);
         // Downloads past 30 days are let go of (previews kept); checked now and as chats change, at most twice a day.
         Context tidyFrom=getApplicationContext();new Thread(()->MediaCache.tidy(tidyFrom),"media-tidy").start();
     }
@@ -1271,6 +1272,8 @@ public final class PairedService extends Service {
         // The home screen widget follows chat changes, at most every two seconds.
         if(kind.equals("CONVERSATION")||kind.equals("MESSAGE")){main.removeCallbacks(widgetRefresh);main.postDelayed(widgetRefresh,2000);}}
     @Override public IBinder onBind(Intent intent) {return null;}
+    /** Swiped out of Recents: some phones close the whole app with it, so check back in a moment (KeepAlive). */
+    @Override public void onTaskRemoved(Intent rootIntent) {super.onTaskRemoved(rootIntent);KeepAlive.soon(this);}
     @Override public void onDestroy() {EdgePanel.hide();
         generation.incrementAndGet();ready=false;main.removeCallbacks(autoReconnect);main.removeCallbacks(syncTick);main.removeCallbacks(problemCheck);main.removeCallbacks(codeSweep);main.removeCallbacks(receiptRetry);main.removeCallbacks(stuckCheck);if(current==this)current=null;
         try{if(screenReceiver!=null)unregisterReceiver(screenReceiver);}catch(Exception ignored){}
