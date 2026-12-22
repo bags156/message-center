@@ -167,7 +167,7 @@ public final class MessageListener extends NotificationListenerService {
                 if(t==null || intent==null || !title.trim().equalsIgnoreCase(t.toString().trim())) continue;
                 // Lets Google Messages open from this tap (Android 14+ asks the app sending it to say so).
                 ActivityOptions options=ActivityOptions.makeBasic();
-                options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+                if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.UPSIDE_DOWN_CAKE) options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
                 intent.send(context,0,null,null,null,null,options.toBundle());
                 return true;
             }
