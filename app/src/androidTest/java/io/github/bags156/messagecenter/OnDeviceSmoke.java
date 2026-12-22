@@ -1884,12 +1884,20 @@ public final class OnDeviceSmoke extends Instrumentation {
                 "Read should stay under each run of sent messages that was read (found "+countDescribed(a.getWindow().getDecorView(),"Read")+" read, "+countDescribed(a.getWindow().getDecorView(),"Delivered")+" delivered)");
             shoot("shot-read-kept");}
         finally{onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("rk-check");}}}
-    /** A group's details offer to add or remove people in Google Messages (a linked device can't). */
-    private void checkGroupPeopleLink(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
-        try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'gp-check',name:'Lake House',type:'RCS',isGroupChat:true,lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'g1',number:'+15557770101'},fullName:'Rowan Check'},{ID:{participantID:'g2',number:'+15557770102'},fullName:'Reese Check'}]}"));}
-        try{onMainCall(()->method("thread",String.class).invoke(a,"gp-check"));waitForIdleSync();onMainCall(()->method("details").invoke(a));waitForIdleSync();Thread.sleep(300);
-            check(described(a,"Add or remove people in Google Messages")!=null,"A group's details should offer to add or remove people in Google Messages");shoot("shot-group-people");}
-        finally{onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("gp-check");}}}
+    /** An RCS group's details offer Add people (into the contact list, for that group); an MMS group's don't. */
+    private void checkGroupMembers(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
+        String people="participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'g1',number:'+15557770101'},fullName:'Rowan Check'},{ID:{participantID:'g2',number:'+15557770102'},fullName:'Reese Check'}]";
+        try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'gm-rcs',name:'Lake House',type:'RCS',isGroupChat:true,lastMessageTimestamp:"+now*1000+","+people+"}"));
+            store.chat(new JSONObject("{conversationID:'gm-mms',type:'SMS',isGroupChat:true,lastMessageTimestamp:"+(now-1000)*1000+","+people+"}"));}
+        try{onMainCall(()->method("thread",String.class).invoke(a,"gm-rcs"));waitForIdleSync();onMainCall(()->method("details").invoke(a));waitForIdleSync();Thread.sleep(300);
+            android.view.View add=described(a,"Add people to the group");check(add!=null,"An RCS group's details should offer Add people");shoot("shot-group-members");
+            onMainCall(()->{add.performClick();return null;});waitForIdleSync();Thread.sleep(300);
+            check("newchat".equals(fieldValue(a,"screen"))&&"gm-rcs".equals(fieldValue(a,"addingTo")),"Add people should open the contact list for that group");
+            onMainCall(()->method("thread",String.class).invoke(a,"gm-mms"));waitForIdleSync();onMainCall(()->method("details").invoke(a));waitForIdleSync();Thread.sleep(300);
+            check(described(a,"Add people to the group")==null,"An MMS group can't add people, so it shouldn't offer to");}
+        finally{setFieldValue(a,"addingTo","");onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("gm-rcs");store.deleteChat("gm-mms");}}}
+    private static Object fieldValue(Object o,String name)throws Exception{java.lang.reflect.Field f=o.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(o);}
+    private static void setFieldValue(Object o,String name,Object value)throws Exception{java.lang.reflect.Field f=o.getClass().getDeclaredField(name);f.setAccessible(true);f.set(o,value);}
     /** An end-to-end encrypted RCS chat is sent as RCS only; switching back to texting (or a group's notice) doesn't count. */
     private void checkForceRcs()throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'fr-check',name:'Parker Check',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'fr',number:'+15557770199'},fullName:'Parker Check'}]}"));
@@ -3755,7 +3763,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkReceiptPlaces();
         checkReadKept((PairedActivity)activity);
         checkForceRcs();
-        checkGroupPeopleLink((PairedActivity)activity);
+        checkGroupMembers((PairedActivity)activity);
         checkPinchText((PairedActivity)activity);
         checkKeepAlive();
         checkSongPlaying((PairedActivity)activity);

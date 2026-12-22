@@ -2074,13 +2074,12 @@ public class PairedActivity extends Activity {
                 if(common.size()>3){TextView all=text("See all "+common.size()+" groups",15,chatSettings.theme(id).accent(dark),true);all.setPadding(dp(4),dp(12),dp(4),dp(12));pressable(all);
                     String name=PairedProtocol.firstName(other);all.setOnClickListener(v->groupsSheet(common,name));content.addView(all);}}}
         if(group){LinearLayout me=row();me.setPadding(dp(4),dp(10),dp(4),dp(10));me.addView(personAvatar(null,"You",44));TextView you=text("You",17,ink,false);you.setPadding(dp(16),0,0,0);me.addView(you);content.addView(me);}
-        // A linked device can't change who's in a group, so this hands off to Google Messages on this phone.
-        if(group){LinearLayout r=row();r.setPadding(dp(4),dp(10),dp(4),dp(10));pressable(r);
-            FrameLayout badge=new FrameLayout(this);badge.setBackground(oval(chatSettings.theme(id).accent(dark)));ImageView plus=new ImageView(this);plus.setImageResource(R.drawable.ic_people);plus.setImageTintList(ColorStateList.valueOf(Color.WHITE));
-            badge.addView(plus,new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));r.addView(badge,new LinearLayout.LayoutParams(dp(44),dp(44)));
-            LinearLayout texts=vertical();texts.setPadding(dp(16),0,dp(8),0);texts.addView(text("Add or remove people",17,ink,false));texts.addView(text("Opens this group in Google Messages",14,muted,false));
-            r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));ImageView out=new ImageView(this);out.setImageResource(R.drawable.ic_open);out.setImageTintList(ColorStateList.valueOf(muted));r.addView(out,new LinearLayout.LayoutParams(dp(20),dp(20)));
-            r.setContentDescription("Add or remove people in Google Messages");r.setOnClickListener(v->openGroupInGoogle(c));content.addView(r);}
+        // RCS groups: add people here (remove them from their row). Picture-message (MMS) groups are fixed.
+        if(group&&PairedProtocol.rcs(c)){LinearLayout more=row();more.setPadding(dp(4),dp(10),dp(4),dp(10));pressable(more);FrameLayout plus=new FrameLayout(this);plus.setBackground(oval(surface));
+            ImageView add=new ImageView(this);add.setImageResource(R.drawable.ic_add);add.setImageTintList(ColorStateList.valueOf(ink));add.setPadding(dp(11),dp(11),dp(11),dp(11));plus.addView(add,new FrameLayout.LayoutParams(-1,-1));
+            more.addView(plus,new LinearLayout.LayoutParams(dp(44),dp(44)));TextView addText=text("Add people",17,ink,false);addText.setPadding(dp(16),0,0,0);more.addView(addText);
+            more.setContentDescription("Add people to the group");more.setOnClickListener(v->addPeopleTo(id));content.addView(more);}
+        else if(group){TextView fixed=text("Picture-message (MMS) groups can't change who's in them. Start a new group instead.",13,muted,false);fixed.setPadding(dp(8),dp(8),dp(8),dp(4));content.addView(fixed);}
         gap(content,16);notesCard(content,notesKeyFor(c),PairedProtocol.title(c),this::details);
         // What's been shared here; filled in once it's been looked up.
         LinearLayout shared=vertical();content.addView(shared,new LinearLayout.LayoutParams(-1,-2));
@@ -2703,9 +2702,37 @@ public class PairedActivity extends Activity {
         r.setOnClickListener(v->noteEditor(key,title,n,this::inbox));return r;}
     private void memberActions(JSONObject p){String number=PairedProtocol.number(p);if(number.isEmpty())return;String name=PairedProtocol.name(p);
         Runnable back=screen.equals("details")?this::details:(Runnable)()->thread(chatId);
-        menuSheet(name,java.util.Arrays.asList("Message","Call","Copy number","Set a nickname…","Notes about "+name),java.util.Arrays.<Runnable>asList(()->startChat(number),
+        List<String> labels=new ArrayList<>(java.util.Arrays.asList("Message","Call","Copy number","Set a nickname…","Notes about "+name));
+        List<Runnable> actions=new ArrayList<>(java.util.Arrays.<Runnable>asList(()->startChat(number),
             ()->callNumber(number),
-            ()->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Number",number)),()->setNickname(p),()->notesList(Notes.personKey(number),name,back)));}
+            ()->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Number",number)),()->setNickname(p),()->notesList(Notes.personKey(number),name,back)));
+        JSONObject chat=store.chat(chatId);
+        if(screen.equals("details")&&chat!=null&&PairedProtocol.rcs(chat)&&PairedProtocol.other(chat)==null&&!p.optBoolean("isMe")){String id=chatId;labels.add("Remove from group");actions.add(()->confirmRemoveMember(id,p));}
+        menuSheet(name,labels,actions);}
+    /** Adding to an RCS group: the new-conversation list, where tapping someone asks to add them. */
+    private void addPeopleTo(String id){addingTo=id;groupMode=false;picked.clear();contactQuery="";newChat();}
+    private void confirmAddMember(String number,String name){String id=addingTo;JSONObject c=store.chat(id);if(c==null){addingTo="";inbox();return;}String group=PairedProtocol.title(c);
+        new AlertDialog.Builder(this).setTitle("Add "+name+"?").setMessage("They'll join “"+group+"” and see its messages from now on. Everyone in the group sees that you added them.")
+            .setPositiveButton("Add",(d,w)->{
+                if(!PairedService.ready()){toast("Not connected to Google Messages. Connect, then try again.");return;}
+                toast("Adding "+name+"…");
+                PairedService.execute(cl->{cl.addGroupMember(c.toString(),number);return cl.chat(id);},(raw,e)->{
+                    if(!e.isEmpty()){toast("Couldn't add "+name+": "+e);return;}
+                    try{store.chat(new JSONObject(raw));}catch(Exception ignored){}Avatars.forgetGroup(id);toast("Added "+name+".");
+                    if(screen.equals("newchat")&&addingTo.equals(id)){addingTo="";thread(id);details();}else if(screen.equals("details")&&chatId.equals(id))details();});})
+            .setNegativeButton("Cancel",null).show();}
+    private void confirmRemoveMember(String id,JSONObject p){JSONObject c=store.chat(id);if(c==null)return;String name=PairedProtocol.name(p),group=PairedProtocol.title(c);
+        JSONObject pid=p.optJSONObject("ID");String participant=pid==null?"":pid.optString("participantID");if(participant.isEmpty())return;
+        new AlertDialog.Builder(this).setTitle("Remove "+name+"?").setMessage("They'll leave “"+group+"” and stop getting its messages. Everyone in the group sees that you removed them.")
+            .setPositiveButton("Remove",(d,w)->{
+                if(!PairedService.ready()){toast("Not connected to Google Messages. Connect, then try again.");return;}
+                toast("Removing "+name+"…");
+                PairedService.execute(cl->{cl.removeGroupMember(id,participant);return cl.chat(id);},(raw,e)->{
+                    if(!e.isEmpty()){toast("Couldn't remove "+name+": "+e);return;}
+                    try{store.chat(new JSONObject(raw));}catch(Exception ignored){}Avatars.forgetGroup(id);toast("Removed "+name+".");
+                    if(screen.equals("details")&&chatId.equals(id))details();});})
+            .setNegativeButton("Cancel",null).show();}
+
     // ---- Attachments ----
     private static final int PICK_MEDIA=41,PICK_FILES=42;
     private static final long MAX_ATTACHMENT=100L<<20,MAX_VIDEO=4L<<30;
@@ -4461,7 +4488,7 @@ public class PairedActivity extends Activity {
 
     // ---- 0.6: reliability, outbox, contacts, management, search, voice, sharing, links ----
     private Outbox outbox;
-    private JSONObject contacts;private boolean contactsFailed;private List<PhoneContacts.Entry> phoneContacts;private boolean groupMode;private String contactQuery="";
+    private JSONObject contacts;private boolean contactsFailed;private List<PhoneContacts.Entry> phoneContacts;private boolean groupMode;private String addingTo="";private String contactQuery="";
     /** The new group's screens: the search box, the picked people as chips, the Next button, the name typed so far and their colors. */
     private EditText contactSearch,groupNameInput;private LinearLayout pickedChips;private TextView groupNext;private String groupName="";private final Map<String,String> pickedHex=new HashMap<>();private final Map<String,String> picked=new LinkedHashMap<>();
     private final List<Outgoing> incoming=new ArrayList<>();private String incomingText;
@@ -4561,7 +4588,7 @@ public class PairedActivity extends Activity {
     /** Picking someone works offline too (a chat you have opens at once; a new one waits for the connection). */
     private void newMessage(){startNewChat();}
     /** The new-conversation screen, and everyone to pick from loading into it: your contacts, Google's list and your chats. */
-    private void startNewChat(){picked.clear();groupMode=false;contactQuery="";people=null;frequentPeople=null;newChat();
+    private void startNewChat(){addingTo="";picked.clear();groupMode=false;contactQuery="";people=null;frequentPeople=null;newChat();
         peopleChanged();loadPhoneContacts();if(contacts==null){loadContacts();if(!PairedService.ready())loadContactsWhenConnected(0);}}
     /** Not connected yet: the phone's contacts show now, and Google Messages' list is asked for again once the connection's up. */
     private void loadContactsWhenConnected(int tries){if(isFinishing()||isDestroyed()||contacts!=null||!screen.equals("newchat"))return;
@@ -4582,8 +4609,10 @@ public class PairedActivity extends Activity {
                 Map<String,String> known=knownNames(phone,google,chats);all=everyone(phone,google,chats,known);top=frequent(google,known);}
             catch(Exception e){Diagnostics.note("Couldn't list contacts to search");all=new ArrayList<>();top=new ArrayList<>();}
             List<Person> a=all,t=top;ui.post(()->{if(build!=peopleBuild)return;people=a;frequentPeople=t;peopleReady=build;if(screen.equals("newchat"))renderContacts();});});}
-    private void newChat(){remember();base("newchat");header(groupMode?"New group":"New conversation",()->{if(groupMode){groupMode=false;picked.clear();pickedHex.clear();groupName="";newChat();}else inbox();});
-        EditText search=input(groupMode?"Add people by name or number":"Type a name or phone number");search.setSingleLine(true);search.setText(contactQuery);contactSearch=search;
+    private void newChat(){remember();base("newchat");JSONObject adding=addingTo.isEmpty()?null:store.chat(addingTo);if(adding==null)addingTo="";
+        if(adding!=null){String id=addingTo;header("Add to "+PairedProtocol.title(adding),()->{addingTo="";thread(id);details();});}
+        else header(groupMode?"New group":"New conversation",()->{if(groupMode){groupMode=false;picked.clear();pickedHex.clear();groupName="";newChat();}else inbox();});
+        EditText search=input(groupMode||adding!=null?"Add people by name or number":"Type a name or phone number");search.setSingleLine(true);search.setText(contactQuery);contactSearch=search;
         LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);sp.setMargins(dp(16),0,dp(16),dp(8));root.addView(search,sp);
         // Who's in the group so far, as chips you can tap to take back out.
         pickedChips=null;groupNext=null;
@@ -4667,14 +4696,14 @@ public class PairedActivity extends Activity {
             outline.setVisibility(p.unnamed?View.VISIBLE:View.GONE);letter.setVisibility(p.unnamed?View.GONE:View.VISIBLE);if(!p.unnamed)letter.setText(PairedProtocol.initial(p.name));
             name.setText(p.name);boolean more=!p.formatted.isEmpty()&&!p.formatted.equals(p.name);detail.setText(more?p.formatted:"");detail.setVisibility(more?View.VISIBLE:View.GONE);
             if(check!=null){boolean on=picked.containsKey(p.number);tick(check,on);view.setContentDescription(label()+(on?", in the group":""));}}
-        void tapped(){Person p=person;if(p==null)return;if(check==null){startChat(p.number);return;}
+        void tapped(){Person p=person;if(p==null)return;if(check==null){if(!addingTo.isEmpty())confirmAddMember(p.number,label());else startChat(p.number);return;}
             String label=label();boolean on=!picked.containsKey(p.number);if(on){picked.put(p.number,label);pickedHex.put(p.number,p.hex);}else{picked.remove(p.number);pickedHex.remove(p.number);}
             view.setContentDescription(label+(on?", in the group":""));
             // Picked from a search: the search empties for the next person. Picked from the list: it stays where it was.
             if(!contactQuery.trim().isEmpty()&&contactSearch!=null)contactSearch.setText("");else tick(check,on);
             renderPicked();updateGroupNext();}}
     private void renderContacts(){if(contactList==null||!screen.equals("newchat"))return;List<Object> list=new ArrayList<>();String q=contactQuery.trim(),number=ChatText.normalizeNumber(q);
-        if(!groupMode&&q.isEmpty()){LinearLayout g=row();g.setPadding(dp(8),dp(10),dp(8),dp(10));pressable(g);FrameLayout face=new FrameLayout(this);face.setBackground(oval(fab));
+        if(!groupMode&&addingTo.isEmpty()&&q.isEmpty()){LinearLayout g=row();g.setPadding(dp(8),dp(10),dp(8),dp(10));pressable(g);FrameLayout face=new FrameLayout(this);face.setBackground(oval(fab));
             ImageView icon=new ImageView(this);icon.setImageResource(R.drawable.ic_people);icon.setImageTintList(ColorStateList.valueOf(onFab));icon.setPadding(dp(10),dp(10),dp(10),dp(10));
             face.addView(icon,new FrameLayout.LayoutParams(-1,-1));g.addView(face,new LinearLayout.LayoutParams(dp(44),dp(44)));
             LinearLayout texts=vertical();texts.setPadding(dp(16),0,dp(8),0);texts.addView(text("Create group",17,ink,false));texts.addView(text("Two or more people",14,muted,false));g.addView(texts);
@@ -4765,7 +4794,7 @@ public class PairedActivity extends Activity {
                 // Picked from a search: the search empties for the next person. Picked from the list: it stays where it was.
                 if(!contactQuery.trim().isEmpty()&&contactSearch!=null)contactSearch.setText("");else tick(check,on);
                 renderPicked();updateGroupNext();});}
-        else r.setOnClickListener(v->startChat(number));
+        else r.setOnClickListener(v->{if(!addingTo.isEmpty())confirmAddMember(number,name.startsWith("Use ")?number:name);else startChat(number);});
         return r;}
     /** A contact's tick in the new group's list: filled when they're in, an empty ring when not. */
     private void tick(TextView check,boolean on){check.setText(on?"✓":"");if(on)check.setBackground(oval(fab));else{GradientDrawable ring=shape(Color.TRANSPARENT,13);ring.setStroke(dp(2),muted);check.setBackground(ring);}}
@@ -5339,16 +5368,6 @@ public class PairedActivity extends Activity {
     private void askNotifications(){if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED && !getSharedPreferences("paired",MODE_PRIVATE).getBoolean("asked_notifications",false)){getSharedPreferences("paired",MODE_PRIVATE).edit().putBoolean("asked_notifications",true).apply();requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},101);}}
     private void pairing(){base("pair");header("Pair this phone",null);connection();String emoji=PairedService.emoji();shownEmoji=emoji;TextView symbol=text(emoji.isEmpty()?"…":emoji,72,ink,false);symbol.setGravity(Gravity.CENTER);root.addView(symbol);gap(root,16);
         note(root,"Open Google Messages → Device pairing and approve the matching emoji. Return here afterward.\n\nIf Google reports no device, check that Device pairing uses the same Google account you just signed into.");root.addView(button("Open Google Messages",true,this::openGoogle));gap(root,8);root.addView(button("Back to inbox",false,this::inbox));}
-    /**
-     * Opens this group in Google Messages, where people can be added or removed: the group's live Google
-     * Messages notification if it has one (exact), else a link to everyone in it, else Google Messages itself.
-     */
-    void openGroupInGoogle(JSONObject chat){String title=PairedProtocol.title(chat);
-        if(MessageListener.openByTitle(this,title))return;
-        List<String> numbers=new ArrayList<>();for(JSONObject p:PairedProtocol.members(chat))numbers.add(PairedProtocol.number(p));
-        String link=GoogleMessagesLink.smsto(numbers);
-        if(link!=null)try{startActivity(new Intent(Intent.ACTION_SENDTO,Uri.parse(link)).setPackage(MessageListener.GOOGLE_MESSAGES).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));return;}catch(Exception ignored){}
-        openGoogle();toast("Find "+title+" in Google Messages.");}
     void openGoogle(){Intent intent=getPackageManager().getLaunchIntentForPackage("com.google.android.apps.messaging");if(intent!=null)startActivity(intent);else toast("Google Messages is not installed.");}
     @Override protected void onDestroy(){translationEpoch.incrementAndGet();ui.removeCallbacks(autoVisibleTranslations);ui.removeCallbacks(translationRedraw);cancelOutgoingTranslation();stopInline();if(drafts!=null)drafts.prefs().unregisterOnSharedPreferenceChangeListener(draftChanged);destroyLogin();cancelRecording();stopAudio();decoder.shutdownNow();super.onDestroy();}
 }
