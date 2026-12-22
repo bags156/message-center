@@ -2062,10 +2062,16 @@ public class PairedActivity extends Activity {
         if(group){gap(top,4);TextView count=text((people.size()+1)+" people, including you",14,muted,false);count.setGravity(Gravity.CENTER);top.addView(count);}
         content.addView(top,new LinearLayout.LayoutParams(-1,-2));gap(content,20);
         content.addView(text(group?"Members":"Contact",14,muted,true));gap(content,4);
+        boolean editable=group&&PairedProtocol.rcs(c);
         for(JSONObject p:people){String name=PairedProtocol.name(p),number=p.optString("formattedNumber",PairedProtocol.number(p));
             LinearLayout r=row();r.setPadding(dp(4),dp(10),dp(4),dp(10));pressable(r);r.addView(personAvatar(p,name,44));
             LinearLayout texts=vertical();texts.setPadding(dp(16),0,dp(8),0);texts.addView(text(name,17,ink,false));if(!number.isEmpty()&&!number.equals(name))texts.addView(text(number,14,muted,false));
-            r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));r.setOnClickListener(v->memberActions(p));content.addView(r);}
+            r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
+            // RCS groups: an X on each person takes them out (after asking); it's also in their tap menu.
+            if(editable){ImageView remove=new ImageView(this);remove.setImageResource(R.drawable.ic_close);remove.setImageTintList(ColorStateList.valueOf(muted));remove.setPadding(dp(12),dp(12),dp(12),dp(12));
+                pressDim(remove);remove.setContentDescription("Remove "+name+" from the group");remove.setOnClickListener(v->confirmRemoveMember(id,p));
+                r.addView(remove,new LinearLayout.LayoutParams(dp(44),dp(44)));}
+            r.setOnClickListener(v->memberActions(p));content.addView(r);}
         // One-to-one: the group chats you're both in.
         if(!group){JSONObject other=PairedProtocol.other(c);List<JSONObject> common=WhoIsThis.find(PairedProtocol.number(other),id,allChats(),null).groups;
             // The three most recent, small; the rest (people can share dozens) in a list of their own.
