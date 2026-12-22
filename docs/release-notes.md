@@ -1,4 +1,3 @@
-# Message Center 1.5.160
+# Message Center 1.5.161
 
-- Add and remove people in RCS groups, right here. In a group's details, tap Add people and pick someone; to take someone out, tap them and choose Remove from group. Everyone in the group sees the change, the same as in Google Messages. Picture-message (MMS) groups can't change who's in them.
-- Replaces 1.5.159's "Add or remove people" shortcut to Google Messages.
+- Removing someone from an RCS group is easier to find: each person in the group's details has an X. It asks before removing them. (It's still in the menu when you tap a person, too.)

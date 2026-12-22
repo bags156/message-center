@@ -1890,11 +1890,12 @@ public final class OnDeviceSmoke extends Instrumentation {
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'gm-rcs',name:'Lake House',type:'RCS',isGroupChat:true,lastMessageTimestamp:"+now*1000+","+people+"}"));
             store.chat(new JSONObject("{conversationID:'gm-mms',type:'SMS',isGroupChat:true,lastMessageTimestamp:"+(now-1000)*1000+","+people+"}"));}
         try{onMainCall(()->method("thread",String.class).invoke(a,"gm-rcs"));waitForIdleSync();onMainCall(()->method("details").invoke(a));waitForIdleSync();Thread.sleep(300);
-            android.view.View add=described(a,"Add people to the group");check(add!=null,"An RCS group's details should offer Add people");shoot("shot-group-members");
+            android.view.View add=described(a,"Add people to the group");check(add!=null,"An RCS group's details should offer Add people");
+            check(described(a,"Remove Rowan Check from the group")!=null,"Each person in an RCS group should have a visible remove button");shoot("shot-group-members");
             onMainCall(()->{add.performClick();return null;});waitForIdleSync();Thread.sleep(300);
             check("newchat".equals(fieldValue(a,"screen"))&&"gm-rcs".equals(fieldValue(a,"addingTo")),"Add people should open the contact list for that group");
             onMainCall(()->method("thread",String.class).invoke(a,"gm-mms"));waitForIdleSync();onMainCall(()->method("details").invoke(a));waitForIdleSync();Thread.sleep(300);
-            check(described(a,"Add people to the group")==null,"An MMS group can't add people, so it shouldn't offer to");}
+            check(described(a,"Add people to the group")==null&&described(a,"Remove Rowan Check from the group")==null,"An MMS group can't change who's in it, so it shouldn't offer to");}
         finally{setFieldValue(a,"addingTo","");onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("gm-rcs");store.deleteChat("gm-mms");}}}
     private static Object fieldValue(Object o,String name)throws Exception{java.lang.reflect.Field f=o.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(o);}
     private static void setFieldValue(Object o,String name,Object value)throws Exception{java.lang.reflect.Field f=o.getClass().getDeclaredField(name);f.setAccessible(true);f.set(o,value);}
