@@ -2066,13 +2066,6 @@ public class PairedActivity extends Activity {
             LinearLayout r=row();r.setPadding(dp(4),dp(10),dp(4),dp(10));pressable(r);r.addView(personAvatar(p,name,44));
             LinearLayout texts=vertical();texts.setPadding(dp(16),0,dp(8),0);texts.addView(text(name,17,ink,false));if(!number.isEmpty()&&!number.equals(name))texts.addView(text(number,14,muted,false));
             r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));r.setOnClickListener(v->memberActions(p));content.addView(r);}
-        // A linked device can't change who's in a group, so this hands off to Google Messages on this phone.
-        if(group){LinearLayout r=row();r.setPadding(dp(4),dp(10),dp(4),dp(10));pressable(r);
-            FrameLayout badge=new FrameLayout(this);badge.setBackground(oval(chatSettings.theme(id).accent(dark)));ImageView plus=new ImageView(this);plus.setImageResource(R.drawable.ic_people);plus.setImageTintList(ColorStateList.valueOf(Color.WHITE));
-            badge.addView(plus,new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));r.addView(badge,new LinearLayout.LayoutParams(dp(44),dp(44)));
-            LinearLayout texts=vertical();texts.setPadding(dp(16),0,dp(8),0);texts.addView(text("Add or remove people",17,ink,false));texts.addView(text("Opens this group in Google Messages",14,muted,false));
-            r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));ImageView out=new ImageView(this);out.setImageResource(R.drawable.ic_open);out.setImageTintList(ColorStateList.valueOf(muted));r.addView(out,new LinearLayout.LayoutParams(dp(20),dp(20)));
-            r.setContentDescription("Add or remove people in Google Messages");r.setOnClickListener(v->openGroupInGoogle(c));content.addView(r);}
         // One-to-one: the group chats you're both in.
         if(!group){JSONObject other=PairedProtocol.other(c);List<JSONObject> common=WhoIsThis.find(PairedProtocol.number(other),id,allChats(),null).groups;
             // The three most recent, small; the rest (people can share dozens) in a list of their own.
@@ -2081,6 +2074,13 @@ public class PairedActivity extends Activity {
                 if(common.size()>3){TextView all=text("See all "+common.size()+" groups",15,chatSettings.theme(id).accent(dark),true);all.setPadding(dp(4),dp(12),dp(4),dp(12));pressable(all);
                     String name=PairedProtocol.firstName(other);all.setOnClickListener(v->groupsSheet(common,name));content.addView(all);}}}
         if(group){LinearLayout me=row();me.setPadding(dp(4),dp(10),dp(4),dp(10));me.addView(personAvatar(null,"You",44));TextView you=text("You",17,ink,false);you.setPadding(dp(16),0,0,0);me.addView(you);content.addView(me);}
+        // A linked device can't change who's in a group, so this hands off to Google Messages on this phone.
+        if(group){LinearLayout r=row();r.setPadding(dp(4),dp(10),dp(4),dp(10));pressable(r);
+            FrameLayout badge=new FrameLayout(this);badge.setBackground(oval(chatSettings.theme(id).accent(dark)));ImageView plus=new ImageView(this);plus.setImageResource(R.drawable.ic_people);plus.setImageTintList(ColorStateList.valueOf(Color.WHITE));
+            badge.addView(plus,new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));r.addView(badge,new LinearLayout.LayoutParams(dp(44),dp(44)));
+            LinearLayout texts=vertical();texts.setPadding(dp(16),0,dp(8),0);texts.addView(text("Add or remove people",17,ink,false));texts.addView(text("Opens this group in Google Messages",14,muted,false));
+            r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));ImageView out=new ImageView(this);out.setImageResource(R.drawable.ic_open);out.setImageTintList(ColorStateList.valueOf(muted));r.addView(out,new LinearLayout.LayoutParams(dp(20),dp(20)));
+            r.setContentDescription("Add or remove people in Google Messages");r.setOnClickListener(v->openGroupInGoogle(c));content.addView(r);}
         gap(content,16);notesCard(content,notesKeyFor(c),PairedProtocol.title(c),this::details);
         // What's been shared here; filled in once it's been looked up.
         LinearLayout shared=vertical();content.addView(shared,new LinearLayout.LayoutParams(-1,-2));
