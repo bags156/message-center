@@ -745,6 +745,108 @@ func (c *Client) MuteChat(conversationID string, mute bool) error {
 	return c.updateConversation(muteRequest(conversationID, mute), "Google could not change this conversation's notifications.")
 }
 
+// AddGroupMember adds someone to an RCS group by phone number, as Google Messages' own "Add people"
+// does (upstream mautrix-gmessages #137). Everyone in the group sees that you added them.
+func (c *Client) AddGroupMember(chatJSON, number string) error {
+	conv, e := parseChat(chatJSON)
+	if e != nil {
+		return e
+	}
+	sim, e := route(conv)
+	if e != nil {
+		return e
+	}
+	req, e := addMemberRequest(conv, number, sim)
+	if e != nil {
+		return e
+	}
+	ctx, cancel := c.requestContext()
+	defer cancel()
+	resp, e := c.gm.AddParticipantToRCSGroup(ctx, req)
+	if e != nil {
+		return errors.New("Google Messages didn't answer. Try again.")
+	}
+	if resp.GetStatus() != gmproto.AddParticipantToRCSGroupResponse_SUCCESS {
+		return errors.New("Google Messages couldn't add them. They may not have RCS chats turned on.")
+	}
+	return nil
+}
+
+// RemoveGroupMember takes someone out of an RCS group. It reads the group fresh from the phone first,
+// for the group reference and the participant as Google knows them.
+func (c *Client) RemoveGroupMember(conversationID, participantID string) error {
+	ctx, cancel := c.requestContext()
+	defer cancel()
+	conv, e := c.gm.GetConversation(ctx, conversationID)
+	if e != nil {
+		return errors.New("Could not refresh this group. Try again.")
+	}
+	req, e := removeMemberRequest(conv, participantID)
+	if e != nil {
+		return e
+	}
+	resp, e := c.gm.RemoveParticipantFromRCSGroup(ctx, req)
+	if e != nil {
+		return errors.New("Google Messages didn't answer. Try again.")
+	}
+	if resp.GetResult() != gmproto.RemoveParticipantFromRCSGroupResponse_SUCCESS {
+		return errors.New("Google Messages couldn't remove them.")
+	}
+	return nil
+}
+
+// Only RCS groups change who's in them; picture-message (MMS) groups are fixed.
+func canEditMembers(conv *gmproto.Conversation) error {
+	if conv.GetType() != gmproto.ConversationType_RCS || !conv.GetIsGroupChat() {
+		return errors.New("Only RCS groups can change who's in them.")
+	}
+	if conv.GetReadOnly() {
+		return errors.New("This conversation is read-only.")
+	}
+	return nil
+}
+
+func addMemberRequest(conv *gmproto.Conversation, number string, sim *gmproto.SIMPayload) (*gmproto.AddParticipantToRCSGroupRequest, error) {
+	if e := canEditMembers(conv); e != nil {
+		return nil, e
+	}
+	number = strings.TrimSpace(number)
+	if number == "" {
+		return nil, errors.New("Pick someone with a phone number.")
+	}
+	for _, p := range conv.GetParticipants() {
+		if !p.GetIsMe() && p.GetID().GetNumber() == number {
+			return nil, errors.New("They're already in this group.")
+		}
+	}
+	return &gmproto.AddParticipantToRCSGroupRequest{
+		ConversationID: conv.GetConversationID(),
+		Participant:    &gmproto.ContactNumber{MysteriousInt: 2, Number: number, Number2: number},
+		SIMPayload:     sim,
+	}, nil
+}
+
+func removeMemberRequest(conv *gmproto.Conversation, participantID string) (*gmproto.RemoveParticipantFromRCSGroupRequest, error) {
+	if e := canEditMembers(conv); e != nil {
+		return nil, e
+	}
+	var who *gmproto.SmallInfo
+	for _, p := range conv.GetParticipants() {
+		if !p.GetIsMe() && p.GetID().GetParticipantID() == participantID {
+			who = p.GetID()
+			break
+		}
+	}
+	if who == nil {
+		return nil, errors.New("They're no longer in this group.")
+	}
+	ref := conv.GetSomeKindOfGroupID()
+	if ref == nil {
+		ref = &gmproto.SomeKindOfGroupID{ConversationID: conv.GetConversationID()}
+	}
+	return &gmproto.RemoveParticipantFromRCSGroupRequest{ConversationRef: ref, Participant: who}, nil
+}
+
 // RenameGroup renames an RCS group for everyone in it.
 func (c *Client) RenameGroup(conversationID, name string) error {
 	req, e := renameRequest(conversationID, name)

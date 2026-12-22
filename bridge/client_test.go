@@ -359,7 +359,6 @@ func TestCreatedConversationGetsNestedID(t *testing.T) {
 	}
 }
 
-
 func TestParseChatForSendHoldsEncryptedRCSChatsToRCS(t *testing.T) {
 	rcs := `{"conversationID":"c1","type":"RCS","sendMode":"SEND_MODE_AUTO","mcForceRCS":true}`
 	conv, force, err := parseChatForSend(rcs)
@@ -377,5 +376,31 @@ func TestParseChatForSendHoldsEncryptedRCSChatsToRCS(t *testing.T) {
 	}
 	if _, _, err := parseChatForSend(`{"conversationID":"c5","type":"RCS","mcForceRCS":false}`); err != nil {
 		t.Fatalf("the app's key wasn't removed before reading the chat: %v", err)
+	}
+}
+
+func TestGroupMemberRequests(t *testing.T) {
+	me := &gmproto.Participant{IsMe: true, ID: &gmproto.SmallInfo{ParticipantID: "me", Number: "+15550000000"}}
+	rowan := &gmproto.Participant{ID: &gmproto.SmallInfo{ParticipantID: "g1", Number: "+15557770101"}}
+	group := &gmproto.Conversation{ConversationID: "c1", Type: gmproto.ConversationType_RCS, IsGroupChat: true, Participants: []*gmproto.Participant{me, rowan}}
+	sim := &gmproto.SIMPayload{}
+
+	add, err := addMemberRequest(group, " +15557770102 ", sim)
+	if err != nil || add.GetConversationID() != "c1" || add.GetParticipant().GetNumber() != "+15557770102" || add.GetParticipant().GetMysteriousInt() != 2 || add.GetSIMPayload() != sim {
+		t.Fatalf("add request: %v %v", add, err)
+	}
+	if _, err := addMemberRequest(group, "+15557770101", sim); err == nil {
+		t.Fatal("adding someone already in the group should be refused")
+	}
+	remove, err := removeMemberRequest(group, "g1")
+	if err != nil || remove.GetConversationRef().GetConversationID() != "c1" || remove.GetParticipant().GetParticipantID() != "g1" {
+		t.Fatalf("remove request: %v %v", remove, err)
+	}
+	if _, err := removeMemberRequest(group, "me"); err == nil {
+		t.Fatal("removing yourself should go through Leave, not remove")
+	}
+	mms := &gmproto.Conversation{ConversationID: "c2", Type: gmproto.ConversationType_SMS, IsGroupChat: true, Participants: []*gmproto.Participant{me, rowan}}
+	if _, err := addMemberRequest(mms, "+15557770102", sim); err == nil {
+		t.Fatal("an MMS group can't change who's in it")
 	}
 }
