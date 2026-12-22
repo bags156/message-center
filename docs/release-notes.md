@@ -1,3 +1,3 @@
-# Message Center 1.5.158
+# Message Center 1.5.159
 
-- Removed the app icon picker from 1.5.157. The app is back to its one launcher icon. If the icon is missing from your home screen after updating, add it again from the app drawer.
+- Add or remove people in a group. A linked device can't change who's in a group, so a group's details now have "Add or remove people", which opens that group in Google Messages on your phone.

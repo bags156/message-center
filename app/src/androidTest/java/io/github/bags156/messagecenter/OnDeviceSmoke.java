@@ -1884,6 +1884,12 @@ public final class OnDeviceSmoke extends Instrumentation {
                 "Read should stay under each run of sent messages that was read (found "+countDescribed(a.getWindow().getDecorView(),"Read")+" read, "+countDescribed(a.getWindow().getDecorView(),"Delivered")+" delivered)");
             shoot("shot-read-kept");}
         finally{onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("rk-check");}}}
+    /** A group's details offer to add or remove people in Google Messages (a linked device can't). */
+    private void checkGroupPeopleLink(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
+        try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'gp-check',name:'Lake House',type:'RCS',isGroupChat:true,lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'g1',number:'+15557770101'},fullName:'Rowan Check'},{ID:{participantID:'g2',number:'+15557770102'},fullName:'Reese Check'}]}"));}
+        try{onMainCall(()->method("thread",String.class).invoke(a,"gp-check"));waitForIdleSync();onMainCall(()->method("details").invoke(a));waitForIdleSync();Thread.sleep(300);
+            check(described(a,"Add or remove people in Google Messages")!=null,"A group's details should offer to add or remove people in Google Messages");shoot("shot-group-people");}
+        finally{onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("gp-check");}}}
     /** An end-to-end encrypted RCS chat is sent as RCS only; switching back to texting (or a group's notice) doesn't count. */
     private void checkForceRcs()throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'fr-check',name:'Parker Check',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'fr',number:'+15557770199'},fullName:'Parker Check'}]}"));
@@ -3749,6 +3755,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkReceiptPlaces();
         checkReadKept((PairedActivity)activity);
         checkForceRcs();
+        checkGroupPeopleLink((PairedActivity)activity);
         checkPinchText((PairedActivity)activity);
         checkKeepAlive();
         checkSongPlaying((PairedActivity)activity);

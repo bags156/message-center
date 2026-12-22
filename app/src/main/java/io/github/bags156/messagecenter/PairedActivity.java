@@ -2066,6 +2066,13 @@ public class PairedActivity extends Activity {
             LinearLayout r=row();r.setPadding(dp(4),dp(10),dp(4),dp(10));pressable(r);r.addView(personAvatar(p,name,44));
             LinearLayout texts=vertical();texts.setPadding(dp(16),0,dp(8),0);texts.addView(text(name,17,ink,false));if(!number.isEmpty()&&!number.equals(name))texts.addView(text(number,14,muted,false));
             r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));r.setOnClickListener(v->memberActions(p));content.addView(r);}
+        // A linked device can't change who's in a group, so this hands off to Google Messages on this phone.
+        if(group){LinearLayout r=row();r.setPadding(dp(4),dp(10),dp(4),dp(10));pressable(r);
+            FrameLayout badge=new FrameLayout(this);badge.setBackground(oval(chatSettings.theme(id).accent(dark)));ImageView plus=new ImageView(this);plus.setImageResource(R.drawable.ic_people);plus.setImageTintList(ColorStateList.valueOf(Color.WHITE));
+            badge.addView(plus,new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));r.addView(badge,new LinearLayout.LayoutParams(dp(44),dp(44)));
+            LinearLayout texts=vertical();texts.setPadding(dp(16),0,dp(8),0);texts.addView(text("Add or remove people",17,ink,false));texts.addView(text("Opens this group in Google Messages",14,muted,false));
+            r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));ImageView out=new ImageView(this);out.setImageResource(R.drawable.ic_open);out.setImageTintList(ColorStateList.valueOf(muted));r.addView(out,new LinearLayout.LayoutParams(dp(20),dp(20)));
+            r.setContentDescription("Add or remove people in Google Messages");r.setOnClickListener(v->openGroupInGoogle(c));content.addView(r);}
         // One-to-one: the group chats you're both in.
         if(!group){JSONObject other=PairedProtocol.other(c);List<JSONObject> common=WhoIsThis.find(PairedProtocol.number(other),id,allChats(),null).groups;
             // The three most recent, small; the rest (people can share dozens) in a list of their own.
@@ -5332,6 +5339,16 @@ public class PairedActivity extends Activity {
     private void askNotifications(){if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED && !getSharedPreferences("paired",MODE_PRIVATE).getBoolean("asked_notifications",false)){getSharedPreferences("paired",MODE_PRIVATE).edit().putBoolean("asked_notifications",true).apply();requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},101);}}
     private void pairing(){base("pair");header("Pair this phone",null);connection();String emoji=PairedService.emoji();shownEmoji=emoji;TextView symbol=text(emoji.isEmpty()?"…":emoji,72,ink,false);symbol.setGravity(Gravity.CENTER);root.addView(symbol);gap(root,16);
         note(root,"Open Google Messages → Device pairing and approve the matching emoji. Return here afterward.\n\nIf Google reports no device, check that Device pairing uses the same Google account you just signed into.");root.addView(button("Open Google Messages",true,this::openGoogle));gap(root,8);root.addView(button("Back to inbox",false,this::inbox));}
+    /**
+     * Opens this group in Google Messages, where people can be added or removed: the group's live Google
+     * Messages notification if it has one (exact), else a link to everyone in it, else Google Messages itself.
+     */
+    void openGroupInGoogle(JSONObject chat){String title=PairedProtocol.title(chat);
+        if(MessageListener.openByTitle(this,title))return;
+        List<String> numbers=new ArrayList<>();for(JSONObject p:PairedProtocol.members(chat))numbers.add(PairedProtocol.number(p));
+        String link=GoogleMessagesLink.smsto(numbers);
+        if(link!=null)try{startActivity(new Intent(Intent.ACTION_SENDTO,Uri.parse(link)).setPackage(MessageListener.GOOGLE_MESSAGES).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));return;}catch(Exception ignored){}
+        openGoogle();toast("Find "+title+" in Google Messages.");}
     void openGoogle(){Intent intent=getPackageManager().getLaunchIntentForPackage("com.google.android.apps.messaging");if(intent!=null)startActivity(intent);else toast("Google Messages is not installed.");}
     @Override protected void onDestroy(){translationEpoch.incrementAndGet();ui.removeCallbacks(autoVisibleTranslations);ui.removeCallbacks(translationRedraw);cancelOutgoingTranslation();stopInline();if(drafts!=null)drafts.prefs().unregisterOnSharedPreferenceChangeListener(draftChanged);destroyLogin();cancelRecording();stopAudio();decoder.shutdownNow();super.onDestroy();}
 }

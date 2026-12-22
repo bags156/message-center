@@ -1,5 +1,6 @@
 package io.github.bags156.messagecenter;
 
+import android.app.ActivityOptions;
 import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.PendingIntent;
@@ -153,6 +154,25 @@ public final class MessageListener extends NotificationListenerService {
             });
             return true;
         } catch(PendingIntent.CanceledException | SecurityException e) { return false; }
+    }
+    /** Opens the Google Messages conversation whose live notification has this title (as a group's name), if any. */
+    public static boolean openByTitle(Context context,String title) {
+        MessageListener s=connected;
+        if(s==null || title==null || title.trim().isEmpty()) return false;
+        try {
+            for(StatusBarNotification n:s.getActiveNotifications()) {
+                if(!GOOGLE_MESSAGES.equals(n.getPackageName())) continue;
+                CharSequence t=n.getNotification().extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE);
+                PendingIntent intent=n.getNotification().contentIntent;
+                if(t==null || intent==null || !title.trim().equalsIgnoreCase(t.toString().trim())) continue;
+                // Lets Google Messages open from this tap (Android 14+ asks the app sending it to say so).
+                ActivityOptions options=ActivityOptions.makeBasic();
+                options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+                intent.send(context,0,null,null,null,null,options.toBundle());
+                return true;
+            }
+        } catch(PendingIntent.CanceledException | RuntimeException e) { return false; }
+        return false;
     }
     public static boolean openThread(Context context,String thread) {
         MessageListener s=connected;
