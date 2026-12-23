@@ -1,3 +1,3 @@
-# Message Center 1.5.161
+# Message Center 1.5.162
 
-- Removing someone from an RCS group is easier to find: each person in the group's details has an X. It asks before removing them. (It's still in the menu when you tap a person, too.)
+- At your quiet places (like work), a new text is hidden beside the side panel's handle right away. Before, the panel could wait several seconds for a location fix that often never comes indoors, and then show the text anyway. Now Android tells the app when you arrive at or leave a quiet place, and the last place your phone was seen counts too, so it rarely has to wait.

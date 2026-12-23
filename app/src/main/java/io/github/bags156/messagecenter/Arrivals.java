@@ -47,15 +47,17 @@ public final class Arrivals extends BroadcastReceiver {
     static JSONObject savePlace(Context c, String name, double lat, double lng) { return savePlace(c, name, lat, lng, ArrivalPlan.RADIUS_M); }
     /** radius: how close counts as there (a spot, nearby, or a whole town). */
     static JSONObject savePlace(Context c, String name, double lat, double lng, double radius) {
+        JSONObject p = new JSONObject();
         synchronized (LOCK) {
             List<JSONObject> places = list(c, "places");
-            places.removeIf(p -> p.optString("name").equalsIgnoreCase(name.trim()));
-            JSONObject p = new JSONObject();
+            places.removeIf(o -> o.optString("name").equalsIgnoreCase(name.trim()));
             try { p.put("name", name.trim()).put("lat", lat).put("lng", lng).put("radius", radius); } catch (Exception ignored) {}
-            places.add(0, p); store(c, "places", places); return p;
+            places.add(0, p); store(c, "places", places);
         }
+        QuietPlaces.watchAll(c); // a quiet place that moved or changed size
+        return p;
     }
-    static void removePlace(Context c, String name) { synchronized (LOCK) { List<JSONObject> places = list(c, "places"); places.removeIf(p -> p.optString("name").equals(name)); store(c, "places", places); } }
+    static void removePlace(Context c, String name) { synchronized (LOCK) { List<JSONObject> places = list(c, "places"); places.removeIf(p -> p.optString("name").equals(name)); store(c, "places", places); } QuietPlaces.watchAll(c); }
 
     /** Location access that works with the screen off: precise location, allowed all the time. */
     static boolean allowed(Context c) {
