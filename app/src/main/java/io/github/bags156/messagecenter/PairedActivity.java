@@ -1634,9 +1634,23 @@ public class PairedActivity extends Activity {
     private void loadOlderMessages(){if(isBusy()||!screen.equals("chat"))return;
         // Older saved messages first (no network), keeping your place; then older pages from Google.
         if(moreSaved){limit+=WINDOW;renderMessages(false);return;}String cursor=store.page("messages:"+chatId,false);if(cursor.isEmpty())return;anchorOlder=true;loadMessages(true);}
-    private void loadMessages(boolean more){if(isBusy())return;String id=chatId,cursor=more?store.page("messages:"+id,false):"";
+    /** more: the next older page (you scrolled up for it, so a failure is said); else the newest page, refreshed quietly. */
+    private void loadMessages(boolean more){loadMessages(more,more);}
+    /**
+     * asked: you asked for this (an older page, or Refresh from Google), so a failure is shown. A refresh
+     * in the background (opening the chat, checking a text you just sent) fails silently and tries again
+     * a little later instead, since the phone is often only briefly out of reach.
+     */
+    private void loadMessages(boolean more,boolean asked){if(isBusy())return;String id=chatId,cursor=more?store.page("messages:"+id,false):"";
         if(more&&cursor.isEmpty()){anchorOlder=false;String note=store.page("messages:"+id,true);toast(note.isEmpty()?"Refresh this conversation first.":note);return;}
-        busy=true;busySince=System.currentTimeMillis();PairedService.loadMessages(id,cursor,(v,e)->{busy=false;if(!e.isEmpty()){anchorOlder=false;toast(e);}if(screen.equals("chat")&&chatId.equals(id))messagesLoaded(more);});}
+        busy=true;busySince=System.currentTimeMillis();PairedService.loadMessages(id,cursor,(v,e)->{busy=false;
+            if(!e.isEmpty()){anchorOlder=false;
+                if(asked)toast(more?"Couldn't load older messages. Try again in a moment.":e);
+                else{Diagnostics.note("A chat refresh didn't reach the phone; trying again");refreshRetryMs=Math.min(refreshRetryMs==0?15_000L:refreshRetryMs*2,120_000L);ui.removeCallbacks(retryRefresh);ui.postDelayed(retryRefresh,refreshRetryMs);}}
+            else if(!more)refreshRetryMs=0;
+            if(screen.equals("chat")&&chatId.equals(id))messagesLoaded(more);});}
+    private long refreshRetryMs;
+    private final Runnable retryRefresh=()->{if(screen.equals("chat")&&PairedService.ready()&&!isBusy())loadMessages(false);};
     /** Google sent this chat's messages: show them without moving you (renderMessages keeps your place unless you were at the bottom). */
     private void messagesLoaded(boolean more){if(more)limit+=100;renderMessages(false);markReadIfAllowed();}
     /**
@@ -2105,7 +2119,7 @@ public class PairedActivity extends Activity {
             if(PairedProtocol.rcs(c))sheetAction(content,"Rename group…",()->renameGroup(id));
             sheetAction(content,Avatars.ownGroupPhoto(this,id).isFile()?"Group photo: yours, on this phone (change)":"Group photo on this phone…",()->groupPhotoMenu(id));}
         sheetAction(content,"Search in chat",()->{thread(id);searchChat();});
-        sheetAction(content,"Refresh from Google",()->{thread(id);loadMessages(false);});
+        sheetAction(content,"Refresh from Google",()->{thread(id);loadMessages(false,true);});
         sheetAction(content,"Load older messages",()->{thread(id);loadOlderMessages();});
         sheetAction(content,"Needs a reply / mark handled…",()->replyFollowUp(c));
         if(!group&&!people.isEmpty()){JSONObject p0=people.get(0);String nick=Nicknames.get(PairedProtocol.number(p0));sheetAction(content,nick.isEmpty()?"Set a nickname…":"Nickname: "+nick+" (change)",()->setNickname(p0));}
