@@ -1884,19 +1884,23 @@ public final class OnDeviceSmoke extends Instrumentation {
                 "Read should stay under each run of sent messages that was read (found "+countDescribed(a.getWindow().getDecorView(),"Read")+" read, "+countDescribed(a.getWindow().getDecorView(),"Delivered")+" delivered)");
             shoot("shot-read-kept");}
         finally{onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("rk-check");}}}
-    /** A long message gets an expand button; expanded, the box fills the screen, and Back shrinks it again. */
+    /** A long message grows the box by itself; past 5 lines a chevron minimizes it to 5 lines and back. */
     private void checkBigComposer(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'bc-check',name:'Parker Check',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'bc',number:'+15557770188'},fullName:'Parker Check'}]}"));}
         try{onMainCall(()->method("thread",String.class).invoke(a,"bc-check"));waitForIdleSync();Thread.sleep(300);
             android.widget.EditText box=(android.widget.EditText)field("composer").get(a);
-            check(described(a,"Expand the message box")==null,"A short message shouldn't show the expand button");
-            onMainCall(()->{box.setText("Line one\nLine two\nLine three\nLine four\nLine five\nLine six");return null;});waitForIdleSync();Thread.sleep(400);
-            android.view.View expand=described(a,"Expand the message box");check(expand!=null,"A long message should show the expand button");
-            onMainCall(()->{expand.performClick();return null;});waitForIdleSync();Thread.sleep(400);shoot("shot-big-composer");
-            android.view.View rootView=a.getWindow().getDecorView();
-            check(box.getHeight()>rootView.getHeight()/2&&described(a,"Shrink the message box")!=null,"Expanded, the message box should fill most of the screen (it's "+box.getHeight()+" of "+rootView.getHeight()+")");
-            onMainCall(()->{a.onBackPressed();return null;});waitForIdleSync();Thread.sleep(300);
-            check("chat".equals(field("screen").get(a))&&box.getHeight()<rootView.getHeight()/2&&described(a,"Expand the message box")!=null,"Back should shrink the box and stay in the chat");}
+            onMainCall(()->{box.setText("A short line");return null;});waitForIdleSync();Thread.sleep(300);
+            check(described(a,"Minimize the message box")==null,"A short message shouldn't show the chevron");
+            StringBuilder lines=new StringBuilder();for(int i=1;i<=12;i++)lines.append(i==1?"":"\n").append("Line ").append(i);
+            onMainCall(()->{box.setText(lines.toString());return null;});waitForIdleSync();Thread.sleep(500);
+            int five=box.getLineHeight()*5+box.getPaddingTop()+box.getPaddingBottom();
+            android.view.View minimize=described(a,"Minimize the message box");shoot("shot-big-composer");
+            check(minimize!=null&&box.getHeight()>five+box.getLineHeight()*3,"A 12-line message should grow the box past 5 lines by itself, with a chevron to minimize (it's "+box.getHeight()+"px, 5 lines is "+five+")");
+            onMainCall(()->{minimize.performClick();return null;});waitForIdleSync();Thread.sleep(400);
+            android.view.View expand=described(a,"Expand the message box");
+            check(expand!=null&&box.getHeight()<=five+2,"Minimized, the box should be 5 lines tall (it's "+box.getHeight()+"px, 5 lines is "+five+")");
+            onMainCall(()->{expand.performClick();return null;});waitForIdleSync();Thread.sleep(400);
+            check(box.getHeight()>five+box.getLineHeight()*3&&described(a,"Minimize the message box")!=null,"The chevron should bring the full box back");}
         finally{onMainCall(()->{((android.widget.EditText)field("composer").get(a)).setText("");return null;});onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("bc-check");}}}
     /** An RCS group's details offer Add people (into the contact list, for that group); an MMS group's don't. */
     private void checkGroupMembers(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
@@ -2930,15 +2934,16 @@ public final class OnDeviceSmoke extends Instrumentation {
         reader.getWindow().getDecorView().findViewsWithText(fx,"(sent with",android.view.View.FIND_VIEWS_WITH_TEXT);check(fx.isEmpty(),"The iPhone's \"(sent with Confetti)\" note is still shown");
         reader.getWindow().getDecorView().findViewsWithText(fx,"We got the house!!",android.view.View.FIND_VIEWS_WITH_TEXT);check(!fx.isEmpty(),"The message sent with Confetti is missing");fx.clear();
         reader.getWindow().getDecorView().findViewsWithText(fx,"Sent with Confetti. Tap to replay it.",android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);check(fx.size()==1,"No \"Sent with Confetti\" line to replay it ("+fx.size()+")");
-        // A long message grows the message box past 5 lines, but only to about 40% of the screen.
+        // A long message grows the message box past 5 lines by itself, as far as the room above the keyboard, never off the screen.
         java.lang.reflect.Field compF=PairedActivity.class.getDeclaredField("composer"),rootF=PairedActivity.class.getDeclaredField("root");compF.setAccessible(true);rootF.setAccessible(true);
         StringBuilder longText=new StringBuilder();for(int i=0;i<40;i++)longText.append("This is line ").append(i+1).append(" of a long message\n");
         runOnMainSync(()->{try{((android.widget.EditText)compF.get(reader)).setText(longText.toString().trim());}catch(Exception e){throw new RuntimeException(e);}});
         waitForIdleSync();runOnMainSync(()->{});waitForIdleSync();
-        int[] box=new int[3];
-        runOnMainSync(()->{try{android.widget.EditText e=(android.widget.EditText)compF.get(reader);box[0]=e.getHeight();box[1]=e.getLineHeight();box[2]=((android.view.View)rootF.get(reader)).getHeight();}catch(Exception e){throw new RuntimeException(e);}});
+        int[] box=new int[5];
+        runOnMainSync(()->{try{android.widget.EditText e=(android.widget.EditText)compF.get(reader);android.view.View r=(android.view.View)rootF.get(reader);int[] at=new int[2],rat=new int[2];e.getLocationOnScreen(at);r.getLocationOnScreen(rat);
+            box[0]=e.getHeight();box[1]=e.getLineHeight();box[2]=r.getHeight();box[3]=at[1];box[4]=rat[1];}catch(Exception e){throw new RuntimeException(e);}});
         check(box[0]>box[1]*6,"A long message didn't grow the message box ("+box[0]+" px, lines are "+box[1]+" px)");
-        check(box[0]<=box[2]*0.42f,"The message box grew past 40% of the screen ("+box[0]+" of "+box[2]+" px)");
+        check(box[3]>=box[4]&&box[3]+box[0]<=box[4]+box[2]+1,"The message box grew off the screen (from "+(box[3]-box[4])+" px, "+box[0]+" px tall, in "+box[2]+" px)");
         runOnMainSync(()->{try{((android.widget.EditText)compF.get(reader)).setText("");}catch(Exception e){throw new RuntimeException(e);}});
         reader.finish();waitForIdleSync();}
     /** Photos are made to fit before sending: under 1 MB for a picture message (MMS), a sensible size for RCS; small ones left alone. */

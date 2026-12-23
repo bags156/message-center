@@ -210,7 +210,7 @@ public class PairedActivity extends Activity {
     private void refreshDraft(){if(isFinishing()||isDestroyed()||composer==null||drafts==null||chatId.isEmpty()||!screen.equals("chat"))return;String stored=drafts.getOrDefault(chatId,"");
         if(stored.equals(composer.getText().toString()))return;composer.setText(stored);composer.setSelection(stored.length());}
     @Override protected void onSaveInstanceState(Bundle out){remember();out.putString("screen",screen);out.putBoolean("unread_only",unreadOnly);if(screen.equals("settings")&&settingsScroll!=null){out.putInt("settings_y",settingsScroll.getScrollY());out.putString("settings_page",settingsScreen.settingsPage);}if(pendingCapture!=null)out.putString("capture",pendingCapture.getPath());out.putString("chat",chatId);if(screen.equals("chat")){Spot at=chatSpotNow();if(at!=null){out.putString("spot",at.id);out.putInt("spot_offset",at.offset);}}out.putString("reply",replyId);out.putString("draft",drafts.getOrDefault(chatId,""));super.onSaveInstanceState(out);}
-    @Override public void onBackPressed(){if(selecting){stopSelecting();return;}if(composerExpanded&&screen.equals("chat")){toggleComposer();return;}
+    @Override public void onBackPressed(){if(selecting){stopSelecting();return;}
         // A new group: back from naming it goes back to picking people; back from picking leaves the group.
         if(screen.equals("namegroup")){groupMode=true;contactQuery="";newChat();return;}if(screen.equals("newchat")&&groupMode){groupMode=false;picked.clear();pickedHex.clear();groupName="";contactQuery="";newChat();return;}if(screen.equals("note")){leaveNote();return;}if(screen.equals("settings")){settingsBack();return;}if(screen.equals("notes")){leaveNotes();return;}if(screen.equals("media")){details();return;}if(screen.equals("details")){thread(chatId);return;}if(bubble()){super.onBackPressed();return;}if(login!=null){destroyLogin();inbox();}else if(screen.equals("inbox")&&(folder!=1||unknownOnly||promoOnly||needsReplyOnly||unreadOnly)){folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=false;inbox();}else if(!screen.equals("inbox")){remember();inbox();}else super.onBackPressed();}
 
@@ -957,20 +957,16 @@ public class PairedActivity extends Activity {
         composer.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){cancelOutgoingTranslation();draftChanged(s);remember();maybeSendTyping(s);updateComposeButton();updateQuickRow();ui.removeCallbacks(musicCheck);ui.postDelayed(musicCheck,350);}public void afterTextChanged(Editable e){}});
         composer.setOnFocusChangeListener((v,focused)->updateQuickRow());
         composer.setOnReceiveContentListener(new String[]{"image/*","video/*"},keyboardContent);
-        // The box, with an expand button at its corner once a message runs long (4+ lines).
-        composerExpanded=false;composerBox=new FrameLayout(this);composerBox.addView(composer,new FrameLayout.LayoutParams(-1,-2));
-        expandComposer=icon(R.drawable.ic_fullscreen,muted,"Expand the message box",this::toggleComposer);expandComposer.setPadding(dp(8),dp(8),dp(8),dp(8));expandComposer.setVisibility(View.GONE);
+        // The box grows with what you write, up to all the room above the keyboard (the conversation makes way),
+        // as on an iPhone. Past 5 lines a chevron at its corner minimizes it to 5 lines (scrolling inside) to show
+        // the conversation behind it, and brings it back.
+        composerMinimized=false;composerBox=new FrameLayout(this);composerBox.addView(composer,new FrameLayout.LayoutParams(-1,-2));
+        expandComposer=icon(R.drawable.ic_chevron_down,muted,"Minimize the message box",this::toggleComposer);expandComposer.setPadding(dp(8),dp(8),dp(8),dp(8));expandComposer.setVisibility(View.GONE);
         composerBox.addView(expandComposer,new FrameLayout.LayoutParams(dp(36),dp(36),Gravity.TOP|Gravity.END));
         compose.addView(composerBox,new LinearLayout.LayoutParams(0,-2,1));
         composer.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){}
-            public void afterTextChanged(Editable e){if(e.length()==0&&composerExpanded)toggleComposer();composer.post(PairedActivity.this::updateExpandButton);}});
-        composer.post(this::updateExpandButton);
-        // A long message grows the box, up to about 40% of the space the chat has (less with the keyboard up),
-        // and never under 5 lines; past that it scrolls inside, or the box can be expanded to fill the screen.
-        EditText box=composer;LinearLayout screenRoot=root;
-        screenRoot.addOnLayoutChangeListener((vw,l0,t0,r0,b0,ol0,ot0,or0,ob0)->{int tall=b0-t0;if(tall<=0||tall==ob0-ot0||composerExpanded)return;
-            int most=Math.max(box.getLineHeight()*5+box.getPaddingTop()+box.getPaddingBottom(),Math.round(tall*0.4f));
-            if(box.getMaxHeight()!=most)box.post(()->box.setMaxHeight(most));});
+            public void afterTextChanged(Editable e){if(e.length()==0)composerMinimized=false;composer.post(PairedActivity.this::fitComposer);}});
+        root.addOnLayoutChangeListener((vw,l0,t0,r0,b0,ol0,ot0,or0,ob0)->{if(b0>t0)vw.post(this::fitComposer);});
         sendButton=new ImageView(this);sendButton.setImageResource(R.drawable.ic_send);sendButton.setImageTintList(ColorStateList.valueOf(theme.onAccent(dark)));sendButton.setBackground(oval(theme.accent(dark)));
         sendButton.setPadding(dp(14),dp(14),dp(14),dp(14));sendButton.setContentDescription("Send");sendButton.setOnClickListener(v->sendOrRecord());sendButton.setOnLongClickListener(v->{if(micShowing())startRecording();else if(dictation==null)sendHeld();return true;});
         LinearLayout.LayoutParams sl=new LinearLayout.LayoutParams(dp(52),dp(52));sl.setMarginStart(dp(8));compose.addView(sendButton,sl);root.addView(compose);renderAttachments();updateComposeButton();applyIncoming();Perf.end("open: screen",perf);
@@ -1658,21 +1654,26 @@ public class PairedActivity extends Activity {
             if(screen.equals("chat")&&chatId.equals(id))messagesLoaded(more);});}
     private long refreshRetryMs;
     private final Runnable retryRefresh=()->{if(screen.equals("chat")&&PairedService.ready()&&!isBusy())loadMessages(false);};
-    private boolean composerExpanded;private FrameLayout composerBox;private ImageView expandComposer;
-    /** The expand button shows once a message is 4 lines or more (and while expanded), with room kept for it. */
-    private void updateExpandButton(){if(composer==null||expandComposer==null)return;boolean show=composerExpanded||composer.getLineCount()>=4;
-        if((expandComposer.getVisibility()==View.VISIBLE)!=show){expandComposer.setVisibility(show?View.VISIBLE:View.GONE);composer.setPaddingRelative(dp(22),dp(14),dp(show?40:22),dp(14));}}
+    private boolean composerMinimized;private FrameLayout composerBox;private ImageView expandComposer;
     /**
-     * For a long message: the box fills the screen above the keyboard (the conversation steps aside), and
-     * shrinks back with the button, Back, or once it's sent.
+     * The box's height limit: 5 lines while minimized, else all the room the chat screen has above the
+     * keyboard once everything but the conversation is laid out. Set only when it changes.
      */
-    void toggleComposer(){if(composer==null||composerBox==null||composeRow==null)return;composerExpanded=!composerExpanded;boolean big=composerExpanded;
-        if(chatFrame!=null)chatFrame.setVisibility(big?View.GONE:View.VISIBLE);
-        composeRow.setLayoutParams(new LinearLayout.LayoutParams(-1,big?0:-2,big?1:0));composeRow.setGravity(big?Gravity.BOTTOM:Gravity.CENTER_VERTICAL);
-        composerBox.setLayoutParams(new LinearLayout.LayoutParams(0,big?-1:-2,1));composer.setLayoutParams(new FrameLayout.LayoutParams(-1,big?-1:-2));
-        composer.setGravity(Gravity.TOP|Gravity.START);if(big)composer.setMaxHeight(Integer.MAX_VALUE);else composer.setMaxHeight(Math.max(composer.getLineHeight()*5+dp(28),Math.round(root.getHeight()*0.4f)));
-        expandComposer.setImageResource(big?R.drawable.ic_fullscreen_exit:R.drawable.ic_fullscreen);expandComposer.setContentDescription(big?"Shrink the message box":"Expand the message box");
-        updateExpandButton();composer.requestFocus();if(!big&&pinnedBottom)scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));}
+    private void fitComposer(){if(composer==null||composeRow==null||root==null||composeRow.getParent()!=root)return;
+        int five=composer.getLineHeight()*5+composer.getPaddingTop()+composer.getPaddingBottom();
+        int room=root.getHeight()-root.getPaddingTop()-root.getPaddingBottom()-composeRow.getPaddingTop()-composeRow.getPaddingBottom()-dp(8);
+        for(int i=0;i<root.getChildCount();i++){View v=root.getChildAt(i);if(v!=chatFrame&&v!=composeRow&&v.getVisibility()!=View.GONE)room-=v.getHeight();}
+        int most=composerMinimized?five:Math.max(five,room);
+        if(composer.getMaxHeight()!=most)composer.setMaxHeight(most);
+        updateExpandButton();}
+    /** The chevron shows once a message runs past 5 lines: down to minimize, up to bring it back. */
+    private void updateExpandButton(){if(composer==null||expandComposer==null)return;boolean show=composer.getLineCount()>5;
+        if((expandComposer.getVisibility()==View.VISIBLE)!=show){expandComposer.setVisibility(show?View.VISIBLE:View.GONE);composer.setPaddingRelative(dp(22),dp(14),dp(show?40:22),dp(14));}
+        expandComposer.setImageResource(composerMinimized?R.drawable.ic_chevron_up:R.drawable.ic_chevron_down);
+        expandComposer.setContentDescription(composerMinimized?"Expand the message box":"Minimize the message box");}
+    void toggleComposer(){if(composer==null)return;composerMinimized=!composerMinimized;fitComposer();
+        composer.post(()->composer.bringPointIntoView(Math.max(0,composer.getSelectionEnd())));
+        if(composerMinimized&&pinnedBottom)scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));}
     /** Google sent this chat's messages: show them without moving you (renderMessages keeps your place unless you were at the bottom). */
     private void messagesLoaded(boolean more){if(more)limit+=100;renderMessages(false);markReadIfAllowed();}
     /**
