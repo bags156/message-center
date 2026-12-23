@@ -4025,7 +4025,7 @@ public class PairedActivity extends Activity {
         dialog.show();}
     private void renderArrivals(ChatTheme theme){for(JSONObject a:Arrivals.forChat(this,chatId)){String id=a.optString("id");gap(items,8);
         LinearLayout line=row();line.setGravity(Gravity.END);TextView b=text(a.optString("text"),17,theme.onBubble(dark),false);b.setPadding(dp(16),dp(11),dp(16),dp(11));
-        b.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*0.72f));b.setBackground(shape(theme.bubble(dark),22));b.setAlpha(0.55f);line.addView(b);items.addView(line);
+        b.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*0.72f));b.setBackground(shape(theme.bubble(dark),22));b.setAlpha(0.55f);line.addView(b);items.addView(line);b.setTextSize(17*textScale*chatZoom);b.setLineSpacing(0,1.1f);zoomTexts.add(b);
         boolean away=ArrivalPlan.AWAY_FIRST.equals(a.optString("state")),leaving=Arrivals.leaving(a);String place=a.optString("place");
         String when=leaving?"leave "+place+(away?" (after you get there)":""):(away?"next ":"")+"arrive at "+place;
         String checkIn=a.optLong("deadline")<=0?"":a.optBoolean("lateSent")?" • late text sent":a.optLong("arrivedAt")>0?"":a.optBoolean("lateMissed")?" • the check-in time passed without the late text going":" • if you're not there by "+android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(a.optLong("deadline")))+": “"+a.optString("lateText")+"”";
@@ -4041,7 +4041,7 @@ public class PairedActivity extends Activity {
         if(labels.isEmpty()){toast("Set one up from a chat: ⊕ › Text on arrival.");return;}menuSheet("Text on arrival",labels,actions);}
     private void renderScheduled(ChatTheme theme){for(JSONObject o:Scheduled.forChat(this,chatId)){String id=o.optString("id");gap(items,8);
         LinearLayout line=row();line.setGravity(Gravity.END);TextView b=text(o.optString("text"),17,theme.onBubble(dark),false);b.setPadding(dp(16),dp(11),dp(16),dp(11));
-        b.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*0.72f));b.setBackground(shape(theme.bubble(dark),22));b.setAlpha(0.55f);line.addView(b);items.addView(line);
+        b.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*0.72f));b.setBackground(shape(theme.bubble(dark),22));b.setAlpha(0.55f);line.addView(b);items.addView(line);b.setTextSize(17*textScale*chatZoom);b.setLineSpacing(0,1.1f);zoomTexts.add(b);
         TextView s=text("🕒 Scheduled for "+separatorStamp(o.optLong("at"))+" • tap for options",12,muted,false);s.setGravity(Gravity.END);s.setPadding(0,dp(4),dp(6),0);items.addView(s,new LinearLayout.LayoutParams(-1,-2));
         View.OnClickListener act=v->menuSheet("Scheduled message",java.util.Arrays.asList("Send now","Delete"),java.util.Arrays.<Runnable>asList(()->{Scheduled.sendNow(this,id);renderMessages(false);},()->{Scheduled.remove(this,id);renderMessages(false);}));
         b.setOnClickListener(act);s.setOnClickListener(act);}}
@@ -4564,6 +4564,8 @@ public class PairedActivity extends Activity {
             String qid="o:"+o.optString("id");SentOriginals.Original wrote=SentOriginals.find(this,chatId,o.optString("text"));boolean wroteShown=wrote!=null&&showingWritten.contains(qid);
             LinearLayout line=row();line.setGravity(Gravity.END);TextView b=text(wroteShown?wrote.text:o.optString("text"),17,theme.onBubble(dark),false);b.setPadding(dp(16),dp(11),dp(16),dp(11));
             b.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*0.72f));b.setBackground(shape(theme.bubble(dark),22));b.setAlpha(0.7f);line.addView(b);items.addView(line);
+            // The same text size as sent messages (your text size and this chat's pinch zoom), so it doesn't jump when it goes.
+            b.setTextSize(17*textScale*chatZoom);b.setLineSpacing(0,1.1f);zoomTexts.add(b);
             if(wrote!=null){String in=Translation.label(wrote.to);TextView toggle=text(wroteShown?"What you wrote · Show what was sent":"Sent in "+in+" · Show what you wrote",12,theme.accent(dark),false);
                 toggle.setPadding(dp(14),dp(6),dp(14),dp(6));toggle.setMinHeight(dp(36));toggle.setGravity(Gravity.END);pressable(toggle);
                 toggle.setContentDescription(wroteShown?"Showing what you wrote. Show what was sent in "+in:"Sent in "+in+". Show what you wrote");
