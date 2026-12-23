@@ -1884,19 +1884,23 @@ public final class OnDeviceSmoke extends Instrumentation {
                 "Read should stay under each run of sent messages that was read (found "+countDescribed(a.getWindow().getDecorView(),"Read")+" read, "+countDescribed(a.getWindow().getDecorView(),"Delivered")+" delivered)");
             shoot("shot-read-kept");}
         finally{onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("rk-check");}}}
-    /** A long message gets an expand button; expanded, the box fills the screen, and Back shrinks it again. */
+    /** A long message grows the box by itself; past 5 lines a chevron minimizes it to 5 lines and back. */
     private void checkBigComposer(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'bc-check',name:'Parker Check',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'bc',number:'+15557770188'},fullName:'Parker Check'}]}"));}
         try{onMainCall(()->method("thread",String.class).invoke(a,"bc-check"));waitForIdleSync();Thread.sleep(300);
             android.widget.EditText box=(android.widget.EditText)field("composer").get(a);
-            check(described(a,"Expand the message box")==null,"A short message shouldn't show the expand button");
-            onMainCall(()->{box.setText("Line one\nLine two\nLine three\nLine four\nLine five\nLine six");return null;});waitForIdleSync();Thread.sleep(400);
-            android.view.View expand=described(a,"Expand the message box");check(expand!=null,"A long message should show the expand button");
-            onMainCall(()->{expand.performClick();return null;});waitForIdleSync();Thread.sleep(400);shoot("shot-big-composer");
-            android.view.View rootView=a.getWindow().getDecorView();
-            check(box.getHeight()>rootView.getHeight()/2&&described(a,"Shrink the message box")!=null,"Expanded, the message box should fill most of the screen (it's "+box.getHeight()+" of "+rootView.getHeight()+")");
-            onMainCall(()->{a.onBackPressed();return null;});waitForIdleSync();Thread.sleep(300);
-            check("chat".equals(field("screen").get(a))&&box.getHeight()<rootView.getHeight()/2&&described(a,"Expand the message box")!=null,"Back should shrink the box and stay in the chat");}
+            onMainCall(()->{box.setText("A short line");return null;});waitForIdleSync();Thread.sleep(300);
+            check(described(a,"Minimize the message box")==null,"A short message shouldn't show the chevron");
+            StringBuilder lines=new StringBuilder();for(int i=1;i<=12;i++)lines.append(i==1?"":"\n").append("Line ").append(i);
+            onMainCall(()->{box.setText(lines.toString());return null;});waitForIdleSync();Thread.sleep(500);
+            int five=box.getLineHeight()*5+box.getPaddingTop()+box.getPaddingBottom();
+            android.view.View minimize=described(a,"Minimize the message box");shoot("shot-big-composer");
+            check(minimize!=null&&box.getHeight()>five+box.getLineHeight()*3,"A 12-line message should grow the box past 5 lines by itself, with a chevron to minimize (it's "+box.getHeight()+"px, 5 lines is "+five+")");
+            onMainCall(()->{minimize.performClick();return null;});waitForIdleSync();Thread.sleep(400);
+            android.view.View expand=described(a,"Expand the message box");
+            check(expand!=null&&box.getHeight()<=five+2,"Minimized, the box should be 5 lines tall (it's "+box.getHeight()+"px, 5 lines is "+five+")");
+            onMainCall(()->{expand.performClick();return null;});waitForIdleSync();Thread.sleep(400);
+            check(box.getHeight()>five+box.getLineHeight()*3&&described(a,"Minimize the message box")!=null,"The chevron should bring the full box back");}
         finally{onMainCall(()->{((android.widget.EditText)field("composer").get(a)).setText("");return null;});onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("bc-check");}}}
     /** An RCS group's details offer Add people (into the contact list, for that group); an MMS group's don't. */
     private void checkGroupMembers(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
