@@ -1,3 +1,3 @@
-# Message Center 1.5.164
+# Message Center 1.5.165
 
-- More room for long texts. Once a message reaches four lines, an expand button appears at the corner of the message box. Tap it and the box fills the screen above the keyboard. Tap it again, press Back, or send, and it shrinks back.
+- A text that's still sending (or waiting for its undo time, a schedule, or an arrival) now uses your text size and the chat's pinch zoom, so it no longer looks bigger than the rest and jumps size when it goes.
