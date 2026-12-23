@@ -1,3 +1,3 @@
-# Message Center 1.5.162
+# Message Center 1.5.163
 
-- At your quiet places (like work), a new text is hidden beside the side panel's handle right away. Before, the panel could wait several seconds for a location fix that often never comes indoors, and then show the text anyway. Now Android tells the app when you arrive at or leave a quiet place, and the last place your phone was seen counts too, so it rarely has to wait.
+- No more "Could not load this history page" pop-ups while you're texting. Refreshing a chat in the background (when you open it, or to check a text you just sent) now fails quietly and tries again a little later, since the phone is often out of reach for just a moment. You still see a message if you scroll up for older messages or tap Refresh from Google and it can't load.
