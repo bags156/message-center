@@ -1,3 +1,3 @@
-# Message Center 1.5.163
+# Message Center 1.5.164
 
-- No more "Could not load this history page" pop-ups while you're texting. Refreshing a chat in the background (when you open it, or to check a text you just sent) now fails quietly and tries again a little later, since the phone is often out of reach for just a moment. You still see a message if you scroll up for older messages or tap Refresh from Google and it can't load.
+- More room for long texts. Once a message reaches four lines, an expand button appears at the corner of the message box. Tap it and the box fills the screen above the keyboard. Tap it again, press Back, or send, and it shrinks back.
