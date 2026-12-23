@@ -52,4 +52,21 @@ public class QuietPlacesTest {
         org.junit.Assert.assertFalse(QuietPlaces.allowsReceipts(places, 11, 12, 300));
         org.junit.Assert.assertTrue(QuietPlaces.allowsReceipts(places, 11, 12, 10));
     }
+
+    @Test public void decidesWithoutWaitingWhenItCan() throws Exception {
+        List<JSONObject> work = Arrays.asList(place("Work", 10, 12, 100));
+        long recent = 60_000L, old = 3 * 60 * 60_000L;
+        // A clear, recent location decides either way.
+        assertEquals(Boolean.TRUE, QuietPlaces.quietNow(work, true, 10.0003, 12, 30, recent, false));
+        assertEquals(Boolean.FALSE, QuietPlaces.quietNow(work, true, 11, 12, 30, recent, true));
+        // At work for hours with no new fix: the old location still says work, so no wait.
+        assertEquals(Boolean.TRUE, QuietPlaces.quietNow(work, true, 10.0003, 12, 30, old, false));
+        // Android said you arrived: hidden at once, even with no clear location.
+        assertEquals(Boolean.TRUE, QuietPlaces.quietNow(work, true, 10, 12, 900, recent, true));
+        assertEquals(Boolean.TRUE, QuietPlaces.quietNow(work, false, 0, 0, 0, 0, true));
+        // Old and elsewhere, or too rough to tell, and no arrival: it has to look.
+        assertNull(QuietPlaces.quietNow(work, true, 11, 12, 30, old, false));
+        assertNull(QuietPlaces.quietNow(work, true, 10, 12, 900, recent, false));
+        assertNull(QuietPlaces.quietNow(work, false, 0, 0, 0, 0, false));
+    }
 }
