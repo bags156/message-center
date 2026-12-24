@@ -43,6 +43,22 @@ final class SharedQueue {
         changed(c);
     }
     static boolean told(Context c) { return prefs(c).getBoolean("told", false); }
+
+    /** The text to the chat when the queue goes on (to a group, or one person) or off: the last one you sent, else these. */
+    static String message(Context c, boolean on, boolean group) {
+        String kind = on ? (group ? "on_group" : "on_person") : "off";
+        return prefs(c).getString("text_" + kind, defaultMessage(on, group));
+    }
+    static String defaultMessage(boolean on, boolean group) {
+        if (!on) return "Queue's closed. Thanks for the songs!";
+        return group ? "Queue's open! Drop any song link in here (Spotify, Apple Music, YouTube, whatever) and it'll play next."
+            : "Queue's open! Send me any song link (Spotify, Apple Music, YouTube, whatever) and it'll play next.";
+    }
+    /** Keeps your wording for next time (back to the default if you put it back). */
+    static void keepMessage(Context c, boolean on, boolean group, String text) {
+        String kind = on ? (group ? "on_group" : "on_person") : "off";
+        if (text.equals(defaultMessage(on, group))) prefs(c).edit().remove("text_" + kind).apply(); else prefs(c).edit().putString("text_" + kind, text).apply();
+    }
     static void stop(Context c) {
         synchronized (SharedQueue.class) { prefs(c).edit().remove("chat").remove("since").remove("items").remove("paused").remove("told").apply(); }
         changed(c);
@@ -151,11 +167,17 @@ final class SharedQueue {
             save(c, items);
         }
         changed(c);
-        for (JSONObject o : added) lane.execute(() -> resolve(c, o.optString("key"), o.optString("url"), id, messageId, mine));
+        for (JSONObject o : added) lane.execute(() -> resolve(c, o.optString("key"), o.optString("url"), id, messageId, mine, 1));
     }
 
+    /** The reply to someone whose link can't join (it isn't a song, or YouTube Music doesn't have it). */
+    static final String NOT_FOUND = "Couldn't find that song on YouTube Music. Try a different link?",
+        TRY_AGAIN = "Couldn't add that song just now. Try sending it again?";
+
+
     /** Finds a link's song in YouTube Music (its video, else its name to search for). Network: runs in the queue's lane. */
-    private static void resolve(Context c, String key, String url, String chat, String messageId, boolean mine) {
+    private static void resolve(Context c, String key, String url, String chat, String messageId, boolean mine, int attempt) {
+        boolean failed = false;
         String video = youtubeId(url), title = "", artist = "";
         long ms = 0;
         boolean song = false;
@@ -177,7 +199,10 @@ final class SharedQueue {
         } catch (Exception e) {
             Diagnostics.note("Shared queue: a song lookup failed: " + e.getClass().getSimpleName());
             song = !video.isEmpty();
+            failed = !song;
         }
+        // The connection failed (not the song): look once more in a little while before giving up.
+        if (failed && attempt < 2) { new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> lane.execute(() -> resolve(c, key, url, chat, messageId, mine, attempt + 1)), 20_000); return; }
         boolean ok = song && (!video.isEmpty() || !title.isEmpty());
         synchronized (SharedQueue.class) {
             List<JSONObject> items = items(c);
@@ -192,6 +217,8 @@ final class SharedQueue {
         // For the problem report: how it went, never what the song was.
         Diagnostics.note("Shared queue: a link " + (ok ? video.isEmpty() ? "joined (by name)" : "joined" : "wasn't a song it could find"));
         if (ok && !mine) PairedService.reactQuietly(chat, messageId, "\uD83D\uDC4D");
+        // Their link can't be used: say so, as a reply to it, so they can send another.
+        if (!ok && !mine && on(c, chat)) PairedService.sendOrQueue(c, chat, failed ? TRY_AGAIN : NOT_FOUND, messageId, (v, e) -> { if (!e.isEmpty()) Diagnostics.note("Shared queue: the reply about a link didn't send"); });
         changed(c);
     }
 
