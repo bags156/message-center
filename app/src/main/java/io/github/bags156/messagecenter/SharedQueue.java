@@ -36,12 +36,15 @@ final class SharedQueue {
     static String method(Context c) { return prefs(c).getString("method", ""); }
     static void setMethod(Context c, String method) { prefs(c).edit().putString("method", method).apply(); }
 
-    static void start(Context c, String chat) {
-        synchronized (SharedQueue.class) { prefs(c).edit().putString("chat", chat).putLong("since", System.currentTimeMillis()).putString("items", "[]").putBoolean("paused", false).apply(); }
+    static void start(Context c, String chat) { start(c, chat, false); }
+    /** told: the chat was texted that it's on (so turning it off offers to text them too). */
+    static void start(Context c, String chat, boolean told) {
+        synchronized (SharedQueue.class) { prefs(c).edit().putString("chat", chat).putLong("since", System.currentTimeMillis()).putString("items", "[]").putBoolean("paused", false).putBoolean("told", told).apply(); }
         changed(c);
     }
+    static boolean told(Context c) { return prefs(c).getBoolean("told", false); }
     static void stop(Context c) {
-        synchronized (SharedQueue.class) { prefs(c).edit().remove("chat").remove("since").remove("items").remove("paused").apply(); }
+        synchronized (SharedQueue.class) { prefs(c).edit().remove("chat").remove("since").remove("items").remove("paused").remove("told").apply(); }
         changed(c);
     }
 

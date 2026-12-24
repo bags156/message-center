@@ -2200,18 +2200,36 @@ public class PairedActivity extends Activity {
         dialog[0]=sheet(list);}
     private static final String QUEUE_ON="\uD83C\uDFB6 Shared queue is on! Send a song link from any music app and it'll play next on my phone.",
         QUEUE_OFF="\uD83C\uDFB6 Shared queue is off. Thanks for the songs!";
-    /** Turns the queue on here (from another chat, if it was on there), telling the chat unless you'd rather not. */
-    private void startQueue(String id){JSONObject c=store.chat(id);if(c==null)return;String other=SharedQueue.chat(this);JSONObject was=other.isEmpty()?null:store.chat(other);
-        String message="Song links anyone sends here (Spotify, Apple Music, YouTube, and more) will play next on your phone in YouTube Music, after the song that's playing."+(was!=null?" It moves here from "+PairedProtocol.title(was)+".":"");
-        Runnable go=()->{SharedQueue.start(this,id);if(!NowPlaying.allowed(this))askQueueAccess();renderQueueBar();};
-        new AlertDialog.Builder(this).setTitle("Start a shared queue?").setMessage(message+"\n\nMessage Center can let everyone know with a text.")
-            .setPositiveButton("Start and tell them",(d,w)->{go.run();PairedService.sendOrQueue(this,id,QUEUE_ON,"",(v,e)->{if(!e.isEmpty())toast("The queue's on, but the text didn't send: "+e);});})
-            .setNeutralButton("Start quietly",(d,w)->go.run()).setNegativeButton("Cancel",null).show();}
+    /**
+     * Turning the queue on (here, or moving it here): a sheet like the chat menu, showing the text it can
+     * send the chat (a switch, on by default), and one Start button. Swipe it away to cancel.
+     */
+    private void startQueue(String id){JSONObject c=store.chat(id);if(c==null)return;String other=SharedQueue.chat(this);JSONObject was=other.isEmpty()||other.equals(id)?null:store.chat(other);
+        queueChoice(id,"Shared queue","Song links sent here play next on your phone, in YouTube Music."+(was!=null?" It moves here from "+PairedProtocol.title(was)+".":""),
+            "that it's on",QUEUE_ON,true,"Start",false,tell->{SharedQueue.start(this,id,tell);if(tell)PairedService.sendOrQueue(this,id,QUEUE_ON,"",(v,e)->{if(!e.isEmpty())toast("The queue's on, but the text didn't send: "+e);});
+                renderQueueBar();if(!NowPlaying.allowed(this))askQueueAccess();});}
     private void stopQueue(String id){
-        Runnable off=()->{SharedQueue.stop(this);renderQueueBar();};
-        new AlertDialog.Builder(this).setTitle("Turn off the shared queue?").setMessage("Song links sent here stop joining the queue. What's playing keeps playing.")
-            .setPositiveButton("Turn off and tell them",(d,w)->{off.run();PairedService.sendOrQueue(this,id,QUEUE_OFF,"",(v,e)->{if(!e.isEmpty())toast("The queue's off, but the text didn't send: "+e);});})
-            .setNeutralButton("Turn off quietly",(d,w)->off.run()).setNegativeButton("Cancel",null).show();}
+        queueChoice(id,"Turn off the shared queue?","Song links sent here stop joining. What's playing keeps playing.","that it's off",QUEUE_OFF,SharedQueue.told(this),"Turn off",true,
+            tell->{SharedQueue.stop(this);if(tell)PairedService.sendOrQueue(this,id,QUEUE_OFF,"",(v,e)->{if(!e.isEmpty())toast("The queue's off, but the text didn't send: "+e);});renderQueueBar();});}
+    /** The sheet for turning the queue on or off: what happens, the text to the chat (shown, with a switch), and one button. */
+    private void queueChoice(String id,String heading,String explain,String textAbout,String message,boolean tellFirst,String go,boolean stopping,java.util.function.Consumer<Boolean> done){
+        JSONObject c=store.chat(id);if(c==null)return;View focused=getCurrentFocus();if(focused!=null)hideKeyboard(focused);
+        LinearLayout content=vertical();Dialog[] d=new Dialog[1];boolean[] tell={tellFirst};ChatTheme theme=chatSettings.theme(id);
+        LinearLayout head=row();head.setGravity(Gravity.CENTER_VERTICAL);head.setPadding(dp(4),0,dp(4),dp(4));head.addView(menuChip(R.drawable.ic_music_note,0xffec4899),new LinearLayout.LayoutParams(dp(40),dp(40)));
+        TextView title=text(heading,20,ink,true);title.setPadding(dp(14),0,0,0);head.addView(title,new LinearLayout.LayoutParams(0,-2,1));content.addView(head);
+        TextView line=text(explain,15,muted,false);line.setPadding(dp(4),dp(8),dp(4),dp(16));content.addView(line);
+        // The text it would send, as it'll look in the chat, under the switch that decides.
+        JSONObject person=PairedProtocol.other(c);String who=person==null?"the group":PairedProtocol.firstName(person);
+        LinearLayout group=menuGroup(content);
+        TextView preview=text(message,15,theme.onBubble(dark),false);preview.setPadding(dp(14),dp(10),dp(14),dp(10));preview.setBackground(shape(theme.bubble(dark),18));preview.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*0.7f));
+        preview.setAlpha(tellFirst?1f:0.4f);
+        menuSwitch(group,R.drawable.ic_chat,0xff3b82f6,"Text "+who+" "+textAbout,tellFirst,on->{tell[0]=on;preview.animate().alpha(on?1f:0.4f).setDuration(150).start();});
+        LinearLayout bubbleRow=row();bubbleRow.setGravity(Gravity.END);bubbleRow.setPadding(dp(14),0,dp(14),dp(14));bubbleRow.addView(preview);group.addView(bubbleRow,new LinearLayout.LayoutParams(-1,-2));
+        gap(content,18);
+        TextView button=button(go,true,()->{d[0].dismiss();done.accept(tell[0]);});if(stopping)button.setBackground(shape(danger,16));
+        content.addView(button,new LinearLayout.LayoutParams(-1,-2));
+        d[0]=sheet(content);queueChoiceShown=d[0];}
+    private Dialog queueChoiceShown;
     /** The queue needs to see what YouTube Music is playing: the same notification access as Song playing. */
     private void askQueueAccess(){new AlertDialog.Builder(this).setTitle("Let the queue see what's playing")
         .setMessage("To start each song when the one before it ends, Message Center needs to see what YouTube Music is playing. Android only allows that with notification access: turn it on for \"Message Center: song playing\". It's only used to see what's playing.")
