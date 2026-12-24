@@ -13,9 +13,10 @@ import org.json.JSONObject;
 
 /**
  * Shared queue: while it's on for a chat (a group or one person), song links sent there, by anyone,
- * play next on this phone in YouTube Music. One chat at a time. Each link is matched to the song in
- * YouTube Music (as "Open in…" matches them), marked with 👍 so whoever sent it knows it's in, and
- * started when the song before it ends (SharedQueuePlayer). Kept on this phone only.
+ * from any music app, play next on this phone in the music app you play it in (YouTube Music, Spotify,
+ * Apple Music…). One chat at a time. Each link is matched to the song in that app (as "Open in…"
+ * matches them), marked with 👍 so whoever sent it knows it's in, and started when the song before it
+ * ends (SharedQueuePlayer). Kept on this phone only.
  */
 final class SharedQueue {
     private SharedQueue() {}
@@ -32,9 +33,37 @@ final class SharedQueue {
     /** Paused: songs still join, but none starts by itself. */
     static boolean paused(Context c) { return prefs(c).getBoolean("paused", false); }
     static void setPaused(Context c, boolean paused) { prefs(c).edit().putBoolean("paused", paused).apply(); changed(c); }
-    /** How YouTube Music last agreed to start a song (SharedQueuePlayer tries that first). */
-    static String method(Context c) { return prefs(c).getString("method", ""); }
-    static void setMethod(Context c, String method) { prefs(c).edit().putString("method", method).apply(); }
+    /** How the app last agreed to start a song (SharedQueuePlayer tries that first). */
+    static String method(Context c, MusicLinks.App app) { return prefs(c).getString("method_" + app.name(), ""); }
+    static void setMethod(Context c, MusicLinks.App app, String method) { prefs(c).edit().putString("method_" + app.name(), method).apply(); }
+
+    /** Apps the queue can play in, in the order it picks one by itself. */
+    static final MusicLinks.App[] PLAYERS = { MusicLinks.App.YOUTUBE_MUSIC, MusicLinks.App.SPOTIFY, MusicLinks.App.APPLE_MUSIC,
+        MusicLinks.App.AMAZON_MUSIC, MusicLinks.App.TIDAL, MusicLinks.App.DEEZER, MusicLinks.App.SOUNDCLOUD };
+    /** The ones on this phone. */
+    static List<MusicLinks.App> players(Context c) {
+        List<MusicLinks.App> out = new ArrayList<>();
+        for (MusicLinks.App a : PLAYERS) if (MusicApps.installed(c, a)) out.add(a);
+        return out;
+    }
+    /** The app the queue plays in: the one you picked while it's installed, else the first one installed; null if none. */
+    static MusicLinks.App player(Context c) {
+        MusicLinks.App picked = MusicLinks.App.named(prefs(c).getString("player", ""));
+        if (picked != null && MusicApps.installed(c, picked)) return picked;
+        List<MusicLinks.App> have = players(c);
+        return have.isEmpty() ? null : have.get(0);
+    }
+    static void setPlayer(Context c, MusicLinks.App app) { prefs(c).edit().putString("player", app.name()).apply(); changed(c); }
+    /** What to call the app in words: its name, or "your music app" when there's none. */
+    static String playerName(Context c) { MusicLinks.App a = player(c); return a == null ? "your music app" : a.label; }
+
+    private static final Pattern SPOTIFY_TRACK = Pattern.compile("(?:open\\.spotify\\.com/(?:intl-[a-z]{2}/)?track/|spotify:track:)([A-Za-z0-9]{22})");
+    /** The track a Spotify link or URI is for, or "". */
+    static String spotifyTrack(String url) {
+        if (url == null) return "";
+        Matcher m = SPOTIFY_TRACK.matcher(url);
+        return m.find() ? m.group(1) : "";
+    }
 
     static void start(Context c, String chat) { start(c, chat, false); }
     /** told: the chat was texted that it's on (so turning it off offers to text them too). */
@@ -105,7 +134,7 @@ final class SharedQueue {
         if (!title.isEmpty()) return artist.isEmpty() ? title : title + " · " + artist;
         switch (o.optString("state")) {
             case FINDING: return "Finding the song…";
-            case MISSING: return "A link that isn't a song YouTube Music has";
+            case MISSING: return "A link it couldn't find a song for";
             default: return "A song";
         }
     }
@@ -171,14 +200,16 @@ final class SharedQueue {
     }
 
     /** The reply to someone whose link can't join (it isn't a song, or YouTube Music doesn't have it). */
-    static final String NOT_FOUND = "Couldn't find that song on YouTube Music. Try a different link?",
-        TRY_AGAIN = "Couldn't add that song just now. Try sending it again?";
+    static String notFound(Context c) { return "Couldn't find that song on " + playerName(c) + ". Try a different link?"; }
+    static final String TRY_AGAIN = "Couldn't add that song just now. Try sending it again?";
 
 
-    /** Finds a link's song in YouTube Music (its video, else its name to search for). Network: runs in the queue's lane. */
+    /** Finds a link's song in the app the queue plays in (its link there, else its name to search for). Network: runs in the queue's lane. */
     private static void resolve(Context c, String key, String url, String chat, String messageId, boolean mine, int attempt) {
         boolean failed = false;
-        String video = youtubeId(url), title = "", artist = "";
+        MusicLinks.App app = player(c);
+        boolean youtube = app == null || app == MusicLinks.App.YOUTUBE_MUSIC;
+        String video = youtubeId(url), title = "", artist = "", play = "";
         long ms = 0;
         boolean song = false;
         try {
@@ -191,11 +222,17 @@ final class SharedQueue {
             MusicLinks.Item item = link == null ? null : MusicLinks.identify(link, net);
             if (item != null && item.kind == MusicLinks.Kind.SONG) {
                 song = true; title = item.title; artist = item.artist; ms = item.ms;
-                if (video.isEmpty()) {
-                    MusicLinks.Match m = MusicLinks.find(item, MusicLinks.App.YOUTUBE_MUSIC, net, Locale.getDefault().getCountry());
-                    if (m != null && m.exact()) video = youtubeId(m.url);
+                if (youtube) {
+                    if (video.isEmpty()) {
+                        MusicLinks.Match m = MusicLinks.find(item, MusicLinks.App.YOUTUBE_MUSIC, net, Locale.getDefault().getCountry());
+                        if (m != null && m.exact()) video = youtubeId(m.url);
+                    }
+                } else if (link.app == app && link.kind == MusicLinks.Kind.SONG && !link.url.isEmpty()) play = link.url; // already a link to it there
+                else {
+                    MusicLinks.Match m = MusicLinks.find(item, app, net, Locale.getDefault().getCountry());
+                    if (m != null && m.exact()) play = m.url;
                 }
-            } else if (!video.isEmpty()) song = item == null; // a YouTube video it couldn't name still plays
+            } else if (!video.isEmpty()) song = item == null; // a YouTube video it couldn't name still plays (in YouTube Music)
         } catch (Exception e) {
             Diagnostics.note("Shared queue: a song lookup failed: " + e.getClass().getSimpleName());
             song = !video.isEmpty();
@@ -203,22 +240,22 @@ final class SharedQueue {
         }
         // The connection failed (not the song): look once more in a little while before giving up.
         if (failed && attempt < 2) { new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> lane.execute(() -> resolve(c, key, url, chat, messageId, mine, attempt + 1)), 20_000); return; }
-        boolean ok = song && (!video.isEmpty() || !title.isEmpty());
+        boolean ok = song && (youtube ? !video.isEmpty() || !title.isEmpty() : !play.isEmpty() || !title.isEmpty());
         synchronized (SharedQueue.class) {
             List<JSONObject> items = items(c);
             boolean found = false;
             for (JSONObject o : items) {
                 if (!o.optString("key").equals(key)) continue;
-                try { o.put("video", video).put("title", title).put("artist", artist).put("ms", ms).put("state", ok ? WAITING : MISSING); found = true; } catch (Exception ignored) {}
+                try { o.put("video", video).put("play", play).put("app", app == null ? "" : app.name()).put("title", title).put("artist", artist).put("ms", ms).put("state", ok ? WAITING : MISSING); found = true; } catch (Exception ignored) {}
             }
             if (!found) return; // turned off, or removed, meanwhile
             save(c, items);
         }
         // For the problem report: how it went, never what the song was.
-        Diagnostics.note("Shared queue: a link " + (ok ? video.isEmpty() ? "joined (by name)" : "joined" : "wasn't a song it could find"));
+        Diagnostics.note("Shared queue: a link " + (ok ? video.isEmpty() && play.isEmpty() ? "joined (by name)" : "joined" : "wasn't a song it could find") + " for " + (app == null ? "no app" : app.name()));
         if (ok && !mine) PairedService.reactQuietly(chat, messageId, "\uD83D\uDC4D");
         // Their link can't be used: say so, as a reply to it, so they can send another.
-        if (!ok && !mine && on(c, chat)) PairedService.sendOrQueue(c, chat, failed ? TRY_AGAIN : NOT_FOUND, messageId, (v, e) -> { if (!e.isEmpty()) Diagnostics.note("Shared queue: the reply about a link didn't send"); });
+        if (!ok && !mine && on(c, chat)) PairedService.sendOrQueue(c, chat, failed ? TRY_AGAIN : notFound(c), messageId, (v, e) -> { if (!e.isEmpty()) Diagnostics.note("Shared queue: the reply about a link didn't send"); });
         changed(c);
     }
 

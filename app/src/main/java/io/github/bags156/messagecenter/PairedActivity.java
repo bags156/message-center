@@ -2177,7 +2177,8 @@ public class PairedActivity extends Activity {
     /** The queue: what's playing, what's next, what's played; tap a song to play it now or take it out. */
     private void queueSheet(){String id=chatId;LinearLayout list=vertical();Dialog[] dialog=new Dialog[1];
         TextView heading=text("Shared queue",18,ink,true);heading.setPadding(dp(8),0,dp(8),dp(4));list.addView(heading);
-        TextView how=text("Song links sent in this chat play next on your phone, in YouTube Music. Skipping a song in YouTube Music plays the next one here.",13,muted,false);how.setPadding(dp(8),0,dp(8),dp(10));list.addView(how);
+        String player=SharedQueue.playerName(this);
+        TextView how=text("Song links sent in this chat play next on your phone, in "+player+". Skipping a song in "+player+" plays the next one here.",13,muted,false);how.setPadding(dp(8),0,dp(8),dp(10));list.addView(how);
         List<JSONObject> items=SharedQueue.items(this);
         if(items.isEmpty()){TextView none=text("Nothing yet. Send a song link, or wait for someone to.",15,muted,false);none.setPadding(dp(8),dp(10),dp(8),dp(10));list.addView(none);}
         // Playing, then up next in order, then the ones done (newest first).
@@ -2196,6 +2197,7 @@ public class PairedActivity extends Activity {
         gap(list,8);
         boolean paused=SharedQueue.paused(this);
         sheetAction(list,paused?"Resume the queue":"Pause the queue",()->{dialog[0].dismiss();SharedQueue.setPaused(this,!paused);});
+        if(SharedQueue.players(this).size()>1)sheetAction(list,"Play in another app ("+player+" now)",()->{dialog[0].dismiss();choosePlayer(this::queueSheet);});
         sheetAction(list,"Turn off the shared queue",()->{dialog[0].dismiss();stopQueue(id);});
         dialog[0]=sheet(list);}
     /**
@@ -2203,7 +2205,9 @@ public class PairedActivity extends Activity {
      * send the chat (yours to edit, and kept for next time) under a switch, and one Start button.
      */
     private void startQueue(String id){JSONObject c=store.chat(id);if(c==null)return;String other=SharedQueue.chat(this);JSONObject was=other.isEmpty()||other.equals(id)?null:store.chat(other);
-        queueChoice(id,true,"Shared queue","Song links sent here play next on your phone, in YouTube Music."+(was!=null?" It moves here from "+PairedProtocol.title(was)+".":""),true,"Start",
+        MusicLinks.App app=SharedQueue.player(this);
+        String explain=app==null?"Song links sent here join a queue. To play it, install a music app like YouTube Music or Spotify.":"Song links sent here play next on your phone, in "+app.label+".";
+        queueChoice(id,true,"Shared queue",explain+(was!=null?" It moves here from "+PairedProtocol.title(was)+".":""),true,"Start",
             (tell,words)->{SharedQueue.start(this,id,tell);if(tell)PairedService.sendOrQueue(this,id,words,"",(v,e)->{if(!e.isEmpty())toast("The queue's on, but the text didn't send: "+e);});
                 renderQueueBar();if(!NowPlaying.allowed(this))askQueueAccess();});}
     private void stopQueue(String id){
@@ -2216,6 +2220,9 @@ public class PairedActivity extends Activity {
         LinearLayout head=row();head.setGravity(Gravity.CENTER_VERTICAL);head.setPadding(dp(4),0,dp(4),dp(4));head.addView(menuChip(R.drawable.ic_music_note,0xffec4899),new LinearLayout.LayoutParams(dp(40),dp(40)));
         TextView title=text(heading,20,ink,true);title.setPadding(dp(14),0,0,0);head.addView(title,new LinearLayout.LayoutParams(0,-2,1));content.addView(head);
         TextView line=text(explain,15,muted,false);line.setPadding(dp(4),dp(8),dp(4),dp(16));content.addView(line);
+        // Which music app plays it (changing it opens this sheet again, with the new app).
+        if(on){List<MusicLinks.App> apps=SharedQueue.players(this);MusicLinks.App app=SharedQueue.player(this);
+            if(apps.size()>1){LinearLayout where=menuGroup(content);menuRow(where,R.drawable.ic_music_note,0xff22c55e,"Plays in",app==null?"":app.label,false,()->choosePlayer(()->{d[0].dismiss();startQueue(id);}));gap(content,12);}}
         // The text it would send, as it'll look in the chat: yours to rewrite, under the switch that decides.
         JSONObject person=PairedProtocol.other(c);boolean group=person==null;String who=group?"the group":PairedProtocol.firstName(person);
         LinearLayout box=menuGroup(content);
@@ -2235,10 +2242,15 @@ public class PairedActivity extends Activity {
         content.addView(button,new LinearLayout.LayoutParams(-1,-2));
         d[0]=sheet(content,WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);queueChoiceShown=d[0];}
     private Dialog queueChoiceShown;
+    /** Picks the music app the queue plays in, from the ones on this phone; then runs after. */
+    private void choosePlayer(Runnable after){List<MusicLinks.App> apps=SharedQueue.players(this);MusicLinks.App now=SharedQueue.player(this);
+        List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+        for(MusicLinks.App a:apps){labels.add(a.label+(a==now?"  \u2713":""));actions.add(()->{SharedQueue.setPlayer(this,a);after.run();});}
+        menuSheet("Play the queue in",labels,actions);}
     /** The queue needs to see what YouTube Music is playing: the same notification access as Song playing. */
     private Dialog queueAccessShown;
     private void askQueueAccess(){queueAccessShown=new AlertDialog.Builder(this).setTitle("Let the queue see what's playing")
-        .setMessage("To start each song when the one before it ends, Message Center needs to see what YouTube Music is playing. Android only allows that with notification access: turn it on for \"Message Center: song playing\". It's only used to see what's playing.")
+        .setMessage("To start each song when the one before it ends, Message Center needs to see what "+SharedQueue.playerName(this)+" is playing. Android only allows that with notification access: turn it on for \"Message Center: song playing\". It's only used to see what's playing.")
         .setPositiveButton("Turn on",(x,y)->{Intent open=new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,NowPlaying.access(this).flattenToString());
             try{startActivity(open);}catch(Exception e){try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(Exception ignored){toast("Open Android's settings → Notifications → Device & app notifications.");}}})
         .setNegativeButton("Not now",null).show();}
