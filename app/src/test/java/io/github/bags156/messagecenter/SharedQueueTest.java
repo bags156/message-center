@@ -55,4 +55,35 @@ public class SharedQueueTest {
         assertEquals("", SharedQueue.spotifyTrack("https://open.spotify.com/album/1A2GTWGtFfWp7KSQTwWOyo"));
         assertEquals("", SharedQueue.spotifyTrack(""));
     }
+
+    @Test public void halfTheChatSkipsASong() {
+        assertEquals(1, SharedQueue.votesNeeded(2));  // one-on-one: the other person
+        assertEquals(1, SharedQueue.votesNeeded(3));  // you and two friends: one of the other two
+        assertEquals(2, SharedQueue.votesNeeded(4));
+        assertEquals(3, SharedQueue.votesNeeded(6));
+        assertEquals(1, SharedQueue.votesNeeded(1));
+    }
+
+    @Test public void knowsWhenSomeoneAsksForTheQueue() {
+        for (String t : new String[]{"queue", "Queue?", "what's next", "What\u2019s next?", "whats playing", "up next!", "The queue"}) assertTrue(t, SharedQueue.isCommand(t));
+        for (String t : new String[]{"the queue is great", "next week?", "", "what is next for us"}) assertFalse(t, SharedQueue.isCommand(t));
+    }
+
+    @Test public void listsWhatsPlayingAndNext() throws Exception {
+        JSONObject now = new JSONObject().put("state", SharedQueue.PLAYING).put("title", "Song A").put("artist", "Band").put("by", "Rowan");
+        JSONObject next = new JSONObject().put("state", SharedQueue.WAITING).put("title", "Song B").put("by", "You").put("mine", true);
+        JSONObject done = new JSONObject().put("state", SharedQueue.PLAYED).put("title", "Old");
+        assertEquals("Now playing: Song A \u00b7 Band (from Rowan)\nUp next:\n1. Song B", SharedQueue.listText(Arrays.asList(done, now, next)));
+        assertEquals("Nothing's in the queue yet. Send a song link to add one.", SharedQueue.listText(Arrays.asList(done)));
+    }
+
+    @Test public void countsEachPersonsWaitingSongs() throws Exception {
+        List<JSONObject> items = Arrays.asList(
+            new JSONObject().put("pid", "g1").put("state", SharedQueue.WAITING),
+            new JSONObject().put("pid", "g1").put("state", SharedQueue.FINDING),
+            new JSONObject().put("pid", "g1").put("state", SharedQueue.PLAYED),
+            new JSONObject().put("pid", "g2").put("state", SharedQueue.WAITING));
+        assertEquals(2, SharedQueue.waitingFrom(items, "g1"));
+        assertEquals(0, SharedQueue.waitingFrom(items, "g3"));
+    }
 }

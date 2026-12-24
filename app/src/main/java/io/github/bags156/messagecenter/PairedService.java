@@ -322,6 +322,7 @@ public final class PairedService extends Service {
                     // A copy that can't be saved (no IDs) mustn't clear the "Sending" bubble, or the text would vanish.
                     if(message.optString("messageID").isEmpty()||message.optString("conversationID").isEmpty()){Diagnostics.note("A message arrived without its IDs; not saved");return;}
                     boolean existed=store.message(message,0,true);touch(message);fullArrived(message);prefetchPhotos(message);if(!existed){musicArrived(message);try{SharedQueue.arrived(this,message,store.chat(message.optString("conversationID")));}catch(Exception e){Diagnostics.note("Shared queue: a message couldn't be read: "+e.getClass().getSimpleName());}}
+                    else try{SharedQueue.updated(this,message,store.chat(message.optString("conversationID")));}catch(Exception e){Diagnostics.note("Shared queue: a reaction couldn't be read: "+e.getClass().getSimpleName());}
                     if(attachmentOutbox.reconcile(message)){keepSentCopy(this,attachmentOutbox,message);attachmentOutbox.retireCompleted();changed("MEDIA_OUTBOX");main.post(this::flushMediaOutbox);}
                     long arrivedAt=System.currentTimeMillis();
                     if(PairedProtocol.outgoing(message)&&outbox.copyOfSent(message))autoResend.sentHere(message.optString("messageID"),arrivedAt);
@@ -1248,6 +1249,8 @@ public final class PairedService extends Service {
     private SharedQueuePlayer queuePlayer;
     /** The shared queue changed: redraw it and let the player look again. */
     static void queueChanged() {PairedService s=current;if(s==null)return;s.main.post(()->{s.changed("QUEUE");if(s.queuePlayer!=null)s.queuePlayer.check();});}
+    /** The queued song playing was voted off. */
+    static void queueSkip() {PairedService s=current;if(s==null||s.queuePlayer==null)return;s.main.post(()->s.queuePlayer.skip());}
     /** Starts a queued song now (key; "" for the next one waiting). False when the connection service isn't running. */
     static boolean queuePlay(String key) {PairedService s=current;if(s==null||s.queuePlayer==null)return false;s.main.post(()->s.queuePlayer.start(key));return true;}
     /** A reaction sent for you (the shared queue's 👍 on a song that joined), only when connected; a failure is just noted. */

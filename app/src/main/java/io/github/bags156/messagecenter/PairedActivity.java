@@ -2178,7 +2178,7 @@ public class PairedActivity extends Activity {
     private void queueSheet(){String id=chatId;LinearLayout list=vertical();Dialog[] dialog=new Dialog[1];
         TextView heading=text("Shared queue",18,ink,true);heading.setPadding(dp(8),0,dp(8),dp(4));list.addView(heading);
         String player=SharedQueue.playerName(this);
-        TextView how=text("Song links sent in this chat play next on your phone, in "+player+". Skipping a song in "+player+" plays the next one here.",13,muted,false);how.setPadding(dp(8),0,dp(8),dp(10));list.addView(how);
+        TextView how=text("Song links sent in this chat play next on your phone, in "+player+". Everyone gets "+SharedQueue.LIMIT+" songs waiting at a time; texting \"what's next\" shows the queue. A \uD83D\uDC4E from half the chat skips a song, and two songs skipped that way snooze that person for 30 minutes. Friends with Message Center can turn it on here too (quietly) to play the same songs on their phone.",13,muted,false);how.setPadding(dp(8),0,dp(8),dp(10));list.addView(how);
         List<JSONObject> items=SharedQueue.items(this);
         if(items.isEmpty()){TextView none=text("Nothing yet. Send a song link, or wait for someone to.",15,muted,false);none.setPadding(dp(8),dp(10),dp(8),dp(10));list.addView(none);}
         // Playing, then up next in order, then the ones done (newest first).
@@ -2186,13 +2186,19 @@ public class PairedActivity extends Activity {
         for(JSONObject o:items){String st=o.optString("state");if(SharedQueue.WAITING.equals(st)||SharedQueue.FINDING.equals(st))shown.add(o);}
         for(int i=items.size()-1;i>=0;i--){JSONObject o=items.get(i);if(!shown.contains(o))shown.add(o);}
         for(JSONObject o:shown){String st=o.optString("state"),key=o.optString("key"),label=SharedQueue.label(o),by=o.optString("by");
-            String state=SharedQueue.PLAYING.equals(st)?"Playing":SharedQueue.WAITING.equals(st)?"Up next":SharedQueue.FINDING.equals(st)?"Finding it":SharedQueue.PLAYED.equals(st)?"Played":SharedQueue.SKIPPED.equals(st)?"Skipped":"Can't play";
+            String why=o.optString("why");
+            String state=SharedQueue.PLAYING.equals(st)?"Playing":SharedQueue.WAITING.equals(st)?"Up next":SharedQueue.FINDING.equals(st)?"Finding it":SharedQueue.PLAYED.equals(st)?"Played"
+                :SharedQueue.SKIPPED.equals(st)?("vote".equals(why)?"Voted off":"Skipped"):"start".equals(why)?"Couldn't start it in "+player+" (free plans may not let it pick songs)":"Couldn't find it in "+player;
             LinearLayout r=vertical();r.setPadding(dp(8),dp(10),dp(8),dp(10));pressable(r);TextView t=text(label,16,SharedQueue.PLAYED.equals(st)||SharedQueue.SKIPPED.equals(st)||SharedQueue.MISSING.equals(st)?muted:ink,SharedQueue.PLAYING.equals(st));r.addView(t);
             r.addView(text(state+(by.isEmpty()?"":" \u00b7 from "+by),13,SharedQueue.PLAYING.equals(st)?chatSettings.theme(id).accent(dark):muted,false));r.setContentDescription(label+", "+state+(by.isEmpty()?"":", from "+by));
             boolean playable=!o.optString("video").isEmpty()||!o.optString("title").isEmpty();
             r.setOnClickListener(v->{dialog[0].dismiss();List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
                 if(playable&&!SharedQueue.PLAYING.equals(st)){labels.add("Play now");actions.add(()->{SharedQueue.setPaused(this,false);if(!PairedService.queuePlay(key))toast("Connecting… try again in a moment.");});}
-                labels.add("Remove from the queue");actions.add(()->SharedQueue.remove(this,key));menuSheet(label,labels,actions);});
+                labels.add("Remove from the queue");actions.add(()->SharedQueue.remove(this,key));
+                String pid=o.optString("pid");
+                if(!pid.isEmpty()&&!by.isEmpty()){boolean snoozed=SharedQueue.snoozedUntil(this,pid)>System.currentTimeMillis();
+                    labels.add(snoozed?"Let "+by+" add songs again":"Snooze "+by+" for 30 minutes");actions.add(()->SharedQueue.snooze(this,pid,snoozed?0:System.currentTimeMillis()+SharedQueue.SNOOZE_MS));}
+                menuSheet(label,labels,actions);});
             list.addView(r);}
         gap(list,8);
         boolean paused=SharedQueue.paused(this);
@@ -2230,9 +2236,8 @@ public class PairedActivity extends Activity {
         words.setBackground(shape(theme.bubble(dark),18));words.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*0.72f));words.setMaxLines(6);
         words.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         words.setContentDescription("The text to send");words.setEnabled(tellFirst);words.setAlpha(tellFirst?1f:0.4f);
-        TextView hint=text("Tap it to change the words",12,muted,false);hint.setGravity(Gravity.END);
-        menuSwitch(box,R.drawable.ic_chat,0xff3b82f6,"Text "+who+" that it's "+(on?"on":"off"),tellFirst,v->{tell[0]=v;words.setEnabled(v);words.animate().alpha(v?1f:0.4f).setDuration(150).start();hint.setVisibility(v?View.VISIBLE:View.INVISIBLE);});
-        hint.setVisibility(tellFirst?View.VISIBLE:View.INVISIBLE);
+        TextView hint=text(on?"Tap it to change the words. With this on, it also gives songs a \uD83D\uDC4D and answers in the chat. Off, you play along quietly.":"Tap it to change the words.",12,muted,false);hint.setGravity(Gravity.END);
+        menuSwitch(box,R.drawable.ic_chat,0xff3b82f6,"Text "+who+" that it's "+(on?"on":"off"),tellFirst,v->{tell[0]=v;words.setEnabled(v);words.animate().alpha(v?1f:0.4f).setDuration(150).start();});
         LinearLayout bubbleRow=vertical();bubbleRow.setGravity(Gravity.END);bubbleRow.setPadding(dp(14),0,dp(14),dp(12));bubbleRow.addView(words,new LinearLayout.LayoutParams(-2,-2));
         LinearLayout.LayoutParams hl=new LinearLayout.LayoutParams(-1,-2);hl.topMargin=dp(6);bubbleRow.addView(hint,hl);box.addView(bubbleRow,new LinearLayout.LayoutParams(-1,-2));
         gap(content,18);
