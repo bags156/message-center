@@ -43,6 +43,22 @@ final class SharedQueue {
         changed(c);
     }
     static boolean told(Context c) { return prefs(c).getBoolean("told", false); }
+
+    /** The text to the chat when the queue goes on (to a group, or one person) or off: the last one you sent, else these. */
+    static String message(Context c, boolean on, boolean group) {
+        String kind = on ? (group ? "on_group" : "on_person") : "off";
+        return prefs(c).getString("text_" + kind, defaultMessage(on, group));
+    }
+    static String defaultMessage(boolean on, boolean group) {
+        if (!on) return "\uD83C\uDFB6 Queue's closed. Thanks for the songs!";
+        return group ? "\uD83C\uDFB6 Queue's open! Drop any song link in here (Spotify, Apple Music, YouTube, whatever) and it'll play next."
+            : "\uD83C\uDFB6 Queue's open! Send me any song link (Spotify, Apple Music, YouTube, whatever) and it'll play next.";
+    }
+    /** Keeps your wording for next time (back to the default if you put it back). */
+    static void keepMessage(Context c, boolean on, boolean group, String text) {
+        String kind = on ? (group ? "on_group" : "on_person") : "off";
+        if (text.equals(defaultMessage(on, group))) prefs(c).edit().remove("text_" + kind).apply(); else prefs(c).edit().putString("text_" + kind, text).apply();
+    }
     static void stop(Context c) {
         synchronized (SharedQueue.class) { prefs(c).edit().remove("chat").remove("since").remove("items").remove("paused").remove("told").apply(); }
         changed(c);

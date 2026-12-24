@@ -1909,7 +1909,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             onMainCall(()->method("startQueue",String.class).invoke(a,"sq-check"));waitForIdleSync();Thread.sleep(400);
             android.app.Dialog sheet=(android.app.Dialog)field("queueChoiceShown").get(a);android.view.View sheetView=sheet.getWindow().getDecorView();shoot("shot-queue-sheet");
             android.widget.Switch tell=firstOf(sheetView,android.widget.Switch.class);android.view.View start=withText(sheetView,"Start");
-            check(tell!=null&&tell.isChecked()&&withText(sheetView,"Text the group that it's on")!=null&&withText(sheetView,"\uD83C\uDFB6 Shared queue is on! Send a song link from any music app and it'll play next on my phone.")!=null&&start!=null,"The start sheet should show the text it can send, switched on, and a Start button");
+            check(tell!=null&&tell.isChecked()&&withText(sheetView,"Text the group that it's on")!=null&&withText(sheetView,SharedQueue.defaultMessage(true,true))!=null&&firstOf(sheetView,android.widget.EditText.class)!=null&&start!=null,"The start sheet should show the text it can send (editable), switched on, and a Start button");
             onMainCall(()->{tell.setChecked(false);start.performClick();return null;});waitForIdleSync();Thread.sleep(300);
             check(SharedQueue.on(ctx,"sq-check")&&!SharedQueue.told(ctx)&&!sheet.isShowing(),"Start should turn the queue on (quietly, with the switch off) and close the sheet");
             onMainCall(()->method("stopQueue",String.class).invoke(a,"sq-check"));waitForIdleSync();Thread.sleep(400);

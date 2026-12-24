@@ -2198,37 +2198,42 @@ public class PairedActivity extends Activity {
         sheetAction(list,paused?"Resume the queue":"Pause the queue",()->{dialog[0].dismiss();SharedQueue.setPaused(this,!paused);});
         sheetAction(list,"Turn off the shared queue",()->{dialog[0].dismiss();stopQueue(id);});
         dialog[0]=sheet(list);}
-    private static final String QUEUE_ON="\uD83C\uDFB6 Shared queue is on! Send a song link from any music app and it'll play next on my phone.",
-        QUEUE_OFF="\uD83C\uDFB6 Shared queue is off. Thanks for the songs!";
     /**
-     * Turning the queue on (here, or moving it here): a sheet like the chat menu, showing the text it can
-     * send the chat (a switch, on by default), and one Start button. Swipe it away to cancel.
+     * Turning the queue on (here, or moving it here): a sheet like the chat menu, with the text it can
+     * send the chat (yours to edit, and kept for next time) under a switch, and one Start button.
      */
     private void startQueue(String id){JSONObject c=store.chat(id);if(c==null)return;String other=SharedQueue.chat(this);JSONObject was=other.isEmpty()||other.equals(id)?null:store.chat(other);
-        queueChoice(id,"Shared queue","Song links sent here play next on your phone, in YouTube Music."+(was!=null?" It moves here from "+PairedProtocol.title(was)+".":""),
-            "that it's on",QUEUE_ON,true,"Start",false,tell->{SharedQueue.start(this,id,tell);if(tell)PairedService.sendOrQueue(this,id,QUEUE_ON,"",(v,e)->{if(!e.isEmpty())toast("The queue's on, but the text didn't send: "+e);});
+        queueChoice(id,true,"Shared queue","Song links sent here play next on your phone, in YouTube Music."+(was!=null?" It moves here from "+PairedProtocol.title(was)+".":""),true,"Start",
+            (tell,words)->{SharedQueue.start(this,id,tell);if(tell)PairedService.sendOrQueue(this,id,words,"",(v,e)->{if(!e.isEmpty())toast("The queue's on, but the text didn't send: "+e);});
                 renderQueueBar();if(!NowPlaying.allowed(this))askQueueAccess();});}
     private void stopQueue(String id){
-        queueChoice(id,"Turn off the shared queue?","Song links sent here stop joining. What's playing keeps playing.","that it's off",QUEUE_OFF,SharedQueue.told(this),"Turn off",true,
-            tell->{SharedQueue.stop(this);if(tell)PairedService.sendOrQueue(this,id,QUEUE_OFF,"",(v,e)->{if(!e.isEmpty())toast("The queue's off, but the text didn't send: "+e);});renderQueueBar();});}
-    /** The sheet for turning the queue on or off: what happens, the text to the chat (shown, with a switch), and one button. */
-    private void queueChoice(String id,String heading,String explain,String textAbout,String message,boolean tellFirst,String go,boolean stopping,java.util.function.Consumer<Boolean> done){
+        queueChoice(id,false,"Turn off the shared queue?","Song links sent here stop joining. What's playing keeps playing.",SharedQueue.told(this),"Turn off",
+            (tell,words)->{SharedQueue.stop(this);if(tell)PairedService.sendOrQueue(this,id,words,"",(v,e)->{if(!e.isEmpty())toast("The queue's off, but the text didn't send: "+e);});renderQueueBar();});}
+    /** The sheet for turning the queue on or off: what happens, the text to the chat (editable, with a switch), and one button. */
+    private void queueChoice(String id,boolean on,String heading,String explain,boolean tellFirst,String go,java.util.function.BiConsumer<Boolean,String> done){
         JSONObject c=store.chat(id);if(c==null)return;View focused=getCurrentFocus();if(focused!=null)hideKeyboard(focused);
         LinearLayout content=vertical();Dialog[] d=new Dialog[1];boolean[] tell={tellFirst};ChatTheme theme=chatSettings.theme(id);
         LinearLayout head=row();head.setGravity(Gravity.CENTER_VERTICAL);head.setPadding(dp(4),0,dp(4),dp(4));head.addView(menuChip(R.drawable.ic_music_note,0xffec4899),new LinearLayout.LayoutParams(dp(40),dp(40)));
         TextView title=text(heading,20,ink,true);title.setPadding(dp(14),0,0,0);head.addView(title,new LinearLayout.LayoutParams(0,-2,1));content.addView(head);
         TextView line=text(explain,15,muted,false);line.setPadding(dp(4),dp(8),dp(4),dp(16));content.addView(line);
-        // The text it would send, as it'll look in the chat, under the switch that decides.
-        JSONObject person=PairedProtocol.other(c);String who=person==null?"the group":PairedProtocol.firstName(person);
-        LinearLayout group=menuGroup(content);
-        TextView preview=text(message,15,theme.onBubble(dark),false);preview.setPadding(dp(14),dp(10),dp(14),dp(10));preview.setBackground(shape(theme.bubble(dark),18));preview.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*0.7f));
-        preview.setAlpha(tellFirst?1f:0.4f);
-        menuSwitch(group,R.drawable.ic_chat,0xff3b82f6,"Text "+who+" "+textAbout,tellFirst,on->{tell[0]=on;preview.animate().alpha(on?1f:0.4f).setDuration(150).start();});
-        LinearLayout bubbleRow=row();bubbleRow.setGravity(Gravity.END);bubbleRow.setPadding(dp(14),0,dp(14),dp(14));bubbleRow.addView(preview);group.addView(bubbleRow,new LinearLayout.LayoutParams(-1,-2));
+        // The text it would send, as it'll look in the chat: yours to rewrite, under the switch that decides.
+        JSONObject person=PairedProtocol.other(c);boolean group=person==null;String who=group?"the group":PairedProtocol.firstName(person);
+        LinearLayout box=menuGroup(content);
+        EditText words=new EditText(this);words.setText(SharedQueue.message(this,on,group));words.setTextSize(15);words.setTextColor(theme.onBubble(dark));words.setPadding(dp(14),dp(10),dp(14),dp(10));
+        words.setBackground(shape(theme.bubble(dark),18));words.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*0.72f));words.setMaxLines(6);
+        words.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        words.setContentDescription("The text to send");words.setEnabled(tellFirst);words.setAlpha(tellFirst?1f:0.4f);
+        TextView hint=text("Tap it to change the words",12,muted,false);hint.setGravity(Gravity.END);
+        menuSwitch(box,R.drawable.ic_chat,0xff3b82f6,"Text "+who+" that it's "+(on?"on":"off"),tellFirst,v->{tell[0]=v;words.setEnabled(v);words.animate().alpha(v?1f:0.4f).setDuration(150).start();hint.setVisibility(v?View.VISIBLE:View.INVISIBLE);});
+        hint.setVisibility(tellFirst?View.VISIBLE:View.INVISIBLE);
+        LinearLayout bubbleRow=vertical();bubbleRow.setGravity(Gravity.END);bubbleRow.setPadding(dp(14),0,dp(14),dp(12));bubbleRow.addView(words,new LinearLayout.LayoutParams(-2,-2));
+        LinearLayout.LayoutParams hl=new LinearLayout.LayoutParams(-1,-2);hl.topMargin=dp(6);bubbleRow.addView(hint,hl);box.addView(bubbleRow,new LinearLayout.LayoutParams(-1,-2));
         gap(content,18);
-        TextView button=button(go,true,()->{d[0].dismiss();done.accept(tell[0]);});if(stopping)button.setBackground(shape(danger,16));
+        TextView button=button(go,true,()->{String text=words.getText().toString().trim();boolean send=tell[0]&&!text.isEmpty();if(send)SharedQueue.keepMessage(this,on,group,text);
+            d[0].dismiss();done.accept(send,text);});
+        if(!on)button.setBackground(shape(danger,16));
         content.addView(button,new LinearLayout.LayoutParams(-1,-2));
-        d[0]=sheet(content);queueChoiceShown=d[0];}
+        d[0]=sheet(content,WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);queueChoiceShown=d[0];}
     private Dialog queueChoiceShown;
     /** The queue needs to see what YouTube Music is playing: the same notification access as Song playing. */
     private Dialog queueAccessShown;
