@@ -55,4 +55,64 @@ public class SharedQueueTest {
         assertEquals("", SharedQueue.spotifyTrack("https://open.spotify.com/album/1A2GTWGtFfWp7KSQTwWOyo"));
         assertEquals("", SharedQueue.spotifyTrack(""));
     }
+
+    @Test public void halfTheChatSkipsASong() {
+        assertEquals(1, SharedQueue.votesNeeded(2));  // one-on-one: the other person
+        assertEquals(1, SharedQueue.votesNeeded(3));  // you and two friends: one of the other two
+        assertEquals(2, SharedQueue.votesNeeded(4));
+        assertEquals(3, SharedQueue.votesNeeded(6));
+        assertEquals(1, SharedQueue.votesNeeded(1));
+    }
+
+    @Test public void knowsWhenSomeoneAsksForTheQueue() {
+        for (String t : new String[]{"queue", "Queue?", "what's next", "What\u2019s next?", "whats playing", "up next!", "The queue"}) assertTrue(t, SharedQueue.isCommand(t));
+        for (String t : new String[]{"the queue is great", "next week?", "", "what is next for us"}) assertFalse(t, SharedQueue.isCommand(t));
+    }
+
+    @Test public void listsWhatsPlayingAndNext() throws Exception {
+        JSONObject now = new JSONObject().put("state", SharedQueue.PLAYING).put("title", "Song A").put("artist", "Band").put("by", "Rowan");
+        JSONObject next = new JSONObject().put("state", SharedQueue.WAITING).put("title", "Song B").put("by", "You").put("mine", true);
+        JSONObject done = new JSONObject().put("state", SharedQueue.PLAYED).put("title", "Old");
+        assertEquals("Now playing: Song A \u00b7 Band (from Rowan)\nUp next:\n1. Song B", SharedQueue.listText(Arrays.asList(done, now, next)));
+        assertEquals("Nothing's in the queue yet. Send a song link to add one.", SharedQueue.listText(Arrays.asList(done)));
+    }
+
+    @Test public void countsEachPersonsWaitingSongs() throws Exception {
+        List<JSONObject> items = Arrays.asList(
+            new JSONObject().put("pid", "g1").put("state", SharedQueue.WAITING),
+            new JSONObject().put("pid", "g1").put("state", SharedQueue.FINDING),
+            new JSONObject().put("pid", "g1").put("state", SharedQueue.PLAYED),
+            new JSONObject().put("pid", "g2").put("state", SharedQueue.WAITING));
+        assertEquals(2, SharedQueue.waitingFrom(items, "g1"));
+        assertEquals(0, SharedQueue.waitingFrom(items, "g3"));
+    }
+
+    private static JSONObject song(String pid, String state, List<JSONObject> items) throws Exception {
+        JSONObject o = new JSONObject().put("pid", pid).put("mine", pid.equals("me")).put("state", state).put("title", pid + items.size());
+        o.put("turn", SharedQueue.turnFor(items, SharedQueue.who(o)));
+        return o;
+    }
+
+    @Test public void peopleTakeTurns() throws Exception {
+        List<JSONObject> items = new java.util.ArrayList<>();
+        // Ana sends three songs; the first plays. Ben sends one: it goes before Ana's second.
+        items.add(song("ana", SharedQueue.PLAYING, items));
+        items.add(song("ana", SharedQueue.WAITING, items));
+        items.add(song("ana", SharedQueue.WAITING, items));
+        items.add(song("ben", SharedQueue.WAITING, items));
+        assertEquals("ben3", SharedQueue.nextOf(items).optString("title"));
+        // While Ben's plays, Cal (hasn't had one yet) goes before Ana's second and third.
+        items.get(0).put("state", SharedQueue.PLAYED); items.get(3).put("state", SharedQueue.PLAYING);
+        items.add(song("cal", SharedQueue.WAITING, items));
+        StringBuilder order = new StringBuilder();
+        for (JSONObject o : SharedQueue.upNext(items, false)) order.append(o.optString("title")).append(' ');
+        assertEquals("cal4 ana1 ana2", order.toString().trim());
+        // Once Ana's second plays, someone new waits behind nobody from an earlier round.
+        items.get(3).put("state", SharedQueue.PLAYED); items.get(4).put("state", SharedQueue.PLAYED); items.get(1).put("state", SharedQueue.PLAYING);
+        items.add(song("dee", SharedQueue.WAITING, items));
+        items.add(song("ben", SharedQueue.WAITING, items));
+        order.setLength(0);
+        for (JSONObject o : SharedQueue.upNext(items, false)) order.append(o.optString("title")).append(' ');
+        assertEquals("dee5 ben6 ana2", order.toString().trim());
+    }
 }

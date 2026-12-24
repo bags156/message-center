@@ -128,6 +128,11 @@ final class SharedQueuePlayer {
         if (next != null) start(next.optString("key"));
     }
 
+    /** The song playing was voted off: start the next one waiting, else skip ahead in the app. */
+    void skip() {
+        if (!SharedQueue.paused(c) && SharedQueue.next(c) != null) { start(""); return; }
+        if (yt != null) try { yt.getTransportControls().skipToNext(); } catch (RuntimeException ignored) {}
+    }
     /** Starts this song now (key; "" for the next one waiting). */
     void start(String key) {
         JSONObject item = key.isEmpty() ? SharedQueue.next(c) : SharedQueue.item(c, key);
@@ -158,7 +163,7 @@ final class SharedQueuePlayer {
         }
         // Nothing worked: stop here rather than run through the whole queue.
         Diagnostics.note("Shared queue: the music app didn't start a song");
-        SharedQueue.set(c, startingKey, SharedQueue.MISSING);
+        SharedQueue.setWhy(c, startingKey, SharedQueue.MISSING, "start");
         startingKey = "";
         SharedQueue.setPaused(c, true);
     }

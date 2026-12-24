@@ -1903,6 +1903,20 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(items.size()==1&&"Rowan".equals(items.get(0).optString("by"))&&!items.get(0).optBoolean("mine"),"A song link should join once, from whoever sent it (got "+items+")");
             onMainCall(()->method("thread",String.class).invoke(a,"sq-check"));waitForIdleSync();Thread.sleep(300);
             check(describedStarting(a.getWindow().getDecorView(),"Shared queue:")!=null,"The chat should show the shared queue's bar");shoot("shot-shared-queue");
+            // Votes: a 👎 from one of the two others skips Rowan's song; a second skipped song snoozes Rowan, whose next link doesn't join.
+            song.put("reactions",new org.json.JSONArray().put(new JSONObject().put("data",new JSONObject().put("unicode","\uD83D\uDC4E")).put("participantIDs",new org.json.JSONArray().put("g2"))));
+            SharedQueue.updated(ctx,song,chat);
+            check(SharedQueue.SKIPPED.equals(SharedQueue.items(ctx).get(0).optString("state"))&&"vote".equals(SharedQueue.items(ctx).get(0).optString("why")),"A 👎 from half the others should vote the song off (got "+SharedQueue.items(ctx)+")");
+            JSONObject second=new JSONObject(song.toString()).put("messageID","sq-second").put("timestamp",(System.currentTimeMillis()+2000)*1000);second.remove("reactions");
+            SharedQueue.arrived(ctx,second,chat);second.put("reactions",song.getJSONArray("reactions"));SharedQueue.updated(ctx,second,chat);
+            check(SharedQueue.snoozedUntil(ctx,"g1")>System.currentTimeMillis(),"Two songs voted off within the hour should snooze Rowan");
+            JSONObject third=new JSONObject(song.toString()).put("messageID","sq-third").put("timestamp",(System.currentTimeMillis()+3000)*1000);third.remove("reactions");
+            int before=SharedQueue.items(ctx).size();SharedQueue.arrived(ctx,third,chat);
+            check(SharedQueue.items(ctx).size()==before,"A snoozed person's link shouldn't join");
+            // Limit (set to 3 here; 5 by default): Reese gets three songs waiting; the fourth doesn't join.
+            int was=SharedQueue.limit(ctx);SharedQueue.setLimit(ctx,3);
+            for(int i=0;i<4;i++){JSONObject r=new JSONObject(song.toString()).put("messageID","sq-reese"+i).put("participantID","g2").put("timestamp",(System.currentTimeMillis()+4000+i)*1000);r.remove("reactions");SharedQueue.arrived(ctx,r,chat);}
+            check(SharedQueue.waitingFrom(SharedQueue.items(ctx),"g2")==3,"Someone should get 3 songs waiting at most (got "+SharedQueue.waitingFrom(SharedQueue.items(ctx),"g2")+")");SharedQueue.setLimit(ctx,was);
             SharedQueue.stop(ctx);onMainCall(()->method("renderQueueBar").invoke(a));waitForIdleSync();
             check(describedStarting(a.getWindow().getDecorView(),"Shared queue:")==null&&SharedQueue.chat(ctx).isEmpty(),"Turned off, the bar should go");
             // Turning it on from its sheet: the text to the chat is offered (switched off here, so nothing sends), then one Start button.

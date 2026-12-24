@@ -32,6 +32,7 @@ final class SharedQueue {
     static long since(Context c) { return prefs(c).getLong("since", 0); }
     /** Paused: songs still join, but none starts by itself. */
     static boolean paused(Context c) { return prefs(c).getBoolean("paused", false); }
+    private static String pidOf(Context c, String key) { JSONObject o = item(c, key); return o == null ? "" : o.optString("pid"); }
     static void setPaused(Context c, boolean paused) { prefs(c).edit().putBoolean("paused", paused).apply(); changed(c); }
     /** How the app last agreed to start a song (SharedQueuePlayer tries that first). */
     static String method(Context c, MusicLinks.App app) { return prefs(c).getString("method_" + app.name(), ""); }
@@ -68,7 +69,8 @@ final class SharedQueue {
     static void start(Context c, String chat) { start(c, chat, false); }
     /** told: the chat was texted that it's on (so turning it off offers to text them too). */
     static void start(Context c, String chat, boolean told) {
-        synchronized (SharedQueue.class) { prefs(c).edit().putString("chat", chat).putLong("since", System.currentTimeMillis()).putString("items", "[]").putBoolean("paused", false).putBoolean("told", told).apply(); }
+        synchronized (SharedQueue.class) { prefs(c).edit().putString("chat", chat).putLong("since", System.currentTimeMillis()).putString("items", "[]").putBoolean("paused", false).putBoolean("told", told)
+            .remove("snoozed").remove("strikes").remove("said").apply(); }
         changed(c);
     }
     static boolean told(Context c) { return prefs(c).getBoolean("told", false); }
@@ -89,7 +91,7 @@ final class SharedQueue {
         if (text.equals(defaultMessage(on, group))) prefs(c).edit().remove("text_" + kind).apply(); else prefs(c).edit().putString("text_" + kind, text).apply();
     }
     static void stop(Context c) {
-        synchronized (SharedQueue.class) { prefs(c).edit().remove("chat").remove("since").remove("items").remove("paused").remove("told").apply(); }
+        synchronized (SharedQueue.class) { prefs(c).edit().remove("chat").remove("since").remove("items").remove("paused").remove("told").remove("snoozed").remove("strikes").remove("said").apply(); }
         changed(c);
     }
 
@@ -107,7 +109,29 @@ final class SharedQueue {
     static JSONObject playing(Context c) { for (JSONObject o : items(c)) if (PLAYING.equals(o.optString("state"))) return o; return null; }
     /** The next song waiting its turn, or null. */
     static JSONObject next(Context c) { return nextOf(items(c)); }
-    static JSONObject nextOf(List<JSONObject> items) { for (JSONObject o : items) if (WAITING.equals(o.optString("state"))) return o; return null; }
+    static JSONObject nextOf(List<JSONObject> items) { List<JSONObject> l = upNext(items, false); return l.isEmpty() ? null : l.get(0); }
+    /** Songs waiting (and being found, if asked) in play order: by turn, so people take turns, then as they came. */
+    static List<JSONObject> upNext(List<JSONObject> items, boolean finding) {
+        List<JSONObject> l = new ArrayList<>();
+        for (JSONObject o : items) { String st = o.optString("state"); if (WAITING.equals(st) || (finding && FINDING.equals(st))) l.add(o); }
+        java.util.Collections.sort(l, (x, y) -> Integer.compare(x.optInt("turn"), y.optInt("turn")));
+        return l;
+    }
+    /** Who sent a song, for taking turns: "me" for yours. */
+    static String who(JSONObject o) { if (o.optBoolean("mine")) return "me"; String pid = o.optString("pid"); return pid.isEmpty() ? "by:" + o.optString("by") : pid; }
+    /**
+     * The turn for someone's next song: the round now playing, or one after their own latest song
+     * still to come (or playing). Someone new goes in the current round; someone with songs waiting goes after them.
+     */
+    static int turnFor(List<JSONObject> items, String who) {
+        int base = 0, last = -1;
+        for (JSONObject o : items) {
+            String st = o.optString("state");
+            if (PLAYING.equals(st) || PLAYED.equals(st)) base = Math.max(base, o.optInt("turn"));
+            if (who.equals(who(o)) && (WAITING.equals(st) || FINDING.equals(st) || PLAYING.equals(st))) last = Math.max(last, o.optInt("turn"));
+        }
+        return Math.max(base, last + 1);
+    }
     static int waiting(Context c) { int n = 0; for (JSONObject o : items(c)) if (WAITING.equals(o.optString("state"))) n++; return n; }
 
     static void set(Context c, String key, String state) {
@@ -176,20 +200,37 @@ final class SharedQueue {
         Context c = context.getApplicationContext();
         String id = message.optString("conversationID");
         if (!on(c, id) || message.optLong("timestamp") / 1000 < since(c)) return;
-        List<String> links = songLinks(PairedProtocol.text(message));
-        if (links.isEmpty()) return;
-        String messageId = message.optString("messageID");
+        String text = PairedProtocol.text(message), messageId = message.optString("messageID");
         boolean mine = PairedProtocol.outgoing(message, chat);
-        String by = "You";
-        if (!mine && chat != null) { JSONObject p = PairedProtocol.participant(chat, message.optString("participantID")); by = p == null ? "" : PairedProtocol.firstName(p); }
+        // "What's next?": the queue, as a reply (when you're talking in the chat; once a minute at most).
+        if (isCommand(text)) { if (talk(c) && sayOnce(c, "list", 60_000)) say(c, id, listText(items(c)), messageId); return; }
+        List<String> links = songLinks(text);
+        if (links.isEmpty()) return;
+        String pid = message.optString("participantID"), by = "You";
+        if (!mine && chat != null) { JSONObject p = PairedProtocol.participant(chat, pid); by = p == null ? "" : PairedProtocol.firstName(p); }
+        int room = links.size();
+        if (!mine) {
+            long until = snoozedUntil(c, pid), now = System.currentTimeMillis();
+            if (until > now) {
+                if (talk(c) && sayOnce(c, "snoozed:" + pid, until - now)) say(c, id, "Your songs are snoozed for " + minutes(until - now) + " more.", messageId);
+                return;
+            }
+            int limit = limit(c);
+            if (limit > 0) room = Math.min(room, limit - waitingFrom(items(c), pid));
+            if (room <= 0) {
+                if (talk(c) && sayOnce(c, "limit:" + pid, QUIET_MS)) say(c, id, "You've got " + limit + " songs waiting. Send more once one plays.", messageId);
+                return;
+            }
+        }
         List<JSONObject> added = new ArrayList<>();
         synchronized (SharedQueue.class) {
             List<JSONObject> items = items(c);
             for (JSONObject o : items) if (o.optString("message").equals(messageId)) return;
-            for (int i = 0; i < links.size(); i++) {
+            for (int i = 0; i < Math.min(room, links.size()); i++) {
                 try {
                     JSONObject o = new JSONObject().put("key", messageId + "#" + i).put("message", messageId).put("url", links.get(i))
-                        .put("by", by).put("mine", mine).put("at", System.currentTimeMillis()).put("state", FINDING);
+                        .put("by", by).put("pid", mine ? "" : pid).put("mine", mine).put("at", System.currentTimeMillis()).put("state", FINDING);
+                    o.put("turn", turnFor(items, who(o)));
                     items.add(o); added.add(o);
                 } catch (Exception ignored) {}
             }
@@ -197,6 +238,139 @@ final class SharedQueue {
         }
         changed(c);
         for (JSONObject o : added) lane.execute(() -> resolve(c, o.optString("key"), o.optString("url"), id, messageId, mine, 1));
+    }
+
+    // People's turns: a few songs waiting each, votes to skip, and snoozes.
+    static final int DEFAULT_LIMIT = 5;
+    static final int[] LIMITS = {3, 5, 10, 0};
+    /** Songs each person can have waiting (0 = no limit). Yours never count. */
+    static int limit(Context c) { return prefs(c).getInt("limit", DEFAULT_LIMIT); }
+    static void setLimit(Context c, int n) { prefs(c).edit().putInt("limit", n).apply(); changed(c); }
+    static String limitName(int n) { return n == 0 ? "No limit" : n + " songs"; }
+    static final long SNOOZE_MS = 30 * 60_000L, STRIKES_MS = 60 * 60_000L, QUIET_MS = 10 * 60_000L;
+
+    static int waitingFrom(List<JSONObject> items, String pid) {
+        int n = 0;
+        for (JSONObject o : items) { String st = o.optString("state"); if (pid.equals(o.optString("pid")) && (WAITING.equals(st) || FINDING.equals(st))) n++; }
+        return n;
+    }
+    /** How many 👎 skip a song: half of everyone in the chat but whoever sent it, rounded up, at least one. */
+    static int votesNeeded(int people) { return Math.max(1, (int) Math.ceil((people - 1) / 2.0)); }
+
+    /** Texts that ask for the queue: "queue", "what's next", "up next", "what's playing" (a "?" or not). */
+    static boolean isCommand(String text) {
+        if (text == null) return false;
+        String t = text.trim().toLowerCase(Locale.ROOT).replace('\u2019', '\'').replaceAll("[?!.]+$", "");
+        return t.matches("(the )?queue|what'?s (next|playing|on)|up next|what'?s in the queue");
+    }
+    /** The reply to "what's next?": what's playing and the next five, with who sent each. */
+    static String listText(List<JSONObject> items) {
+        StringBuilder b = new StringBuilder();
+        for (JSONObject o : items) if (PLAYING.equals(o.optString("state"))) b.append("Now playing: ").append(line(o)).append('\n');
+        int n = 0;
+        for (JSONObject o : upNext(items, false)) {
+            if (n == 0) b.append("Up next:\n");
+            if (++n > 5) { b.append("…and more\n"); break; }
+            b.append(n).append(". ").append(line(o)).append('\n');
+        }
+        if (b.length() == 0) return "Nothing's in the queue yet. Send a song link to add one.";
+        return b.toString().trim();
+    }
+    private static String line(JSONObject o) {
+        String by = o.optBoolean("mine") ? "" : o.optString("by");
+        return label(o) + (by.isEmpty() ? "" : " (from " + by + ")");
+    }
+    private static String minutes(long ms) { long m = Math.max(1, (ms + 59_999) / 60_000); return m == 1 ? "1 minute" : m + " minutes"; }
+
+    /** Whether you're talking in the chat (you told it the queue's on): only then does it 👍 songs or reply. */
+    static boolean talk(Context c) { return told(c); }
+
+    private static JSONObject map(Context c, String name) { try { return new JSONObject(prefs(c).getString(name, "{}")); } catch (Exception e) { return new JSONObject(); } }
+    static long snoozedUntil(Context c, String pid) { return pid == null || pid.isEmpty() ? 0 : map(c, "snoozed").optLong(pid, 0); }
+    static synchronized void snooze(Context c, String pid, long until) {
+        JSONObject m = map(c, "snoozed");
+        try { if (until > System.currentTimeMillis()) m.put(pid, until); else m.remove(pid); } catch (Exception ignored) {}
+        prefs(c).edit().putString("snoozed", m.toString()).apply();
+        changed(c);
+    }
+    /** True the first time in window for this key (so replies don't pile up), false after. */
+    private static synchronized boolean sayOnce(Context c, String key, long window) {
+        JSONObject m = map(c, "said"); long now = System.currentTimeMillis();
+        if (now - m.optLong(key, 0) < window) return false;
+        try { m.put(key, now); } catch (Exception ignored) {}
+        prefs(c).edit().putString("said", m.toString()).apply();
+        return true;
+    }
+    private static void say(Context c, String chat, String text, String replyTo) {
+        PairedService.sendOrQueue(c, chat, text, replyTo, (v, e) -> { if (!e.isEmpty()) Diagnostics.note("Shared queue: a reply didn't send"); });
+    }
+
+    /**
+     * A song's message changed (its reactions): with enough 👎 it's voted off (skipped if playing, else
+     * taken out). Your own 👎, or that of whoever sent it, is enough alone. Two songs from one person
+     * voted off within an hour snooze them for 30 minutes.
+     */
+    static void updated(Context context, JSONObject message, JSONObject chat) {
+        Context c = context.getApplicationContext();
+        String id = message.optString("conversationID"), messageId = message.optString("messageID");
+        if (!on(c, id) || chat == null) return;
+        List<JSONObject> songs = new ArrayList<>();
+        for (JSONObject o : items(c)) {
+            String st = o.optString("state");
+            if (o.optString("message").equals(messageId) && (WAITING.equals(st) || FINDING.equals(st) || PLAYING.equals(st))) songs.add(o);
+        }
+        if (songs.isEmpty()) return;
+        JSONObject first = songs.get(0);
+        String sender = first.optString("pid");
+        java.util.Set<String> downs = new java.util.HashSet<>();
+        boolean decided = false;
+        for (String[] r : PairedProtocol.reactors(message)) {
+            if (!"\uD83D\uDC4E".equals(r[0])) continue;
+            downs.add(r[1]);
+            boolean byMe = PairedProtocol.isMe(chat, r[1]);
+            if (byMe || (!sender.isEmpty() && sender.equals(r[1])) || (first.optBoolean("mine") && byMe)) decided = true;
+        }
+        JSONArray people = chat.optJSONArray("participants");
+        if (!decided && (downs.isEmpty() || downs.size() < votesNeeded(people == null ? 2 : people.length()))) return;
+        boolean wasPlaying = false;
+        for (JSONObject o : songs) {
+            if (PLAYING.equals(o.optString("state"))) wasPlaying = true;
+            setWhy(c, o.optString("key"), SKIPPED, "vote");
+        }
+        Diagnostics.note("Shared queue: a song was voted off");
+        if (wasPlaying) PairedService.queueSkip();
+        if (talk(c)) say(c, id, "Voted off.", messageId);
+        // A second song voted off within the hour: that person sits out for a while.
+        if (!sender.isEmpty() && !decidedBySender(message, sender)) strike(c, id, sender, first.optString("by"));
+    }
+    private static boolean decidedBySender(JSONObject message, String sender) {
+        for (String[] r : PairedProtocol.reactors(message)) if ("\uD83D\uDC4E".equals(r[0]) && sender.equals(r[1])) return true;
+        return false;
+    }
+    private static void strike(Context c, String chat, String pid, String name) {
+        long now = System.currentTimeMillis();
+        int strikes;
+        synchronized (SharedQueue.class) {
+            JSONObject m = map(c, "strikes");
+            JSONArray was = m.optJSONArray(pid), kept = new JSONArray();
+            if (was != null) for (int i = 0; i < was.length(); i++) if (now - was.optLong(i) < STRIKES_MS) kept.put(was.optLong(i));
+            kept.put(now);
+            strikes = kept.length();
+            try { if (strikes >= 2) m.remove(pid); else m.put(pid, kept); } catch (Exception ignored) {}
+            prefs(c).edit().putString("strikes", m.toString()).apply();
+        }
+        if (strikes < 2) return;
+        snooze(c, pid, now + SNOOZE_MS);
+        if (talk(c)) say(c, chat, (name.isEmpty() ? "That person's" : name + "'s") + " songs are snoozed for 30 minutes.", "");
+    }
+    /** Sets a song's state with a reason ("vote", "start"), shown in the queue. */
+    static void setWhy(Context c, String key, String state, String why) {
+        synchronized (SharedQueue.class) {
+            List<JSONObject> items = items(c);
+            for (JSONObject o : items) if (o.optString("key").equals(key)) try { o.put("state", state).put("why", why); } catch (Exception ignored) {}
+            save(c, items);
+        }
+        changed(c);
     }
 
     /** The reply to someone whose link can't join (it isn't a song, or YouTube Music doesn't have it). */
@@ -253,9 +427,9 @@ final class SharedQueue {
         }
         // For the problem report: how it went, never what the song was.
         Diagnostics.note("Shared queue: a link " + (ok ? video.isEmpty() && play.isEmpty() ? "joined (by name)" : "joined" : "wasn't a song it could find") + " for " + (app == null ? "no app" : app.name()));
-        if (ok && !mine) PairedService.reactQuietly(chat, messageId, "\uD83D\uDC4D");
+        if (ok && !mine && talk(c)) PairedService.reactQuietly(chat, messageId, "\uD83D\uDC4D");
         // Their link can't be used: say so, as a reply to it, so they can send another.
-        if (!ok && !mine && on(c, chat)) PairedService.sendOrQueue(c, chat, failed ? TRY_AGAIN : notFound(c), messageId, (v, e) -> { if (!e.isEmpty()) Diagnostics.note("Shared queue: the reply about a link didn't send"); });
+        if (!ok && !mine && on(c, chat) && talk(c) && sayOnce(c, "missing:" + pidOf(c, key), QUIET_MS)) say(c, chat, failed ? TRY_AGAIN : notFound(c), messageId);
         changed(c);
     }
 
