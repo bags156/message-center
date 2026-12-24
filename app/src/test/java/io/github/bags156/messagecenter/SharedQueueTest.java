@@ -101,11 +101,18 @@ public class SharedQueueTest {
         items.add(song("ana", SharedQueue.WAITING, items));
         items.add(song("ben", SharedQueue.WAITING, items));
         assertEquals("ben3", SharedQueue.nextOf(items).optString("title"));
-        // After Ben's plays, it's Ana's second, then Cal (new) slots in before Ana's third.
+        // While Ben's plays, Cal (hasn't had one yet) goes before Ana's second and third.
         items.get(0).put("state", SharedQueue.PLAYED); items.get(3).put("state", SharedQueue.PLAYING);
         items.add(song("cal", SharedQueue.WAITING, items));
         StringBuilder order = new StringBuilder();
         for (JSONObject o : SharedQueue.upNext(items, false)) order.append(o.optString("title")).append(' ');
-        assertEquals("ana1 cal4 ana2", order.toString().trim());
+        assertEquals("cal4 ana1 ana2", order.toString().trim());
+        // Once Ana's second plays, someone new waits behind nobody from an earlier round.
+        items.get(3).put("state", SharedQueue.PLAYED); items.get(4).put("state", SharedQueue.PLAYED); items.get(1).put("state", SharedQueue.PLAYING);
+        items.add(song("dee", SharedQueue.WAITING, items));
+        items.add(song("ben", SharedQueue.WAITING, items));
+        order.setLength(0);
+        for (JSONObject o : SharedQueue.upNext(items, false)) order.append(o.optString("title")).append(' ');
+        assertEquals("dee5 ben6 ana2", order.toString().trim());
     }
 }
