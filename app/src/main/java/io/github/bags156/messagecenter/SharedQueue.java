@@ -173,7 +173,7 @@ final class SharedQueue {
     /** The reply to someone whose link can't join (it isn't a song, or YouTube Music doesn't have it). */
     static final String NOT_FOUND = "Couldn't find that song on YouTube Music. Try a different link?",
         TRY_AGAIN = "Couldn't add that song just now. Try sending it again?";
-    private static final android.os.Handler later = new android.os.Handler(android.os.Looper.getMainLooper());
+
 
     /** Finds a link's song in YouTube Music (its video, else its name to search for). Network: runs in the queue's lane. */
     private static void resolve(Context c, String key, String url, String chat, String messageId, boolean mine, int attempt) {
@@ -202,7 +202,7 @@ final class SharedQueue {
             failed = !song;
         }
         // The connection failed (not the song): look once more in a little while before giving up.
-        if (failed && attempt < 2) { later.postDelayed(() -> lane.execute(() -> resolve(c, key, url, chat, messageId, mine, attempt + 1)), 20_000); return; }
+        if (failed && attempt < 2) { new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> lane.execute(() -> resolve(c, key, url, chat, messageId, mine, attempt + 1)), 20_000); return; }
         boolean ok = song && (!video.isEmpty() || !title.isEmpty());
         synchronized (SharedQueue.class) {
             List<JSONObject> items = items(c);
