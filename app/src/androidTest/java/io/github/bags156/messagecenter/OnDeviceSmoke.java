@@ -1918,7 +1918,10 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(tellOff!=null&&!tellOff.isChecked()&&off!=null,"Turned on quietly, the off sheet shouldn't offer to text by default");
             onMainCall(()->{off.performClick();return null;});waitForIdleSync();
             check(SharedQueue.chat(ctx).isEmpty(),"Turn off should turn the queue off");}
-        finally{SharedQueue.stop(ctx);onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("sq-check");}}}
+        finally{SharedQueue.stop(ctx);
+            // Starting it asks for notification access (not given here): put that away, and any sheet left open.
+            for(String name:new String[]{"queueAccessShown","queueChoiceShown"}){android.app.Dialog left=(android.app.Dialog)field(name).get(a);if(left!=null&&left.isShowing())runOnMainSync(left::dismiss);}
+            onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("sq-check");}}}
     private static <T extends android.view.View> T firstOf(android.view.View v,Class<T> type){if(type.isInstance(v))return type.cast(v);
         if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++){T f=firstOf(g.getChildAt(i),type);if(f!=null)return f;}}return null;}
     private static android.view.View withText(android.view.View v,String text){if(v instanceof android.widget.TextView&&!(v instanceof android.widget.Switch)&&text.contentEquals(((android.widget.TextView)v).getText()))return v;

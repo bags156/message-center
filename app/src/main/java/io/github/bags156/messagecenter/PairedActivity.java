@@ -2231,7 +2231,8 @@ public class PairedActivity extends Activity {
         d[0]=sheet(content);queueChoiceShown=d[0];}
     private Dialog queueChoiceShown;
     /** The queue needs to see what YouTube Music is playing: the same notification access as Song playing. */
-    private void askQueueAccess(){new AlertDialog.Builder(this).setTitle("Let the queue see what's playing")
+    private Dialog queueAccessShown;
+    private void askQueueAccess(){queueAccessShown=new AlertDialog.Builder(this).setTitle("Let the queue see what's playing")
         .setMessage("To start each song when the one before it ends, Message Center needs to see what YouTube Music is playing. Android only allows that with notification access: turn it on for \"Message Center: song playing\". It's only used to see what's playing.")
         .setPositiveButton("Turn on",(x,y)->{Intent open=new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,NowPlaying.access(this).flattenToString());
             try{startActivity(open);}catch(Exception e){try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(Exception ignored){toast("Open Android's settings → Notifications → Device & app notifications.");}}})
