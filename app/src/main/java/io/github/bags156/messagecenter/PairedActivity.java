@@ -2168,7 +2168,7 @@ public class PairedActivity extends Activity {
         LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(12),dp(6),dp(4),dp(6));r.setBackground(shape(surface,16));pressable(r);
         ImageView note=new ImageView(this);note.setImageResource(R.drawable.ic_music_note);note.setImageTintList(ColorStateList.valueOf(accent));r.addView(note,new LinearLayout.LayoutParams(dp(22),dp(22)));
         LinearLayout texts=vertical();texts.setPadding(dp(10),0,dp(6),0);TextView top=text(now!=null?SharedQueue.label(now):"Shared queue",15,ink,true);top.setSingleLine(true);top.setEllipsize(android.text.TextUtils.TruncateAt.END);texts.addView(top);
-        String sub=paused?"Paused \u00b7 "+(next==1?"1 song waiting":next+" songs waiting"):next>0?next+" up next":now!=null?"Playing \u00b7 nothing up next":"Send a song link to add it";
+        String sub=paused?"Paused \u00b7 "+(next==1?"1 song waiting":next+" songs waiting"):next>0?next+" up next":now!=null?"Playing \u00b7 nothing up next":SharedQueue.lastWord(this);
         texts.addView(text(sub,13,muted,false));r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
         if(paused||(now==null&&next>0)){TextView play=text(paused?"Resume":"Play",14,accent,true);play.setPadding(dp(10),dp(10),dp(10),dp(10));pressable(play);
             play.setOnClickListener(v->{boolean was=SharedQueue.paused(this);SharedQueue.setPaused(this,false);if((!was||SharedQueue.playing(this)==null)&&SharedQueue.next(this)!=null&&!PairedService.queuePlay(""))toast("Connecting… try again in a moment.");});r.addView(play);}
@@ -2178,7 +2178,7 @@ public class PairedActivity extends Activity {
     private void queueSheet(){String id=chatId;LinearLayout list=vertical();Dialog[] dialog=new Dialog[1];
         TextView heading=text("Shared queue",18,ink,true);heading.setPadding(dp(8),0,dp(8),dp(4));list.addView(heading);
         String player=SharedQueue.playerName(this);
-        TextView how=text("Song links sent in this chat play next on your phone, in "+player+". People take turns, so one person's songs don't hold up everyone else's"+(SharedQueue.limit(this)>0?", and each can have "+SharedQueue.limit(this)+" waiting":"")+". Texting \"what's next\" shows the queue. A \uD83D\uDC4E from half the chat skips a song, and two songs skipped that way snooze that person for 30 minutes. Friends with Message Center can turn it on here too (quietly) to play the same songs on their phone.",13,muted,false);how.setPadding(dp(8),0,dp(8),dp(10));list.addView(how);
+        TextView how=text("Song links sent in this chat play next on your phone, in "+player+". People take turns, so one person's songs don't hold up everyone else's"+(SharedQueue.limit(this)>0?", and each can have "+SharedQueue.limit(this)+" waiting":"")+". Anyone can text \"/queue\" to get the list and who sent each song. A \uD83D\uDC4E from half the chat skips a song, and two songs skipped that way snooze that person for 30 minutes. Friends with Message Center can turn it on here too (quietly) to play the same songs on their phone.",13,muted,false);how.setPadding(dp(8),0,dp(8),dp(10));list.addView(how);
         List<JSONObject> items=SharedQueue.items(this);
         if(items.isEmpty()){TextView none=text("Nothing yet. Send a song link, or wait for someone to.",15,muted,false);none.setPadding(dp(8),dp(10),dp(8),dp(10));list.addView(none);}
         // Playing, then up next in order, then the ones done (newest first).

@@ -113,9 +113,12 @@ final class SharedQueuePlayer {
         boolean stopped = prevPlaying && st != null && (st.getState() == PlaybackState.STATE_STOPPED || st.getState() == PlaybackState.STATE_NONE);
         boolean changed = !prevId.isEmpty() && !id.equals(prevId);
         if (!changed && !stopped) return;
-        boolean ended = SharedQueue.endedNaturally(prevPos, prevAt, prevSpeed, prevPlaying, prevDur, SystemClock.elapsedRealtime());
         JSONObject ours = SharedQueue.playing(c);
+        // Still our song under another ID (YouTube Music swaps a music video for the song's audio as it plays): nothing changed.
+        if (ours != null && !stopped && is(ours, id, title)) { Diagnostics.note("Shared queue: the app changed the song's ID; still the same song"); return; }
+        boolean ended = SharedQueue.endedNaturally(prevPos, prevAt, prevSpeed, prevPlaying, prevDur, SystemClock.elapsedRealtime());
         if (ours != null && is(ours, prevId, prevTitle)) {
+            Diagnostics.note("Shared queue: a queued song " + (ended ? "ended" : "was skipped in the app"));
             SharedQueue.set(c, ours.optString("key"), ended ? SharedQueue.PLAYED : SharedQueue.SKIPPED);
             playNext();
         } else if (ended) playNext();
