@@ -65,15 +65,20 @@ public class SharedQueueTest {
     }
 
     @Test public void knowsWhenSomeoneAsksForTheQueue() {
-        for (String t : new String[]{"queue", "Queue?", "what's next", "What\u2019s next?", "whats playing", "up next!", "The queue"}) assertTrue(t, SharedQueue.isCommand(t));
-        for (String t : new String[]{"the queue is great", "next week?", "", "what is next for us"}) assertFalse(t, SharedQueue.isCommand(t));
+        for (String t : new String[]{"/queue", "/Queue", " /q ", "/next", "queue", "Queue?", "what's next", "What\u2019s next?", "whats playing", "up next!", "The queue"}) assertTrue(t, SharedQueue.isCommand(t));
+        for (String t : new String[]{"the queue is great", "next week?", "", "what is next for us", "/queues", "check /queue"}) assertFalse(t, SharedQueue.isCommand(t));
     }
 
     @Test public void listsWhatsPlayingAndNext() throws Exception {
         JSONObject now = new JSONObject().put("state", SharedQueue.PLAYING).put("title", "Song A").put("artist", "Band").put("by", "Rowan");
         JSONObject next = new JSONObject().put("state", SharedQueue.WAITING).put("title", "Song B").put("by", "You").put("mine", true);
         JSONObject done = new JSONObject().put("state", SharedQueue.PLAYED).put("title", "Old");
-        assertEquals("Now playing: Song A \u00b7 Band (from Rowan)\nUp next:\n1. Song B", SharedQueue.listText(Arrays.asList(done, now, next)));
+        assertEquals("Now playing: Song A \u00b7 Band (from Rowan)\nUp next:\n1. Song B (from me)", SharedQueue.listText(Arrays.asList(done, now, next)));
+        assertEquals("Now playing: Song A \u00b7 Band (from Rowan)\nNothing up next yet. Send a song link to add one.", SharedQueue.listText(Arrays.asList(done, now)));
+        List<JSONObject> many = new java.util.ArrayList<>();
+        for (int i = 1; i <= 12; i++) many.add(new JSONObject().put("state", SharedQueue.WAITING).put("title", "S" + i).put("by", "Dana").put("turn", i));
+        String list = SharedQueue.listText(many);
+        assertTrue(list, list.contains("10. S10 (from Dana)") && list.endsWith("…and 2 more") && !list.contains("S11"));
         assertEquals("Nothing's in the queue yet. Send a song link to add one.", SharedQueue.listText(Arrays.asList(done)));
     }
 

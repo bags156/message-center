@@ -1,7 +1,6 @@
-# Message Center 1.5.173
+# Message Center 1.5.174
 
-Shared queue: no back-to-back repeats.
-- A song that's already waiting or playing doesn't go in again, even from a different app's link (a Spotify link for a song someone already sent from Apple Music, say).
-- The song that just played doesn't go right back in either (for 20 minutes, unless another song plays in between).
-- The person who sent it gets a short reply ("That one's already in the queue." / "That one just played."), at most once every 2 minutes, and only when the queue is talking in the chat.
-- In the queue, repeats show as "Already in the queue" or "Just played".
+Shared queue: /queue
+- Anyone in the chat can text /queue (or /q, /next) to get what's playing and the next 10 songs, with who sent each. Your songs show as "from me", since the reply comes from you. "what's next" and "queue" still work too.
+- The text that says the queue's open now ends with "Text /queue to see what's up." (if you haven't changed the wording).
+- The list replies once a minute at most, and only when the queue is posting in the chat.

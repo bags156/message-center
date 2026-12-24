@@ -82,8 +82,8 @@ final class SharedQueue {
     }
     static String defaultMessage(boolean on, boolean group) {
         if (!on) return "Queue's closed. Thanks for the songs!";
-        return group ? "Queue's open! Drop any song link in here (Spotify, Apple Music, YouTube, whatever) and it'll play next."
-            : "Queue's open! Send me any song link (Spotify, Apple Music, YouTube, whatever) and it'll play next.";
+        return group ? "Queue's open! Drop any song link in here (Spotify, Apple Music, YouTube, whatever) and it'll play next. Text /queue to see what's up."
+            : "Queue's open! Send me any song link (Spotify, Apple Music, YouTube, whatever) and it'll play next. Text /queue to see what's up.";
     }
     /** Keeps your wording for next time (back to the default if you put it back). */
     static void keepMessage(Context c, boolean on, boolean group, String text) {
@@ -288,27 +288,30 @@ final class SharedQueue {
     /** How many 👎 skip a song: half of everyone in the chat but whoever sent it, rounded up, at least one. */
     static int votesNeeded(int people) { return Math.max(1, (int) Math.ceil((people - 1) / 2.0)); }
 
-    /** Texts that ask for the queue: "queue", "what's next", "up next", "what's playing" (a "?" or not). */
+    /** Texts that ask for the queue: "/queue" (or "/q", "/next"), "queue", "what's next", "up next", "what's playing" (a "?" or not). */
     static boolean isCommand(String text) {
         if (text == null) return false;
         String t = text.trim().toLowerCase(Locale.ROOT).replace('\u2019', '\'').replaceAll("[?!.]+$", "");
-        return t.matches("(the )?queue|what'?s (next|playing|on)|up next|what'?s in the queue");
+        return t.matches("/(queue|q|next|up ?next)|/?((the )?queue|what'?s (next|playing|on)|up next|what'?s in the queue)");
     }
-    /** The reply to "what's next?": what's playing and the next five, with who sent each. */
+    /** The reply to "/queue": what's playing and the next ten, with who sent each ("me" for yours, since it comes from you). */
     static String listText(List<JSONObject> items) {
         StringBuilder b = new StringBuilder();
         for (JSONObject o : items) if (PLAYING.equals(o.optString("state"))) b.append("Now playing: ").append(line(o)).append('\n');
-        int n = 0;
-        for (JSONObject o : upNext(items, false)) {
-            if (n == 0) b.append("Up next:\n");
-            if (++n > 5) { b.append("…and more\n"); break; }
-            b.append(n).append(". ").append(line(o)).append('\n');
+        List<JSONObject> next = upNext(items, false);
+        if (next.isEmpty()) {
+            if (b.length() == 0) return "Nothing's in the queue yet. Send a song link to add one.";
+            return b.append("Nothing up next yet. Send a song link to add one.").toString();
         }
-        if (b.length() == 0) return "Nothing's in the queue yet. Send a song link to add one.";
+        b.append("Up next:\n");
+        for (int n = 0; n < next.size(); n++) {
+            if (n == 10) { b.append("…and ").append(next.size() - 10).append(" more\n"); break; }
+            b.append(n + 1).append(". ").append(line(next.get(n))).append('\n');
+        }
         return b.toString().trim();
     }
     private static String line(JSONObject o) {
-        String by = o.optBoolean("mine") ? "" : o.optString("by");
+        String by = o.optBoolean("mine") ? "me" : o.optString("by");
         return label(o) + (by.isEmpty() ? "" : " (from " + by + ")");
     }
     private static String minutes(long ms) { long m = Math.max(1, (ms + 59_999) / 60_000); return m == 1 ? "1 minute" : m + " minutes"; }
