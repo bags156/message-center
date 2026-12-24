@@ -2188,7 +2188,7 @@ public class PairedActivity extends Activity {
         for(JSONObject o:shown){String st=o.optString("state"),key=o.optString("key"),label=SharedQueue.label(o),by=o.optString("by");
             String why=o.optString("why");
             String state=SharedQueue.PLAYING.equals(st)?"Playing":SharedQueue.WAITING.equals(st)?"Up next":SharedQueue.FINDING.equals(st)?"Finding it":SharedQueue.PLAYED.equals(st)?"Played"
-                :SharedQueue.SKIPPED.equals(st)?("vote".equals(why)?"Voted off":"Skipped"):"start".equals(why)?"Couldn't start it in "+player+" (free plans may not let it pick songs)":"Couldn't find it in "+player;
+                :SharedQueue.SKIPPED.equals(st)?("vote".equals(why)?"Voted off":SharedQueue.JUST.equals(why)?"Just played, so it didn't go in again":SharedQueue.QUEUED.equals(why)||SharedQueue.PLAYING.equals(why)?"Already in the queue":"Skipped"):"start".equals(why)?"Couldn't start it in "+player+" (free plans may not let it pick songs)":"Couldn't find it in "+player;
             LinearLayout r=vertical();r.setPadding(dp(8),dp(10),dp(8),dp(10));pressable(r);TextView t=text(label,16,SharedQueue.PLAYED.equals(st)||SharedQueue.SKIPPED.equals(st)||SharedQueue.MISSING.equals(st)?muted:ink,SharedQueue.PLAYING.equals(st));r.addView(t);
             r.addView(text(state+(by.isEmpty()?"":" \u00b7 from "+by),13,SharedQueue.PLAYING.equals(st)?chatSettings.theme(id).accent(dark):muted,false));r.setContentDescription(label+", "+state+(by.isEmpty()?"":", from "+by));
             boolean playable=!o.optString("video").isEmpty()||!o.optString("title").isEmpty();
