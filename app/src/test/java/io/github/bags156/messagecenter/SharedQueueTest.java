@@ -115,4 +115,31 @@ public class SharedQueueTest {
         for (JSONObject o : SharedQueue.upNext(items, false)) order.append(o.optString("title")).append(' ');
         assertEquals("dee5 ben6 ana2", order.toString().trim());
     }
+
+    @Test public void knowsTheSameSong() throws Exception {
+        JSONObject a = new JSONObject().put("title", "Dreams (2004 Remaster)").put("artist", "Fleetwood Mac");
+        assertTrue(SharedQueue.sameSong(a, new JSONObject().put("title", "Dreams - 2004 Remaster").put("artist", "Fleetwood Mac - Topic")));
+        assertTrue(SharedQueue.sameSong(a, new JSONObject().put("title", "dreams").put("artist", "Fleetwood Mac, Someone Else")));
+        assertFalse(SharedQueue.sameSong(a, new JSONObject().put("title", "Dreams").put("artist", "The Cranberries")));
+        assertFalse(SharedQueue.sameSong(a, new JSONObject().put("title", "Dreamer").put("artist", "Fleetwood Mac")));
+        assertTrue(SharedQueue.sameSong(new JSONObject().put("video", "abc"), new JSONObject().put("video", "abc").put("title", "Other name")));
+        assertFalse(SharedQueue.sameSong(new JSONObject().put("video", ""), new JSONObject().put("video", "")));
+    }
+
+    @Test public void stopsBackToBackRepeats() throws Exception {
+        long now = 10_000_000L;
+        JSONObject played = new JSONObject().put("key", "1").put("video", "x").put("state", SharedQueue.PLAYED).put("started", now - 5 * 60_000);
+        JSONObject again = new JSONObject().put("key", "2").put("video", "x").put("state", SharedQueue.WAITING);
+        List<JSONObject> items = new java.util.ArrayList<>(Arrays.asList(played, again));
+        assertEquals(SharedQueue.JUST, SharedQueue.repeatOf(items, again, now));
+        assertEquals("", SharedQueue.repeatOf(items, again, now + SharedQueue.JUST_MS)); // long enough ago
+        JSONObject other = new JSONObject().put("key", "3").put("video", "y").put("state", SharedQueue.PLAYING);
+        items.add(1, other);
+        assertEquals("", SharedQueue.repeatOf(items, again, now)); // another song plays in between
+        JSONObject third = new JSONObject().put("key", "4").put("video", "y").put("state", SharedQueue.WAITING);
+        assertEquals(SharedQueue.PLAYING, SharedQueue.repeatOf(items, third, now));
+        items.add(third);
+        JSONObject fourth = new JSONObject().put("key", "5").put("video", "x").put("state", SharedQueue.WAITING);
+        assertEquals(SharedQueue.QUEUED, SharedQueue.repeatOf(items, fourth, now));
+    }
 }

@@ -139,7 +139,7 @@ final class SharedQueue {
             List<JSONObject> items = items(c);
             for (JSONObject o : items) {
                 try {
-                    if (o.optString("key").equals(key)) o.put("state", state);
+                    if (o.optString("key").equals(key)) { o.put("state", state); if (PLAYING.equals(state)) o.put("started", System.currentTimeMillis()); }
                     else if (PLAYING.equals(state) && PLAYING.equals(o.optString("state"))) o.put("state", PLAYED); // one playing at a time
                 } catch (Exception ignored) {}
             }
@@ -238,6 +238,37 @@ final class SharedQueue {
         }
         changed(c);
         for (JSONObject o : added) lane.execute(() -> resolve(c, o.optString("key"), o.optString("url"), id, messageId, mine, 1));
+    }
+
+    // Repeats: a song already waiting ("queued") or playing, or the last one played within 20 minutes ("just").
+    static final String QUEUED = "queued", JUST = "just";
+    static final long JUST_MS = 20 * 60_000L;
+    static String repeatOf(List<JSONObject> items, JSONObject song, long now) {
+        JSONObject last = null;
+        for (JSONObject o : items) {
+            if (o == song || o.optString("key").equals(song.optString("key"))) continue;
+            String st = o.optString("state");
+            if ((WAITING.equals(st) || PLAYING.equals(st)) && sameSong(o, song)) return WAITING.equals(st) ? QUEUED : PLAYING;
+            if (PLAYED.equals(st) && (last == null || o.optLong("started") > last.optLong("started"))) last = o;
+        }
+        for (JSONObject o : items) if (PLAYING.equals(o.optString("state"))) return ""; // something else is playing: not back to back
+        return last != null && now - last.optLong("started") < JUST_MS && sameSong(last, song) ? JUST : "";
+    }
+    /** The same song: the same link, the same song in your music app, or the same name and artist. */
+    static boolean sameSong(JSONObject a, JSONObject b) {
+        for (String f : new String[]{"url", "video", "play"}) { String x = a.optString(f); if (!x.isEmpty() && x.equals(b.optString(f))) return true; }
+        String t = songName(a.optString("title"));
+        return !t.isEmpty() && t.equals(songName(b.optString("title"))) && artistName(a.optString("artist")).equals(artistName(b.optString("artist")));
+    }
+    static String songName(String title) {
+        String t = title.toLowerCase(Locale.ROOT).replaceAll("\\([^)]*\\)|\\[[^\\]]*\\]", " ")
+            .replaceAll("\\s-\\s.*(remaster|single version|radio edit|explicit|clean|official).*$", " ")
+            .replaceAll("\\s(feat\\.?|ft\\.)\\s.*$", " ");
+        return t.replaceAll("[^\\p{L}\\p{N}]+", "");
+    }
+    static String artistName(String artist) {
+        String a = artist.toLowerCase(Locale.ROOT).replaceAll("\\s-\\stopic$", "").split(",|&|\\s(feat\\.?|ft\\.|with)\\s")[0];
+        return a.replaceAll("[^\\p{L}\\p{N}]+", "");
     }
 
     // People's turns: a few songs waiting each, votes to skip, and snoozes.
@@ -415,15 +446,27 @@ final class SharedQueue {
         // The connection failed (not the song): look once more in a little while before giving up.
         if (failed && attempt < 2) { new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> lane.execute(() -> resolve(c, key, url, chat, messageId, mine, attempt + 1)), 20_000); return; }
         boolean ok = song && (youtube ? !video.isEmpty() || !title.isEmpty() : !play.isEmpty() || !title.isEmpty());
+        String repeat = "";
         synchronized (SharedQueue.class) {
             List<JSONObject> items = items(c);
             boolean found = false;
             for (JSONObject o : items) {
                 if (!o.optString("key").equals(key)) continue;
-                try { o.put("video", video).put("play", play).put("app", app == null ? "" : app.name()).put("title", title).put("artist", artist).put("ms", ms).put("state", ok ? WAITING : MISSING); found = true; } catch (Exception ignored) {}
+                try {
+                    o.put("video", video).put("play", play).put("app", app == null ? "" : app.name()).put("title", title).put("artist", artist).put("ms", ms).put("state", ok ? WAITING : MISSING);
+                    found = true;
+                    // The same song already waiting, playing, or just played: it doesn't go in again.
+                    if (ok) { repeat = repeatOf(items, o, System.currentTimeMillis()); if (!repeat.isEmpty()) o.put("state", SKIPPED).put("why", repeat); }
+                } catch (Exception ignored) {}
             }
             if (!found) return; // turned off, or removed, meanwhile
             save(c, items);
+        }
+        if (!repeat.isEmpty()) {
+            Diagnostics.note("Shared queue: a repeat didn't join (" + repeat + ")");
+            if (!mine && talk(c) && sayOnce(c, "repeat:" + pidOf(c, key), 2 * 60_000L)) say(c, chat, PLAYING.equals(repeat) ? "That one's playing now." : JUST.equals(repeat) ? "That one just played." : "That one's already in the queue.", messageId);
+            changed(c);
+            return;
         }
         // For the problem report: how it went, never what the song was.
         Diagnostics.note("Shared queue: a link " + (ok ? video.isEmpty() && play.isEmpty() ? "joined (by name)" : "joined" : "wasn't a song it could find") + " for " + (app == null ? "no app" : app.name()));
