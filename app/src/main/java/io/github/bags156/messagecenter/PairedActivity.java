@@ -1078,7 +1078,7 @@ public class PairedActivity extends Activity {
         menuSheet("Text size in this chat",java.util.Arrays.asList("Default","125%","150%","175%"),actions);}
     private void menuRow(LinearLayout group,int icon,int color,String label,String value,boolean red,Runnable action){LinearLayout r=menuLine(icon,color,label,red);pressable(r);
         // A long value is cut short (…) rather than squeezing the name onto several lines.
-        if(value!=null){TextView v=text((value.isEmpty()?"":value+"  ")+"\u203a",14,muted,false);v.setSingleLine(true);v.setEllipsize(android.text.TextUtils.TruncateAt.START);
+        if(value!=null){TextView v=text((value.isEmpty()?"":value+"  ")+"\u203a",14,muted,false);v.setSingleLine(true);v.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
             v.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*0.45f));r.addView(v);if(!value.isEmpty())r.setContentDescription(label+": "+value);}
         r.setOnClickListener(x->action.run());addSettingRow(group,r);}
     private void menuSwitch(LinearLayout group,int icon,int color,String label,boolean on,java.util.function.Consumer<Boolean> change){LinearLayout r=menuLine(icon,color,label,false);pressable(r);
