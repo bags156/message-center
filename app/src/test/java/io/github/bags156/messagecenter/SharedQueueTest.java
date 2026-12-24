@@ -47,4 +47,12 @@ public class SharedQueueTest {
         assertEquals("c", SharedQueue.nextOf(Arrays.asList(played, finding, first, second)).optString("key"));
         assertNull(SharedQueue.nextOf(Arrays.asList(played, finding)));
     }
+
+    @Test public void readsSpotifyTracks() {
+        assertEquals("4uLU6hMCjMI75M1A2tKUQC", SharedQueue.spotifyTrack("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=x"));
+        assertEquals("4uLU6hMCjMI75M1A2tKUQC", SharedQueue.spotifyTrack("https://open.spotify.com/intl-de/track/4uLU6hMCjMI75M1A2tKUQC"));
+        assertEquals("4uLU6hMCjMI75M1A2tKUQC", SharedQueue.spotifyTrack("spotify:track:4uLU6hMCjMI75M1A2tKUQC"));
+        assertEquals("", SharedQueue.spotifyTrack("https://open.spotify.com/album/1A2GTWGtFfWp7KSQTwWOyo"));
+        assertEquals("", SharedQueue.spotifyTrack(""));
+    }
 }
