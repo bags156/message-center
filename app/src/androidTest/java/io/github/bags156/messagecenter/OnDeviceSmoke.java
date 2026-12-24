@@ -1884,6 +1884,30 @@ public final class OnDeviceSmoke extends Instrumentation {
                 "Read should stay under each run of sent messages that was read (found "+countDescribed(a.getWindow().getDecorView(),"Read")+" read, "+countDescribed(a.getWindow().getDecorView(),"Delivered")+" delivered)");
             shoot("shot-read-kept");}
         finally{onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("rk-check");}}}
+    /**
+     * Shared queue: on for a chat, a song link sent there after it was turned on joins once, with who
+     * sent it; older messages don't; the chat shows the queue's bar until it's turned off.
+     */
+    private void checkSharedQueue(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
+        JSONObject chat=new JSONObject("{conversationID:'sq-check',name:'Lake House',type:'RCS',isGroupChat:true,lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'g1',number:'+15557770101'},fullName:'Rowan Check'},{ID:{participantID:'g2',number:'+15557770102'},fullName:'Reese Check'}]}");
+        try(PairedStore store=new PairedStore(ctx)){store.chat(chat);}
+        try{SharedQueue.start(ctx,"sq-check");
+            JSONObject old=new JSONObject().put("messageID","sq-old").put("conversationID","sq-check").put("participantID","g1").put("timestamp",(now-60_000)*1000)
+                .put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","https://youtu.be/dQw4w9WgXcQ"))));
+            SharedQueue.arrived(ctx,old,chat);
+            check(SharedQueue.items(ctx).isEmpty(),"A song sent before the queue was on shouldn't join it");
+            JSONObject song=new JSONObject().put("messageID","sq-new").put("conversationID","sq-check").put("participantID","g1").put("timestamp",(System.currentTimeMillis()+1000)*1000)
+                .put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","put this on https://youtu.be/dQw4w9WgXcQ"))));
+            SharedQueue.arrived(ctx,song,chat);SharedQueue.arrived(ctx,song,chat);
+            java.util.List<JSONObject> items=SharedQueue.items(ctx);
+            check(items.size()==1&&"Rowan".equals(items.get(0).optString("by"))&&!items.get(0).optBoolean("mine"),"A song link should join once, from whoever sent it (got "+items+")");
+            onMainCall(()->method("thread",String.class).invoke(a,"sq-check"));waitForIdleSync();Thread.sleep(300);
+            check(describedStarting(a.getWindow().getDecorView(),"Shared queue:")!=null,"The chat should show the shared queue's bar");shoot("shot-shared-queue");
+            SharedQueue.stop(ctx);onMainCall(()->method("renderQueueBar").invoke(a));waitForIdleSync();
+            check(describedStarting(a.getWindow().getDecorView(),"Shared queue:")==null&&SharedQueue.chat(ctx).isEmpty(),"Turned off, the bar should go");}
+        finally{SharedQueue.stop(ctx);onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("sq-check");}}}
+    private static android.view.View describedStarting(android.view.View v,String start){CharSequence d=v.getContentDescription();if(d!=null&&d.toString().startsWith(start)&&v.isShown())return v;
+        if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++){android.view.View f=describedStarting(g.getChildAt(i),start);if(f!=null)return f;}}return null;}
     /** A long message grows the box by itself; past 5 lines a chevron minimizes it to 5 lines and back. */
     private void checkBigComposer(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'bc-check',name:'Parker Check',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'bc',number:'+15557770188'},fullName:'Parker Check'}]}"));}
@@ -3785,6 +3809,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkForceRcs();
         checkGroupMembers((PairedActivity)activity);
         checkBigComposer((PairedActivity)activity);
+        checkSharedQueue((PairedActivity)activity);
         checkPinchText((PairedActivity)activity);
         checkKeepAlive();
         checkSongPlaying((PairedActivity)activity);

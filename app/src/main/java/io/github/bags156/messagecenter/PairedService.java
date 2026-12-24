@@ -188,7 +188,7 @@ public final class PairedService extends Service {
         context.stopService(new Intent(context,PairedService.class));
     }
     @Override public void onCreate() {
-        super.onCreate();current=this;Diagnostics.init(this);HevcSandbox.init(this);GivenNames.init(this);Nicknames.load(this);store=new PairedStore(this);vault=new SessionVault(this);outbox=new Outbox(this);OutgoingTranslation.resume(this,null);autoResend=new AutoResend(this);receipts=new ReadReceiptQueue(this);attachmentOutbox=new MediaOutbox(this);attachmentOutbox.recover();outbox.recover();watchWakeAndNetwork();main.postDelayed(stuckCheck,30_000);Arrivals.registerAll(this);QuietPlaces.watchAll(this);
+        super.onCreate();current=this;Diagnostics.init(this);HevcSandbox.init(this);GivenNames.init(this);Nicknames.load(this);store=new PairedStore(this);vault=new SessionVault(this);outbox=new Outbox(this);OutgoingTranslation.resume(this,null);autoResend=new AutoResend(this);receipts=new ReadReceiptQueue(this);attachmentOutbox=new MediaOutbox(this);attachmentOutbox.recover();outbox.recover();watchWakeAndNetwork();main.postDelayed(stuckCheck,30_000);Arrivals.registerAll(this);QuietPlaces.watchAll(this);queuePlayer=new SharedQueuePlayer(this);queuePlayer.check();
         NotificationManager manager=getSystemService(NotificationManager.class);ChatHeads.refresh(this);
         try{manager.deleteNotificationChannel(OLD_CONNECTION);}catch(Exception ignored){}
         NotificationChannel running=new NotificationChannel(RUNNING,"Running in background",NotificationManager.IMPORTANCE_MIN);
@@ -321,7 +321,7 @@ public final class PairedService extends Service {
                     JSONObject envelope=new JSONObject(payload),message=envelope.getJSONObject("message");
                     // A copy that can't be saved (no IDs) mustn't clear the "Sending" bubble, or the text would vanish.
                     if(message.optString("messageID").isEmpty()||message.optString("conversationID").isEmpty()){Diagnostics.note("A message arrived without its IDs; not saved");return;}
-                    boolean existed=store.message(message,0,true);touch(message);fullArrived(message);prefetchPhotos(message);if(!existed)musicArrived(message);
+                    boolean existed=store.message(message,0,true);touch(message);fullArrived(message);prefetchPhotos(message);if(!existed){musicArrived(message);try{SharedQueue.arrived(this,message,store.chat(message.optString("conversationID")));}catch(Exception e){Diagnostics.note("Shared queue: a message couldn't be read: "+e.getClass().getSimpleName());}}
                     if(attachmentOutbox.reconcile(message)){keepSentCopy(this,attachmentOutbox,message);attachmentOutbox.retireCompleted();changed("MEDIA_OUTBOX");main.post(this::flushMediaOutbox);}
                     long arrivedAt=System.currentTimeMillis();
                     if(PairedProtocol.outgoing(message)&&outbox.copyOfSent(message))autoResend.sentHere(message.optString("messageID"),arrivedAt);
@@ -1245,6 +1245,14 @@ public final class PairedService extends Service {
         loadMessages(chat,"",(v,err)->{if(current!=this)return;
             if(err.isEmpty()&&outbox.unsure(chat)){int again=outbox.notOnPhone(chat);Diagnostics.note(again>0?"A text Google didn't answer about isn't on the phone; sending it again":"A text Google didn't answer about still isn't on the phone after a second try");main.post(this::flushOutbox);}
             changed("OUTBOX");});}
+    private SharedQueuePlayer queuePlayer;
+    /** The shared queue changed: redraw it and let the player look again. */
+    static void queueChanged() {PairedService s=current;if(s==null)return;s.main.post(()->{s.changed("QUEUE");if(s.queuePlayer!=null)s.queuePlayer.check();});}
+    /** Starts a queued song now (key; "" for the next one waiting). False when the connection service isn't running. */
+    static boolean queuePlay(String key) {PairedService s=current;if(s==null||s.queuePlayer==null)return false;s.main.post(()->s.queuePlayer.start(key));return true;}
+    /** A reaction sent for you (the shared queue's 👍 on a song that joined), only when connected; a failure is just noted. */
+    static void reactQuietly(String chat,String messageId,String emoji) {PairedService s=current;if(s==null||!s.ready)return;JSONObject c=s.store.chat(chat);if(c==null)return;
+        execute(cl->{cl.react(c.toString(),messageId,emoji,"add");return "";},(v,e)->{if(!e.isEmpty())Diagnostics.note("Shared queue: the 👍 on a song didn't send");});}
     /** Sends now if connected, otherwise saves it for later. The result value is "queued" when saved. */
     static void sendOrQueue(Context context,String chat,String text,String reply,Result done) {
         PairedService s=current;
@@ -1282,7 +1290,7 @@ public final class PairedService extends Service {
     @Override public IBinder onBind(Intent intent) {return null;}
     /** Swiped out of Recents: some phones close the whole app with it, so check back in a moment (KeepAlive). */
     @Override public void onTaskRemoved(Intent rootIntent) {super.onTaskRemoved(rootIntent);KeepAlive.soon(this);}
-    @Override public void onDestroy() {EdgePanel.hide();
+    @Override public void onDestroy() {EdgePanel.hide();if(queuePlayer!=null)queuePlayer.detach();
         generation.incrementAndGet();ready=false;main.removeCallbacks(autoReconnect);main.removeCallbacks(syncTick);main.removeCallbacks(problemCheck);main.removeCallbacks(codeSweep);main.removeCallbacks(receiptRetry);main.removeCallbacks(stuckCheck);if(current==this)current=null;
         try{if(screenReceiver!=null)unregisterReceiver(screenReceiver);}catch(Exception ignored){}
         try{if(networkCallback!=null)getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}

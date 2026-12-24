@@ -155,6 +155,7 @@ public class PairedActivity extends Activity {
     private final BroadcastReceiver receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){
         if("PHOTO_TEXT".equals(i.getStringExtra("kind"))){searchedFor="";if(screen.equals("inbox")){ui.removeCallbacks(refreshScreen);ui.postDelayed(refreshScreen,REDRAW_BURST_MS);}return;}
         if("TYPING".equals(i.getStringExtra("kind"))){updateTyping();return;}
+        if("QUEUE".equals(i.getStringExtra("kind"))){renderQueueBar();return;}
         if(!bubble() && !PairedService.emoji().isEmpty() && !shownEmoji.equals(PairedService.emoji())){destroyLogin();pairing();return;}
         if(screen.equals("pair") && PairedService.ready()){CookieManager.getInstance().removeAllCookies(null);inbox();askNotifications();return;}
         updateStatus();
@@ -898,6 +899,7 @@ public class PairedActivity extends Activity {
         root.addView(bar,new LinearLayout.LayoutParams(-1,dp(64)));connection();
         pinBar=vertical();root.addView(pinBar,new LinearLayout.LayoutParams(-1,-2));pinShown=0;renderPinBar();
         birthdayBar=vertical();root.addView(birthdayBar,new LinearLayout.LayoutParams(-1,-2));renderBirthday();
+        queueBar=vertical();root.addView(queueBar,new LinearLayout.LayoutParams(-1,-2));renderQueueBar();
         if(c!=null){View who2=whoIsThisCard(c);if(who2!=null)root.addView(who2);}
         chatZoom=chatSettings.zoom(id);zoomTexts.clear();zoomBadge=null;
         scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);items=vertical();items.setPadding(dp(12),dp(8),dp(12),dp(8));Fonts.area(items,"messages");
@@ -1008,6 +1010,8 @@ public class PairedActivity extends Activity {
         menuRow(settings,R.drawable.ic_translate,0xff3b82f6,"Sending language",translationSummary(id),false,closing.apply(()->translationSettings(id)));
         menuSwitch(settings,R.drawable.ic_eye,0xff3b82f6,"Read receipts",chatSettings.receipts(id),on->toggleReceipts(id));
         float zoom=chatSettings.zoom(id);
+        int upNext=SharedQueue.on(this,id)?SharedQueue.waiting(this):0;
+        menuRow(settings,R.drawable.ic_music_note,0xffec4899,"Shared queue",SharedQueue.on(this,id)?(upNext>0?"On \u00b7 "+upNext+" up next":"On"):"Song links sent here play next on your phone",false,closing.apply(()->{if(SharedQueue.on(this,id))queueSheet();else startQueue(id);}));
         menuRow(settings,R.drawable.ic_text_size,0xff8b5cf6,"Text size",Math.abs(zoom-1f)<0.01f?"Default • pinch the chat to change":Math.round(zoom*100)+"% • pinch the chat to change",false,closing.apply(()->chatTextSize(id)));
         gap(content,12);
         // Where it opens, and putting it away.
@@ -2155,6 +2159,63 @@ public class PairedActivity extends Activity {
     // ---- Pinned messages and "Who's this?" (both under a chat's header) ----
     private ChatPins pins;private LinearLayout pinBar;private int pinShown;
     private LinearLayout birthdayBar;
+    // Shared queue (SharedQueue): the bar above the chat while it's on here, its sheet, and turning it on and off.
+    private LinearLayout queueBar;
+    private void renderQueueBar(){if(queueBar==null||!screen.equals("chat"))return;queueBar.removeAllViews();queueBar.setVisibility(View.GONE);String id=chatId;if(!SharedQueue.on(this,id))return;
+        JSONObject now=SharedQueue.playing(this);int next=SharedQueue.waiting(this);boolean paused=SharedQueue.paused(this);int accent=chatSettings.theme(id).accent(dark);
+        LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(12),dp(6),dp(4),dp(6));r.setBackground(shape(surface,16));pressable(r);
+        ImageView note=new ImageView(this);note.setImageResource(R.drawable.ic_music_note);note.setImageTintList(ColorStateList.valueOf(accent));r.addView(note,new LinearLayout.LayoutParams(dp(22),dp(22)));
+        LinearLayout texts=vertical();texts.setPadding(dp(10),0,dp(6),0);TextView top=text(now!=null?SharedQueue.label(now):"Shared queue",15,ink,true);top.setSingleLine(true);top.setEllipsize(android.text.TextUtils.TruncateAt.END);texts.addView(top);
+        String sub=paused?"Paused \u00b7 "+(next==1?"1 song waiting":next+" songs waiting"):next>0?next+" up next":now!=null?"Playing \u00b7 nothing up next":"Send a song link to add it";
+        texts.addView(text(sub,13,muted,false));r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
+        if(paused||(now==null&&next>0)){TextView play=text(paused?"Resume":"Play",14,accent,true);play.setPadding(dp(10),dp(10),dp(10),dp(10));pressable(play);
+            play.setOnClickListener(v->{boolean was=SharedQueue.paused(this);SharedQueue.setPaused(this,false);if((!was||SharedQueue.playing(this)==null)&&SharedQueue.next(this)!=null&&!PairedService.queuePlay(""))toast("Connecting… try again in a moment.");});r.addView(play);}
+        r.setContentDescription("Shared queue: "+(now!=null?SharedQueue.label(now)+", ":"")+sub);r.setOnClickListener(v->queueSheet());
+        LinearLayout.LayoutParams rl=new LinearLayout.LayoutParams(-1,-2);rl.setMargins(dp(10),dp(4),dp(10),dp(4));queueBar.addView(r,rl);queueBar.setVisibility(View.VISIBLE);}
+    /** The queue: what's playing, what's next, what's played; tap a song to play it now or take it out. */
+    private void queueSheet(){String id=chatId;LinearLayout list=vertical();Dialog[] dialog=new Dialog[1];
+        TextView heading=text("Shared queue",18,ink,true);heading.setPadding(dp(8),0,dp(8),dp(4));list.addView(heading);
+        TextView how=text("Song links sent in this chat play next on your phone, in YouTube Music. Skipping a song in YouTube Music plays the next one here.",13,muted,false);how.setPadding(dp(8),0,dp(8),dp(10));list.addView(how);
+        List<JSONObject> items=SharedQueue.items(this);
+        if(items.isEmpty()){TextView none=text("Nothing yet. Send a song link, or wait for someone to.",15,muted,false);none.setPadding(dp(8),dp(10),dp(8),dp(10));list.addView(none);}
+        // Playing, then up next in order, then the ones done (newest first).
+        List<JSONObject> shown=new ArrayList<>();for(JSONObject o:items)if(SharedQueue.PLAYING.equals(o.optString("state")))shown.add(o);
+        for(JSONObject o:items){String st=o.optString("state");if(SharedQueue.WAITING.equals(st)||SharedQueue.FINDING.equals(st))shown.add(o);}
+        for(int i=items.size()-1;i>=0;i--){JSONObject o=items.get(i);if(!shown.contains(o))shown.add(o);}
+        for(JSONObject o:shown){String st=o.optString("state"),key=o.optString("key"),label=SharedQueue.label(o),by=o.optString("by");
+            String state=SharedQueue.PLAYING.equals(st)?"Playing":SharedQueue.WAITING.equals(st)?"Up next":SharedQueue.FINDING.equals(st)?"Finding it":SharedQueue.PLAYED.equals(st)?"Played":SharedQueue.SKIPPED.equals(st)?"Skipped":"Can't play";
+            LinearLayout r=vertical();r.setPadding(dp(8),dp(10),dp(8),dp(10));pressable(r);TextView t=text(label,16,SharedQueue.PLAYED.equals(st)||SharedQueue.SKIPPED.equals(st)||SharedQueue.MISSING.equals(st)?muted:ink,SharedQueue.PLAYING.equals(st));r.addView(t);
+            r.addView(text(state+(by.isEmpty()?"":" \u00b7 from "+by),13,SharedQueue.PLAYING.equals(st)?chatSettings.theme(id).accent(dark):muted,false));r.setContentDescription(label+", "+state+(by.isEmpty()?"":", from "+by));
+            boolean playable=!o.optString("video").isEmpty()||!o.optString("title").isEmpty();
+            r.setOnClickListener(v->{dialog[0].dismiss();List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+                if(playable&&!SharedQueue.PLAYING.equals(st)){labels.add("Play now");actions.add(()->{SharedQueue.setPaused(this,false);if(!PairedService.queuePlay(key))toast("Connecting… try again in a moment.");});}
+                labels.add("Remove from the queue");actions.add(()->SharedQueue.remove(this,key));menuSheet(label,labels,actions);});
+            list.addView(r);}
+        gap(list,8);
+        boolean paused=SharedQueue.paused(this);
+        sheetAction(list,paused?"Resume the queue":"Pause the queue",()->{dialog[0].dismiss();SharedQueue.setPaused(this,!paused);});
+        sheetAction(list,"Turn off the shared queue",()->{dialog[0].dismiss();stopQueue(id);});
+        dialog[0]=sheet(list);}
+    private static final String QUEUE_ON="\uD83C\uDFB6 Shared queue is on! Send a song link from any music app and it'll play next on my phone.",
+        QUEUE_OFF="\uD83C\uDFB6 Shared queue is off. Thanks for the songs!";
+    /** Turns the queue on here (from another chat, if it was on there), telling the chat unless you'd rather not. */
+    private void startQueue(String id){JSONObject c=store.chat(id);if(c==null)return;String other=SharedQueue.chat(this);JSONObject was=other.isEmpty()?null:store.chat(other);
+        String message="Song links anyone sends here (Spotify, Apple Music, YouTube, and more) will play next on your phone in YouTube Music, after the song that's playing."+(was!=null?" It moves here from "+PairedProtocol.title(was)+".":"");
+        Runnable go=()->{SharedQueue.start(this,id);if(!NowPlaying.allowed(this))askQueueAccess();renderQueueBar();};
+        new AlertDialog.Builder(this).setTitle("Start a shared queue?").setMessage(message+"\n\nMessage Center can let everyone know with a text.")
+            .setPositiveButton("Start and tell them",(d,w)->{go.run();PairedService.sendOrQueue(this,id,QUEUE_ON,"",(v,e)->{if(!e.isEmpty())toast("The queue's on, but the text didn't send: "+e);});})
+            .setNeutralButton("Start quietly",(d,w)->go.run()).setNegativeButton("Cancel",null).show();}
+    private void stopQueue(String id){
+        Runnable off=()->{SharedQueue.stop(this);renderQueueBar();};
+        new AlertDialog.Builder(this).setTitle("Turn off the shared queue?").setMessage("Song links sent here stop joining the queue. What's playing keeps playing.")
+            .setPositiveButton("Turn off and tell them",(d,w)->{off.run();PairedService.sendOrQueue(this,id,QUEUE_OFF,"",(v,e)->{if(!e.isEmpty())toast("The queue's off, but the text didn't send: "+e);});})
+            .setNeutralButton("Turn off quietly",(d,w)->off.run()).setNegativeButton("Cancel",null).show();}
+    /** The queue needs to see what YouTube Music is playing: the same notification access as Song playing. */
+    private void askQueueAccess(){new AlertDialog.Builder(this).setTitle("Let the queue see what's playing")
+        .setMessage("To start each song when the one before it ends, Message Center needs to see what YouTube Music is playing. Android only allows that with notification access: turn it on for \"Message Center: song playing\". It's only used to see what's playing.")
+        .setPositiveButton("Turn on",(x,y)->{Intent open=new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,NowPlaying.access(this).flattenToString());
+            try{startActivity(open);}catch(Exception e){try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(Exception ignored){toast("Open Android's settings → Notifications → Device & app notifications.");}}})
+        .setNegativeButton("Not now",null).show();}
     /**
      * Google only lets messages be edited in its own Messages app, so: the words are copied, and
      * Google Messages opens on the chat (a group, in the app), to hold the message there and tap Edit.
