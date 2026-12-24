@@ -2168,7 +2168,7 @@ public class PairedActivity extends Activity {
         LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(12),dp(6),dp(4),dp(6));r.setBackground(shape(surface,16));pressable(r);
         ImageView note=new ImageView(this);note.setImageResource(R.drawable.ic_music_note);note.setImageTintList(ColorStateList.valueOf(accent));r.addView(note,new LinearLayout.LayoutParams(dp(22),dp(22)));
         LinearLayout texts=vertical();texts.setPadding(dp(10),0,dp(6),0);TextView top=text(now!=null?SharedQueue.label(now):"Shared queue",15,ink,true);top.setSingleLine(true);top.setEllipsize(android.text.TextUtils.TruncateAt.END);texts.addView(top);
-        String sub=paused?"Paused \u00b7 "+(next==1?"1 song waiting":next+" songs waiting"):next>0?next+" up next":now!=null?"Playing \u00b7 nothing up next":"Send a song link to add it";
+        String sub=paused?"Paused \u00b7 "+(next==1?"1 song waiting":next+" songs waiting"):next>0?next+" up next":now!=null?"Playing \u00b7 nothing up next":SharedQueue.lastWord(this);
         texts.addView(text(sub,13,muted,false));r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
         if(paused||(now==null&&next>0)){TextView play=text(paused?"Resume":"Play",14,accent,true);play.setPadding(dp(10),dp(10),dp(10),dp(10));pressable(play);
             play.setOnClickListener(v->{boolean was=SharedQueue.paused(this);SharedQueue.setPaused(this,false);if((!was||SharedQueue.playing(this)==null)&&SharedQueue.next(this)!=null&&!PairedService.queuePlay(""))toast("Connecting… try again in a moment.");});r.addView(play);}

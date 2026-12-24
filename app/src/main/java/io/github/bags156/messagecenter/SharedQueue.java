@@ -310,6 +310,19 @@ final class SharedQueue {
         }
         return b.toString().trim();
     }
+    /** For the bar when nothing's playing or waiting: what happened to the last song ("Breathe played"), else how to add one. */
+    static String lastWord(Context c) {
+        List<JSONObject> items = items(c);
+        for (int i = items.size() - 1; i >= 0; i--) {
+            JSONObject o = items.get(i);
+            String st = o.optString("state"), why = o.optString("why"), name = o.optString("title");
+            if (name.isEmpty() || FINDING.equals(st)) continue;
+            String what = PLAYED.equals(st) ? "played" : MISSING.equals(st) ? "couldn't play" : "vote".equals(why) ? "was voted off"
+                : QUEUED.equals(why) || PLAYING.equals(why) ? "was already in the queue" : JUST.equals(why) ? "just played" : "was skipped";
+            return name + " " + what + " \u00b7 send a song link to add one";
+        }
+        return "Send a song link to add it";
+    }
     private static String line(JSONObject o) {
         String by = o.optBoolean("mine") ? "me" : o.optString("by");
         return label(o) + (by.isEmpty() ? "" : " (from " + by + ")");
