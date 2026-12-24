@@ -1904,8 +1904,28 @@ public final class OnDeviceSmoke extends Instrumentation {
             onMainCall(()->method("thread",String.class).invoke(a,"sq-check"));waitForIdleSync();Thread.sleep(300);
             check(describedStarting(a.getWindow().getDecorView(),"Shared queue:")!=null,"The chat should show the shared queue's bar");shoot("shot-shared-queue");
             SharedQueue.stop(ctx);onMainCall(()->method("renderQueueBar").invoke(a));waitForIdleSync();
-            check(describedStarting(a.getWindow().getDecorView(),"Shared queue:")==null&&SharedQueue.chat(ctx).isEmpty(),"Turned off, the bar should go");}
-        finally{SharedQueue.stop(ctx);onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("sq-check");}}}
+            check(describedStarting(a.getWindow().getDecorView(),"Shared queue:")==null&&SharedQueue.chat(ctx).isEmpty(),"Turned off, the bar should go");
+            // Turning it on from its sheet: the text to the chat is offered (switched off here, so nothing sends), then one Start button.
+            onMainCall(()->method("startQueue",String.class).invoke(a,"sq-check"));waitForIdleSync();Thread.sleep(400);
+            android.app.Dialog sheet=(android.app.Dialog)field("queueChoiceShown").get(a);android.view.View sheetView=sheet.getWindow().getDecorView();shoot("shot-queue-sheet");
+            android.widget.Switch tell=firstOf(sheetView,android.widget.Switch.class);android.view.View start=withText(sheetView,"Start");
+            check(tell!=null&&tell.isChecked()&&withText(sheetView,"Text the group that it's on")!=null&&withText(sheetView,"\uD83C\uDFB6 Shared queue is on! Send a song link from any music app and it'll play next on my phone.")!=null&&start!=null,"The start sheet should show the text it can send, switched on, and a Start button");
+            onMainCall(()->{tell.setChecked(false);start.performClick();return null;});waitForIdleSync();Thread.sleep(300);
+            check(SharedQueue.on(ctx,"sq-check")&&!SharedQueue.told(ctx)&&!sheet.isShowing(),"Start should turn the queue on (quietly, with the switch off) and close the sheet");
+            onMainCall(()->method("stopQueue",String.class).invoke(a,"sq-check"));waitForIdleSync();Thread.sleep(400);
+            android.app.Dialog stopSheet=(android.app.Dialog)field("queueChoiceShown").get(a);android.view.View stopView=stopSheet.getWindow().getDecorView();
+            android.widget.Switch tellOff=firstOf(stopView,android.widget.Switch.class);android.view.View off=withText(stopView,"Turn off");
+            check(tellOff!=null&&!tellOff.isChecked()&&off!=null,"Turned on quietly, the off sheet shouldn't offer to text by default");
+            onMainCall(()->{off.performClick();return null;});waitForIdleSync();
+            check(SharedQueue.chat(ctx).isEmpty(),"Turn off should turn the queue off");}
+        finally{SharedQueue.stop(ctx);
+            // Starting it asks for notification access (not given here): put that away, and any sheet left open.
+            for(String name:new String[]{"queueAccessShown","queueChoiceShown"}){android.app.Dialog left=(android.app.Dialog)field(name).get(a);if(left!=null&&left.isShowing())runOnMainSync(left::dismiss);}
+            onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("sq-check");}}}
+    private static <T extends android.view.View> T firstOf(android.view.View v,Class<T> type){if(type.isInstance(v))return type.cast(v);
+        if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++){T f=firstOf(g.getChildAt(i),type);if(f!=null)return f;}}return null;}
+    private static android.view.View withText(android.view.View v,String text){if(v instanceof android.widget.TextView&&!(v instanceof android.widget.Switch)&&text.contentEquals(((android.widget.TextView)v).getText()))return v;
+        if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++){android.view.View f=withText(g.getChildAt(i),text);if(f!=null)return f;}}return null;}
     private static android.view.View describedStarting(android.view.View v,String start){CharSequence d=v.getContentDescription();if(d!=null&&d.toString().startsWith(start)&&v.isShown())return v;
         if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++){android.view.View f=describedStarting(g.getChildAt(i),start);if(f!=null)return f;}}return null;}
     /** A long message grows the box by itself; past 5 lines a chevron minimizes it to 5 lines and back. */
