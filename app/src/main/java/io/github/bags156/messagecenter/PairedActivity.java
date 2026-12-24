@@ -2178,12 +2178,12 @@ public class PairedActivity extends Activity {
     private void queueSheet(){String id=chatId;LinearLayout list=vertical();Dialog[] dialog=new Dialog[1];
         TextView heading=text("Shared queue",18,ink,true);heading.setPadding(dp(8),0,dp(8),dp(4));list.addView(heading);
         String player=SharedQueue.playerName(this);
-        TextView how=text("Song links sent in this chat play next on your phone, in "+player+". Everyone gets "+SharedQueue.LIMIT+" songs waiting at a time; texting \"what's next\" shows the queue. A \uD83D\uDC4E from half the chat skips a song, and two songs skipped that way snooze that person for 30 minutes. Friends with Message Center can turn it on here too (quietly) to play the same songs on their phone.",13,muted,false);how.setPadding(dp(8),0,dp(8),dp(10));list.addView(how);
+        TextView how=text("Song links sent in this chat play next on your phone, in "+player+". People take turns, so one person's songs don't hold up everyone else's"+(SharedQueue.limit(this)>0?", and each can have "+SharedQueue.limit(this)+" waiting":"")+". Texting \"what's next\" shows the queue. A \uD83D\uDC4E from half the chat skips a song, and two songs skipped that way snooze that person for 30 minutes. Friends with Message Center can turn it on here too (quietly) to play the same songs on their phone.",13,muted,false);how.setPadding(dp(8),0,dp(8),dp(10));list.addView(how);
         List<JSONObject> items=SharedQueue.items(this);
         if(items.isEmpty()){TextView none=text("Nothing yet. Send a song link, or wait for someone to.",15,muted,false);none.setPadding(dp(8),dp(10),dp(8),dp(10));list.addView(none);}
         // Playing, then up next in order, then the ones done (newest first).
         List<JSONObject> shown=new ArrayList<>();for(JSONObject o:items)if(SharedQueue.PLAYING.equals(o.optString("state")))shown.add(o);
-        for(JSONObject o:items){String st=o.optString("state");if(SharedQueue.WAITING.equals(st)||SharedQueue.FINDING.equals(st))shown.add(o);}
+        shown.addAll(SharedQueue.upNext(items,true));
         for(int i=items.size()-1;i>=0;i--){JSONObject o=items.get(i);if(!shown.contains(o))shown.add(o);}
         for(JSONObject o:shown){String st=o.optString("state"),key=o.optString("key"),label=SharedQueue.label(o),by=o.optString("by");
             String why=o.optString("why");
@@ -2204,6 +2204,7 @@ public class PairedActivity extends Activity {
         boolean paused=SharedQueue.paused(this);
         sheetAction(list,paused?"Resume the queue":"Pause the queue",()->{dialog[0].dismiss();SharedQueue.setPaused(this,!paused);});
         if(SharedQueue.players(this).size()>1)sheetAction(list,"Play in another app ("+player+" now)",()->{dialog[0].dismiss();choosePlayer(this::queueSheet);});
+        sheetAction(list,"Songs waiting per person ("+SharedQueue.limitName(SharedQueue.limit(this)).toLowerCase(java.util.Locale.ROOT)+" now)",()->{dialog[0].dismiss();chooseLimit(this::queueSheet);});
         sheetAction(list,"Turn off the shared queue",()->{dialog[0].dismiss();stopQueue(id);});
         dialog[0]=sheet(list);}
     /**
@@ -2228,7 +2229,9 @@ public class PairedActivity extends Activity {
         TextView line=text(explain,15,muted,false);line.setPadding(dp(4),dp(8),dp(4),dp(16));content.addView(line);
         // Which music app plays it (changing it opens this sheet again, with the new app).
         if(on){List<MusicLinks.App> apps=SharedQueue.players(this);MusicLinks.App app=SharedQueue.player(this);
-            if(apps.size()>1){LinearLayout where=menuGroup(content);menuRow(where,R.drawable.ic_music_note,0xff22c55e,"Plays in",app==null?"":app.label,false,()->choosePlayer(()->{d[0].dismiss();startQueue(id);}));gap(content,12);}}
+            LinearLayout where=menuGroup(content);
+            if(apps.size()>1)menuRow(where,R.drawable.ic_music_note,0xff22c55e,"Plays in",app==null?"":app.label,false,()->choosePlayer(()->{d[0].dismiss();startQueue(id);}));
+            menuRow(where,R.drawable.ic_people,0xfff59e0b,"Songs waiting per person",SharedQueue.limitName(SharedQueue.limit(this)),false,()->chooseLimit(()->{d[0].dismiss();startQueue(id);}));gap(content,12);}
         // The text it would send, as it'll look in the chat: yours to rewrite, under the switch that decides.
         JSONObject person=PairedProtocol.other(c);boolean group=person==null;String who=group?"the group":PairedProtocol.firstName(person);
         LinearLayout box=menuGroup(content);
@@ -2248,6 +2251,9 @@ public class PairedActivity extends Activity {
         d[0]=sheet(content,WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);queueChoiceShown=d[0];}
     private Dialog queueChoiceShown;
     /** Picks the music app the queue plays in, from the ones on this phone; then runs after. */
+    private void chooseLimit(Runnable after){int now=SharedQueue.limit(this);List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+        for(int n:SharedQueue.LIMITS){labels.add(SharedQueue.limitName(n)+(n==now?"  \u2713":""));actions.add(()->{SharedQueue.setLimit(this,n);after.run();});}
+        menuSheet("Songs each person can have waiting",labels,actions);}
     private void choosePlayer(Runnable after){List<MusicLinks.App> apps=SharedQueue.players(this);MusicLinks.App now=SharedQueue.player(this);
         List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
         for(MusicLinks.App a:apps){labels.add(a.label+(a==now?"  \u2713":""));actions.add(()->{SharedQueue.setPlayer(this,a);after.run();});}

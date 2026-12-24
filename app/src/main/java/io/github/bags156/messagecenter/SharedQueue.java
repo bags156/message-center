@@ -109,7 +109,29 @@ final class SharedQueue {
     static JSONObject playing(Context c) { for (JSONObject o : items(c)) if (PLAYING.equals(o.optString("state"))) return o; return null; }
     /** The next song waiting its turn, or null. */
     static JSONObject next(Context c) { return nextOf(items(c)); }
-    static JSONObject nextOf(List<JSONObject> items) { for (JSONObject o : items) if (WAITING.equals(o.optString("state"))) return o; return null; }
+    static JSONObject nextOf(List<JSONObject> items) { List<JSONObject> l = upNext(items, false); return l.isEmpty() ? null : l.get(0); }
+    /** Songs waiting (and being found, if asked) in play order: by turn, so people take turns, then as they came. */
+    static List<JSONObject> upNext(List<JSONObject> items, boolean finding) {
+        List<JSONObject> l = new ArrayList<>();
+        for (JSONObject o : items) { String st = o.optString("state"); if (WAITING.equals(st) || (finding && FINDING.equals(st))) l.add(o); }
+        java.util.Collections.sort(l, (x, y) -> Integer.compare(x.optInt("turn"), y.optInt("turn")));
+        return l;
+    }
+    /** Who sent a song, for taking turns: "me" for yours. */
+    static String who(JSONObject o) { if (o.optBoolean("mine")) return "me"; String pid = o.optString("pid"); return pid.isEmpty() ? "by:" + o.optString("by") : pid; }
+    /**
+     * The turn for someone's next song: the round now playing, or one after their own latest song
+     * still to come (or playing). Someone new goes in the current round; someone with songs waiting goes after them.
+     */
+    static int turnFor(List<JSONObject> items, String who) {
+        int base = 0, last = -1;
+        for (JSONObject o : items) {
+            String st = o.optString("state");
+            if (PLAYING.equals(st) || PLAYED.equals(st)) base = Math.max(base, o.optInt("turn"));
+            if (who.equals(who(o)) && (WAITING.equals(st) || FINDING.equals(st) || PLAYING.equals(st))) last = Math.max(last, o.optInt("turn"));
+        }
+        return Math.max(base, last + 1);
+    }
     static int waiting(Context c) { int n = 0; for (JSONObject o : items(c)) if (WAITING.equals(o.optString("state"))) n++; return n; }
 
     static void set(Context c, String key, String state) {
@@ -193,9 +215,10 @@ final class SharedQueue {
                 if (talk(c) && sayOnce(c, "snoozed:" + pid, until - now)) say(c, id, "Your songs are snoozed for " + minutes(until - now) + " more.", messageId);
                 return;
             }
-            room = Math.min(room, LIMIT - waitingFrom(items(c), pid));
+            int limit = limit(c);
+            if (limit > 0) room = Math.min(room, limit - waitingFrom(items(c), pid));
             if (room <= 0) {
-                if (talk(c) && sayOnce(c, "limit:" + pid, QUIET_MS)) say(c, id, "You've got " + LIMIT + " songs waiting. Send more once one plays.", messageId);
+                if (talk(c) && sayOnce(c, "limit:" + pid, QUIET_MS)) say(c, id, "You've got " + limit + " songs waiting. Send more once one plays.", messageId);
                 return;
             }
         }
@@ -207,6 +230,7 @@ final class SharedQueue {
                 try {
                     JSONObject o = new JSONObject().put("key", messageId + "#" + i).put("message", messageId).put("url", links.get(i))
                         .put("by", by).put("pid", mine ? "" : pid).put("mine", mine).put("at", System.currentTimeMillis()).put("state", FINDING);
+                    o.put("turn", turnFor(items, who(o)));
                     items.add(o); added.add(o);
                 } catch (Exception ignored) {}
             }
@@ -217,7 +241,12 @@ final class SharedQueue {
     }
 
     // People's turns: a few songs waiting each, votes to skip, and snoozes.
-    static final int LIMIT = 3;
+    static final int DEFAULT_LIMIT = 5;
+    static final int[] LIMITS = {3, 5, 10, 0};
+    /** Songs each person can have waiting (0 = no limit). Yours never count. */
+    static int limit(Context c) { return prefs(c).getInt("limit", DEFAULT_LIMIT); }
+    static void setLimit(Context c, int n) { prefs(c).edit().putInt("limit", n).apply(); changed(c); }
+    static String limitName(int n) { return n == 0 ? "No limit" : n + " songs"; }
     static final long SNOOZE_MS = 30 * 60_000L, STRIKES_MS = 60 * 60_000L, QUIET_MS = 10 * 60_000L;
 
     static int waitingFrom(List<JSONObject> items, String pid) {
@@ -239,8 +268,7 @@ final class SharedQueue {
         StringBuilder b = new StringBuilder();
         for (JSONObject o : items) if (PLAYING.equals(o.optString("state"))) b.append("Now playing: ").append(line(o)).append('\n');
         int n = 0;
-        for (JSONObject o : items) {
-            if (!WAITING.equals(o.optString("state"))) continue;
+        for (JSONObject o : upNext(items, false)) {
             if (n == 0) b.append("Up next:\n");
             if (++n > 5) { b.append("…and more\n"); break; }
             b.append(n).append(". ").append(line(o)).append('\n');

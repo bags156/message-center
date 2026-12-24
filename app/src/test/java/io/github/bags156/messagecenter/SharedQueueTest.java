@@ -86,4 +86,26 @@ public class SharedQueueTest {
         assertEquals(2, SharedQueue.waitingFrom(items, "g1"));
         assertEquals(0, SharedQueue.waitingFrom(items, "g3"));
     }
+
+    private static JSONObject song(String pid, String state, List<JSONObject> items) throws Exception {
+        JSONObject o = new JSONObject().put("pid", pid).put("mine", pid.equals("me")).put("state", state).put("title", pid + items.size());
+        o.put("turn", SharedQueue.turnFor(items, SharedQueue.who(o)));
+        return o;
+    }
+
+    @Test public void peopleTakeTurns() throws Exception {
+        List<JSONObject> items = new java.util.ArrayList<>();
+        // Ana sends three songs; the first plays. Ben sends one: it goes before Ana's second.
+        items.add(song("ana", SharedQueue.PLAYING, items));
+        items.add(song("ana", SharedQueue.WAITING, items));
+        items.add(song("ana", SharedQueue.WAITING, items));
+        items.add(song("ben", SharedQueue.WAITING, items));
+        assertEquals("ben3", SharedQueue.nextOf(items).optString("title"));
+        // After Ben's plays, it's Ana's second, then Cal (new) slots in before Ana's third.
+        items.get(0).put("state", SharedQueue.PLAYED); items.get(3).put("state", SharedQueue.PLAYING);
+        items.add(song("cal", SharedQueue.WAITING, items));
+        StringBuilder order = new StringBuilder();
+        for (JSONObject o : SharedQueue.upNext(items, false)) order.append(o.optString("title")).append(' ');
+        assertEquals("ana1 cal4 ana2", order.toString().trim());
+    }
 }
