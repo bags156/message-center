@@ -1011,7 +1011,7 @@ public class PairedActivity extends Activity {
         menuSwitch(settings,R.drawable.ic_eye,0xff3b82f6,"Read receipts",chatSettings.receipts(id),on->toggleReceipts(id));
         float zoom=chatSettings.zoom(id);
         int upNext=SharedQueue.on(this,id)?SharedQueue.waiting(this):0;
-        menuRow(settings,R.drawable.ic_music_note,0xffec4899,"Shared queue",SharedQueue.on(this,id)?(upNext>0?"On \u00b7 "+upNext+" up next":"On"):"Song links sent here play next on your phone",false,closing.apply(()->{if(SharedQueue.on(this,id))queueSheet();else startQueue(id);}));
+        menuRow(settings,R.drawable.ic_music_note,0xffec4899,"Shared queue",SharedQueue.on(this,id)?(upNext>0?"On \u00b7 "+upNext+" up next":"On"):"Off",false,closing.apply(()->{if(SharedQueue.on(this,id))queueSheet();else startQueue(id);}));
         menuRow(settings,R.drawable.ic_text_size,0xff8b5cf6,"Text size",Math.abs(zoom-1f)<0.01f?"Default • pinch the chat to change":Math.round(zoom*100)+"% • pinch the chat to change",false,closing.apply(()->chatTextSize(id)));
         gap(content,12);
         // Where it opens, and putting it away.
@@ -1077,7 +1077,9 @@ public class PairedActivity extends Activity {
         for(float z:sizes)actions.add(()->{chatSettings.setZoom(id,z);if(id.equals(chatId)&&screen.equals("chat"))setChatZoom(z);toast(z==1f?"Default text size in this chat.":"Text in this chat: "+Math.round(z*100)+"%.");});
         menuSheet("Text size in this chat",java.util.Arrays.asList("Default","125%","150%","175%"),actions);}
     private void menuRow(LinearLayout group,int icon,int color,String label,String value,boolean red,Runnable action){LinearLayout r=menuLine(icon,color,label,red);pressable(r);
-        if(value!=null){TextView v=text((value.isEmpty()?"":value+"  ")+"\u203a",14,muted,false);v.setSingleLine(true);r.addView(v);if(!value.isEmpty())r.setContentDescription(label+": "+value);}
+        // A long value is cut short (…) rather than squeezing the name onto several lines.
+        if(value!=null){TextView v=text((value.isEmpty()?"":value+"  ")+"\u203a",14,muted,false);v.setSingleLine(true);v.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+            v.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*0.45f));r.addView(v);if(!value.isEmpty())r.setContentDescription(label+": "+value);}
         r.setOnClickListener(x->action.run());addSettingRow(group,r);}
     private void menuSwitch(LinearLayout group,int icon,int color,String label,boolean on,java.util.function.Consumer<Boolean> change){LinearLayout r=menuLine(icon,color,label,false);pressable(r);
         android.widget.Switch sw=new android.widget.Switch(this);sw.setChecked(on);sw.setContentDescription(label);int[][] states={{android.R.attr.state_checked},{}};
