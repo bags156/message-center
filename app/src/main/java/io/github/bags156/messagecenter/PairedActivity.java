@@ -2169,10 +2169,11 @@ public class PairedActivity extends Activity {
         ImageView note=new ImageView(this);note.setImageResource(R.drawable.ic_music_note);note.setImageTintList(ColorStateList.valueOf(accent));r.addView(note,new LinearLayout.LayoutParams(dp(22),dp(22)));
         LinearLayout texts=vertical();texts.setPadding(dp(10),0,dp(6),0);TextView top=text(now!=null?SharedQueue.label(now):"Shared queue",15,ink,true);top.setSingleLine(true);top.setEllipsize(android.text.TextUtils.TruncateAt.END);texts.addView(top);
         String sub=paused?"Paused \u00b7 "+(next==1?"1 song waiting":next+" songs waiting"):next>0?next+" up next":now!=null?"Playing \u00b7 nothing up next":SharedQueue.lastWord(this);
+        boolean setUp=queueReady();if(!setUp)sub="Tap to finish setting up \u00b7 "+sub;
         texts.addView(text(sub,13,muted,false));r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
         if(paused||(now==null&&next>0)){TextView play=text(paused?"Resume":"Play",14,accent,true);play.setPadding(dp(10),dp(10),dp(10),dp(10));pressable(play);
             play.setOnClickListener(v->{boolean was=SharedQueue.paused(this);SharedQueue.setPaused(this,false);if((!was||SharedQueue.playing(this)==null)&&SharedQueue.next(this)!=null&&!PairedService.queuePlay(""))toast("Connecting… try again in a moment.");});r.addView(play);}
-        r.setContentDescription("Shared queue: "+(now!=null?SharedQueue.label(now)+", ":"")+sub);r.setOnClickListener(v->queueSheet());
+        r.setContentDescription("Shared queue: "+(now!=null?SharedQueue.label(now)+", ":"")+sub);r.setOnClickListener(v->{if(!setUp)askQueueAccess();else queueSheet();});
         LinearLayout.LayoutParams rl=new LinearLayout.LayoutParams(-1,-2);rl.setMargins(dp(10),dp(4),dp(10),dp(4));queueBar.addView(r,rl);queueBar.setVisibility(View.VISIBLE);}
     /** The queue: what's playing, what's next, what's played; tap a song to play it now or take it out. */
     private void queueSheet(){String id=chatId;LinearLayout list=vertical();Dialog[] dialog=new Dialog[1];
@@ -2216,7 +2217,7 @@ public class PairedActivity extends Activity {
         String explain=app==null?"Song links sent here join a queue. To play it, install a music app like YouTube Music or Spotify.":"Song links sent here play next on your phone, in "+app.label+".";
         queueChoice(id,true,"Shared queue",explain+(was!=null?" It moves here from "+PairedProtocol.title(was)+".":""),true,"Start",
             (tell,words)->{SharedQueue.start(this,id,tell);if(tell)PairedService.sendOrQueue(this,id,words,"",(v,e)->{if(!e.isEmpty())toast("The queue's on, but the text didn't send: "+e);});
-                renderQueueBar();if(!NowPlaying.allowed(this))askQueueAccess();});}
+                renderQueueBar();if(!queueReady())askQueueAccess();});}
     private void stopQueue(String id){
         queueChoice(id,false,"Turn off the shared queue?","Song links sent here stop joining. What's playing keeps playing.",SharedQueue.told(this),"Turn off",
             (tell,words)->{SharedQueue.stop(this);if(tell)PairedService.sendOrQueue(this,id,words,"",(v,e)->{if(!e.isEmpty())toast("The queue's off, but the text didn't send: "+e);});renderQueueBar();});}
@@ -2260,10 +2261,17 @@ public class PairedActivity extends Activity {
         menuSheet("Play the queue in",labels,actions);}
     /** The queue needs to see what YouTube Music is playing: the same notification access as Song playing. */
     private Dialog queueAccessShown;
-    private void askQueueAccess(){queueAccessShown=new AlertDialog.Builder(this).setTitle("Let the queue see what's playing")
+    /** What the queue still needs to play songs by itself: seeing what's playing, then switching songs. */
+    private boolean queueReady(){return NowPlaying.allowed(this)&&Settings.canDrawOverlays(this);}
+    private void askQueueAccess(){if(NowPlaying.allowed(this)){if(!Settings.canDrawOverlays(this))askQueueSwitch();return;}queueAccessShown=new AlertDialog.Builder(this).setTitle("Let the queue see what's playing")
         .setMessage("To start each song when the one before it ends, Message Center needs to see what "+SharedQueue.playerName(this)+" is playing. Android only allows that with notification access: turn it on for \"Message Center: song playing\". It's only used to see what's playing.")
         .setPositiveButton("Turn on",(x,y)->{Intent open=new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,NowPlaying.access(this).flattenToString());
             try{startActivity(open);}catch(Exception e){try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(Exception ignored){toast("Open Android's settings → Notifications → Device & app notifications.");}}})
+        .setNegativeButton("Not now",null).show();}
+    /** Android only lets an app open another app from the background with "Display over other apps". */
+    private void askQueueSwitch(){queueAccessShown=new AlertDialog.Builder(this).setTitle("Let the queue switch songs")
+        .setMessage("When a song ends, Message Center opens the next one in "+SharedQueue.playerName(this)+". Android only lets it do that while you're in another app (or the screen's off) with \"Display over other apps\": turn it on for Message Center. Nothing is drawn over your screen for this.")
+        .setPositiveButton("Turn on",(x,y)->{try{startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(Exception e){toast("Open Android's settings → Apps → Message Center → Display over other apps.");}})
         .setNegativeButton("Not now",null).show();}
     /**
      * Google only lets messages be edited in its own Messages app, so: the words are copied, and

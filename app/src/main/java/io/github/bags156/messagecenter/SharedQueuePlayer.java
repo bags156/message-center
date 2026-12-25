@@ -1,7 +1,15 @@
 package io.github.bags156.messagecenter;
 
+import android.app.KeyguardManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.provider.Settings;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
@@ -47,6 +55,14 @@ final class SharedQueuePlayer {
     private String startingKey = "", startingMethod = "";
     private int step;
     private final Runnable verify = this::verify;
+    // A song that couldn't start by itself: it waits for a tap on its notification, or for you to unlock.
+    private boolean awaiting;
+    private BroadcastReceiver unlocked;
+    // The song the app last reported at (or past) its end: an app can report the next song's start before its name.
+    private String nearEndId = "";
+    private final StringBuilder tried = new StringBuilder();
+    private static final String CHANNEL = "shared_queue";
+    private static final int NOTE = 0x5051;
 
     SharedQueuePlayer(Context context) { c = context.getApplicationContext(); }
 
@@ -77,6 +93,7 @@ final class SharedQueuePlayer {
         sessions = null;
         if (yt != null) yt.unregisterCallback(callback);
         yt = null; id = ""; startingKey = ""; main.removeCallbacks(verify);
+        stopWaiting();
     }
 
     private void pick(List<MediaController> list) {
@@ -103,20 +120,26 @@ final class SharedQueuePlayer {
 
     /** The app changed song or stopped: if a song ended (or a queued one was skipped), start the next one waiting. */
     private void seen() {
+        long now = SystemClock.elapsedRealtime();
+        if (!id.isEmpty() && SharedQueue.endedNaturally(pos, posAt, speed, playing, dur, now)) nearEndId = id;
         String prevId = id, prevTitle = title;
         long prevDur = dur, prevPos = pos, prevAt = posAt;
         float prevSpeed = speed;
         boolean prevPlaying = playing;
         read();
+        if (id.equals(nearEndId) && pos > 5_000 && !SharedQueue.endedNaturally(pos, posAt, speed, playing, dur, now)) nearEndId = ""; // went back in the song
         if (!startingKey.isEmpty()) { if (startedRight()) confirmed(); return; }
         PlaybackState st = yt == null ? null : yt.getPlaybackState();
         boolean stopped = prevPlaying && st != null && (st.getState() == PlaybackState.STATE_STOPPED || st.getState() == PlaybackState.STATE_NONE);
+        // Paused at the very end (autoplay off): that song ended too.
+        boolean atEnd = prevPlaying && !playing && !stopped && id.equals(prevId) && dur > 0 && (pos >= dur - 3_000 || id.equals(nearEndId));
         boolean changed = !prevId.isEmpty() && !id.equals(prevId);
-        if (!changed && !stopped) return;
+        if (!changed && !stopped && !atEnd) return;
         JSONObject ours = SharedQueue.playing(c);
         // Still our song under another ID (YouTube Music swaps a music video for the song's audio as it plays): nothing changed.
-        if (ours != null && !stopped && is(ours, id, title)) { Diagnostics.note("Shared queue: the app changed the song's ID; still the same song"); return; }
-        boolean ended = SharedQueue.endedNaturally(prevPos, prevAt, prevSpeed, prevPlaying, prevDur, SystemClock.elapsedRealtime());
+        if (ours != null && changed && is(ours, id, title)) { Diagnostics.note("Shared queue: the app changed the song's ID; still the same song"); return; }
+        boolean ended = atEnd || prevId.equals(nearEndId) || SharedQueue.endedNaturally(prevPos, prevAt, prevSpeed, prevPlaying, prevDur, now);
+        nearEndId = "";
         if (ours != null && is(ours, prevId, prevTitle)) {
             Diagnostics.note("Shared queue: a queued song " + (ended ? "ended" : "was skipped in the app"));
             SharedQueue.set(c, ours.optString("key"), ended ? SharedQueue.PLAYED : SharedQueue.SKIPPED);
@@ -142,7 +165,10 @@ final class SharedQueuePlayer {
         if (item == null) return;
         attach();
         main.removeCallbacks(verify);
-        startingKey = item.optString("key"); step = 0;
+        stopWaiting();
+        startingKey = item.optString("key"); step = 0; tried.setLength(0);
+        PlaybackState st = yt == null ? null : yt.getPlaybackState();
+        Diagnostics.note("Shared queue: starting a song (app session " + (yt == null ? "not seen" : "seen, actions " + (st == null ? 0 : st.getActions())) + ", switch permission " + (Settings.canDrawOverlays(c) ? "on" : "off") + (locked() ? ", locked" : "") + ")");
         SharedQueue.set(c, startingKey, SharedQueue.PLAYING);
         tryNext();
     }
@@ -162,13 +188,79 @@ final class SharedQueuePlayer {
         List<String> order = order();
         while (step < order.size()) {
             String m = order.get(step++);
-            if (attempt(m, item)) { startingMethod = m; main.postDelayed(verify, m.equals("open") ? OPEN_CHECK_MS : CHECK_MS); return; }
+            boolean sent = attempt(m, item);
+            tried.append(tried.length() == 0 ? "" : ", ").append(m).append(sent ? "" : " (not offered)");
+            if (sent) { startingMethod = m; main.postDelayed(verify, m.equals("open") ? OPEN_CHECK_MS : CHECK_MS); return; }
         }
-        // Nothing worked: stop here rather than run through the whole queue.
-        Diagnostics.note("Shared queue: the music app didn't start a song");
-        SharedQueue.setWhy(c, startingKey, SharedQueue.MISSING, "start");
-        startingKey = "";
-        SharedQueue.setPaused(c, true);
+        String url = openUrl(item);
+        Diagnostics.note("Shared queue: the music app didn't start a song (tried " + tried + (locked() ? "; locked" : "") + ")");
+        if (url.isEmpty()) { // nothing to open it with: it can't play here, so move on
+            SharedQueue.setWhy(c, startingKey, SharedQueue.MISSING, "start");
+            startingKey = "";
+            playNext();
+            return;
+        }
+        // It couldn't start by itself: it waits, next in line, for a tap on its notification (or for you to unlock).
+        SharedQueue.set(c, startingKey, SharedQueue.WAITING);
+        awaiting = true;
+        notifyTap(item, url);
+        if (locked()) waitForUnlock();
+    }
+
+    private boolean locked() { KeyguardManager k = c.getSystemService(KeyguardManager.class); return k != null && k.isKeyguardLocked(); }
+
+    /** The link that opens this song in the music app ("" if there's none). */
+    private String openUrl(JSONObject item) {
+        MusicLinks.App app = SharedQueue.player(c);
+        if (app == null) return "";
+        boolean youtube = app == MusicLinks.App.YOUTUBE_MUSIC, spotify = app == MusicLinks.App.SPOTIFY;
+        boolean found = app.name().equals(item.optString("app")) || (youtube && item.optString("app").isEmpty());
+        String video = youtube ? item.optString("video") : "", play = found ? item.optString("play") : "", track = spotify ? SharedQueue.spotifyTrack(play) : "";
+        String url = youtube && !video.isEmpty() ? "https://music.youtube.com/watch?v=" + video : spotify && !track.isEmpty() ? "spotify:track:" + track : play;
+        String name = item.optString("title");
+        if (url.isEmpty() && !name.isEmpty()) {
+            MusicLinks.Item words = new MusicLinks.Item(MusicLinks.Kind.SONG); words.title = name; words.artist = item.optString("artist");
+            MusicLinks.Match m = MusicLinks.search(words, app);
+            if (m != null) url = !m.alt.isEmpty() ? m.alt : m.url;
+        }
+        return url;
+    }
+
+    /** "Up next: <song>", tap to play it in the music app (a tap can always open it, even after a lock screen). */
+    private void notifyTap(JSONObject item, String url) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        MusicLinks.App app = SharedQueue.player(c);
+        if (nm == null || app == null) return;
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Shared queue", NotificationManager.IMPORTANCE_HIGH));
+        PendingIntent tap = PendingIntent.getActivity(c, NOTE, new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(app.pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Up next: " + SharedQueue.label(item))
+            .setContentText(locked() ? "Tap to play it in " + app.label + ", or unlock your phone." : app.label + " didn't switch by itself. Tap to play it.")
+            .setContentIntent(tap).setAutoCancel(true).setCategory(Notification.CATEGORY_RECOMMENDATION)
+            .setVisibility(Notification.VISIBILITY_PUBLIC).build();
+        try { nm.notify(NOTE, n); } catch (RuntimeException e) { Diagnostics.note("Shared queue: couldn't show the tap-to-play notification"); }
+    }
+
+    /** Tries the waiting song again once you unlock. */
+    private void waitForUnlock() {
+        if (unlocked != null) return;
+        unlocked = new BroadcastReceiver() {
+            @Override public void onReceive(Context x, Intent i) {
+                String key = startingKey;
+                if (!awaiting || key.isEmpty()) { stopWaiting(); return; }
+                Diagnostics.note("Shared queue: unlocked; trying the waiting song again");
+                main.postDelayed(() -> { if (awaiting && key.equals(startingKey)) start(key); }, 600);
+            }
+        };
+        try { c.registerReceiver(unlocked, new IntentFilter(Intent.ACTION_USER_PRESENT), Context.RECEIVER_EXPORTED); } catch (RuntimeException e) { unlocked = null; }
+    }
+
+    private void stopWaiting() {
+        awaiting = false;
+        if (unlocked != null) { try { c.unregisterReceiver(unlocked); } catch (RuntimeException ignored) {} unlocked = null; }
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm != null) nm.cancel(NOTE);
     }
 
     private boolean supports(long action) {
@@ -206,12 +298,7 @@ final class SharedQueuePlayer {
                     yt.getTransportControls().playFromSearch((name + " " + artist).trim(), extras); return true;
                 }
                 default: {
-                    String url = youtube && !video.isEmpty() ? "https://music.youtube.com/watch?v=" + video : spotify && !track.isEmpty() ? "spotify:track:" + track : play;
-                    if (url.isEmpty() && !name.isEmpty()) {
-                        MusicLinks.Item words = new MusicLinks.Item(MusicLinks.Kind.SONG); words.title = name; words.artist = artist;
-                        MusicLinks.Match m = MusicLinks.search(words, app);
-                        if (m != null) url = !m.alt.isEmpty() ? m.alt : m.url;
-                    }
+                    String url = openUrl(item);
                     if (url.isEmpty()) return false;
                     c.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(app.pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     return true;
@@ -241,9 +328,13 @@ final class SharedQueuePlayer {
 
     private void confirmed() {
         main.removeCallbacks(verify);
+        JSONObject item = SharedQueue.item(c, startingKey);
+        if (item != null && !SharedQueue.PLAYING.equals(item.optString("state"))) SharedQueue.set(c, startingKey, SharedQueue.PLAYING);
+        boolean byTap = awaiting;
+        stopWaiting();
         MusicLinks.App app = SharedQueue.player(c);
-        if (app != null) SharedQueue.setMethod(c, app, startingMethod);
-        Diagnostics.note("Shared queue: a song started (" + startingMethod + ")");
+        if (app != null && !byTap) SharedQueue.setMethod(c, app, startingMethod);
+        Diagnostics.note("Shared queue: a song started (" + (byTap ? "after a tap or unlock" : startingMethod) + ")");
         startingKey = "";
     }
 }

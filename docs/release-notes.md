@@ -1,9 +1,7 @@
-# Message Center 1.5.174
+# Message Center 1.5.175
 
-Shared queue fix: a song that started could drop out of the queue while it kept playing. YouTube Music sometimes swaps a music video for the song's audio as it starts, and the queue took that as you skipping it. It now knows it's the same song.
-- When nothing's playing or waiting, the queue's bar says what happened to the last song (played, skipped, couldn't play…).
-
-Shared queue: /queue
-- Anyone in the chat can text /queue (or /q, /next) to get what's playing and the next 10 songs, with who sent each. Your songs show as "from me", since the reply comes from you. "what's next" and "queue" still work too.
-- The text that says the queue's open now ends with "Text /queue to see what's up." (if you haven't changed the wording).
-- The list replies once a minute at most, and only when the queue is posting in the chat.
+Shared queue: switching songs, made dependable.
+- The queue now asks for "Display over other apps". Android needs it to let Message Center open the next song in YouTube Music while you're in another app or the screen's off. Until both settings are on, the queue's bar says "Tap to finish setting up".
+- If the music app doesn't switch by itself (say, the phone's locked), you get an "Up next" notification: tap it to play the song. The queue tries again on its own when you unlock. It waits on that song instead of stopping.
+- It's better at telling when a song ended, including when YouTube Music announces the next song before its name, or pauses at the end.
+- Problem reports now say how each switch went (which ways it tried, whether the phone was locked), without song names.
