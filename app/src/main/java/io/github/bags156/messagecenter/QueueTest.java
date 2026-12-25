@@ -64,7 +64,7 @@ final class QueueTest {
         QueueTest t = new QueueTest(c, withLock);
         running = t;
         t.listener = l;
-        Diagnostics.watcher = line -> { if (line.startsWith("Shared queue: ")) t.main.post(() -> { t.noted.add(line.substring(14)); while (t.noted.size() > 4) t.noted.remove(0); }); };
+        Diagnostics.watcher = line -> { if (line.startsWith("Shared queue: ") && !line.startsWith("Shared queue: [detail]")) t.main.post(() -> { t.noted.add(line.substring(14)); while (t.noted.size() > 4) t.noted.remove(0); }); };
         t.setUp();
         return t;
     }
@@ -151,7 +151,12 @@ final class QueueTest {
             JSONObject before = heardNow();
             if (before == null) { fail("Nothing from the queue was playing to skip"); pickStep(); return; }
             String key = before.optString("key");
+            MediaMetadata was = meta();
+            String wasId = was == null ? "" : text(was, MediaMetadata.METADATA_KEY_MEDIA_ID);
             app.getTransportControls().skipToNext();
+            main.postDelayed(() -> { MediaMetadata m = meta(); String nowId = m == null ? "" : text(m, MediaMetadata.METADATA_KEY_MEDIA_ID);
+                noted.add(nowId.equals(wasId) ? player + " stayed on the same song after Next" : player + " moved to another song after Next");
+                Diagnostics.note("Queue test: note " + (nowId.equals(wasId) ? "the app stayed on the same song after Next" : "the app moved to another song after Next")); }, 4_000);
             waitFor(() -> { JSONObject h = heardNow(); return h != null && !h.optString("key").equals(key); }, 20_000, ok -> {
                 JSONObject b = SharedQueue.item(c, key);
                 if (ok) pass("Skipping played the next queued song" + (b != null && SharedQueue.SKIPPED.equals(b.optString("state")) ? "" : " (the skipped one shows as " + (b == null ? "gone" : b.optString("state")) + ")"));

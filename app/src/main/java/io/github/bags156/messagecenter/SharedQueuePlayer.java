@@ -43,9 +43,9 @@ final class SharedQueuePlayer {
     private MediaController yt; // the player app's session (named for the first one, YouTube Music)
     private String watching = "";
     private final MediaController.Callback callback = new MediaController.Callback() {
-        @Override public void onMetadataChanged(MediaMetadata metadata) { seen(); }
-        @Override public void onPlaybackStateChanged(PlaybackState state) { seen(); }
-        @Override public void onSessionDestroyed() { if (yt != null) yt.unregisterCallback(this); yt = null; }
+        @Override public void onMetadataChanged(MediaMetadata metadata) { detail("app: song info" + (metadata == null ? " (none)" : sameId(metadata) ? " (same song)" : " (another song)")); guard("a song change", SharedQueuePlayer.this::seen); }
+        @Override public void onPlaybackStateChanged(PlaybackState state) { if (state != null && state.getState() != lastState) { lastState = state.getState(); detail("app: state " + lastState); } guard("a play state change", SharedQueuePlayer.this::seen); }
+        @Override public void onSessionDestroyed() { detail("app: its session ended"); if (yt != null) yt.unregisterCallback(this); yt = null; }
     };
     // What the app last said it was playing.
     private String id = "", title = "";
@@ -55,8 +55,9 @@ final class SharedQueuePlayer {
     // A song being started: which, how far down METHODS, and the check that it did.
     private String startingKey = "", startingMethod = "";
     private int step;
-    private final Runnable verify = this::verify;
-    private final Runnable early = this::early;
+    private final Runnable verify = () -> guard("a start check", this::verify);
+    private final Runnable early = () -> guard("the early switch", this::early);
+    private int lastState = -1;
     private String earlyId = "";
     private String beforeId = ""; // the song before the one playing, to tell the app's previous button from a skip
     // Whether the position the app reports belongs to the song now playing. Right after a change the app can
@@ -65,14 +66,14 @@ final class SharedQueuePlayer {
     private long idAt, settleUntil;
     private boolean posFresh;
     private String settleId = "", settleTitle = "", confirmedId = "";
-    private final Runnable settled = this::settled;
+    private final Runnable settled = () -> guard("a settle check", this::settled);
     // The app's own next song (when it shares its list), and whether it said it was skipping (1 ahead, -1 back) since the last song.
     private boolean nextKnown;
     private String nextId = "", nextTitle = "";
     private int skipping;
     private long skipAt;
     private String skipFrom = "";
-    private final Runnable nothingNext = this::nothingNext;
+    private final Runnable nothingNext = () -> guard("a skip check", this::nothingNext);
 
     /** The app said it was skipping ahead but stayed on the same song (nothing next in its own list): the queue goes next. */
     private void nothingNext() {
@@ -92,7 +93,25 @@ final class SharedQueuePlayer {
     private static final String CHANNEL = "shared_queue";
     private static final int NOTE = 0x5051;
 
-    SharedQueuePlayer(Context context) { c = context.getApplicationContext(); }
+    SharedQueuePlayer(Context context) {
+        c = context.getApplicationContext();
+        if (!SharedQueue.chat(c).isEmpty()) Diagnostics.note("Shared queue: the player started (Message Center opened or restarted)");
+    }
+
+    /** Runs a step, noting where it failed (class, method, line: no data) rather than crashing the app. */
+    private void guard(String what, Runnable step) {
+        try { step.run(); }
+        catch (RuntimeException e) {
+            String at = "";
+            for (StackTraceElement f : e.getStackTrace()) if (f.getClassName().startsWith("io.github.bags156")) { at = f.getClassName().replaceAll(".*\\.", "") + "." + f.getMethodName() + ":" + f.getLineNumber(); break; }
+            Diagnostics.note("Shared queue: " + what + " failed: " + e.getClass().getSimpleName() + (at.isEmpty() ? "" : " at " + at));
+        }
+    }
+
+    /** Extra notes while the queue test runs (numbers and states only, no song names). */
+    private static void detail(String what) { if (QueueTest.current() != null) Diagnostics.note("Shared queue: [detail] " + what); }
+
+    private boolean sameId(MediaMetadata md) { CharSequence v = md.getText(MediaMetadata.METADATA_KEY_MEDIA_ID); return v != null && v.toString().trim().equals(id); }
 
     /** The queue changed (on, off, a song joined): watch the music app while it's on. */
     void check() {
@@ -119,7 +138,7 @@ final class SharedQueuePlayer {
         watching = pkg();
         MediaSessionManager msm = c.getSystemService(MediaSessionManager.class);
         if (msm == null) return;
-        sessions = this::pick;
+        sessions = list -> { detail("app sessions changed (" + (list == null ? 0 : list.size()) + " playing apps)"); guard("a session change", () -> pick(list)); };
         try {
             msm.addOnActiveSessionsChangedListener(sessions, NowPlaying.access(c), main);
             pick(msm.getActiveSessions(NowPlaying.access(c)));
@@ -140,6 +159,7 @@ final class SharedQueuePlayer {
         String pkg = pkg();
         if (list != null && !pkg.isEmpty()) for (MediaController m : list) if (pkg.equals(m.getPackageName())) { found = m; break; }
         if (found != null && yt != null && found.getSessionToken().equals(yt.getSessionToken())) return;
+        detail("watching " + (found == null ? "no session" : yt == null ? "the app's session" : "a new session of the app"));
         if (yt != null) yt.unregisterCallback(callback);
         yt = found;
         if (yt == null) return;
@@ -206,6 +226,9 @@ final class SharedQueuePlayer {
 
     private void early() {
         String was = earlyId;
+        MediaMetadata md = yt == null ? null : yt.getMetadata();
+        String nowId = md == null ? "" : text(md, MediaMetadata.METADATA_KEY_MEDIA_ID);
+        if (!nowId.isEmpty() && !nowId.equals(id)) { detail("early switch found another song; judging the change"); seen(); return; }
         read(); // reschedules if anything changed
         if (!was.equals(id) || !startingKey.isEmpty()) return;
         boolean ourStart = !posFresh && id.equals(confirmedId);
@@ -267,6 +290,8 @@ final class SharedQueuePlayer {
             || (!prevNextId.isEmpty() && prevNextId.equals(id)) || (!prevNextTitle.isEmpty() && MusicLinks.sameName(prevNextTitle, title)));
         boolean picked = changed && !back && !ahead && !ended;
         if (changed) beforeId = prevId;
+        detail("change: queued song " + (ours == null ? "none" : is(ours, prevId, prevTitle) ? "was playing" : "not the one playing") + ", ended " + ended + " (fresh " + prevFresh + ", " + (prevIdAt > 0 ? (now - prevIdAt) / 1000 + " s in" : "start unknown") + ", length " + prevDur / 1000 + " s)"
+            + ", ahead " + ahead + " (skip state " + skipped + ", app list " + (prevNextKnown ? "known" : "unknown") + "), back " + back + ", picked " + picked + (atEnd ? ", paused at end" : ""));
         if (ours != null && is(ours, prevId, prevTitle)) {
             if (picked) {
                 // You stepped in with a song of your own: theirs goes back to the front if it was barely heard, and the queue picks up after yours.
