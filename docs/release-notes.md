@@ -1,12 +1,6 @@
-# Message Center 1.5.187
+# Message Center 1.5.188
 
-Shared queue: more commands anyone in the chat can text.
-- /help: the list of commands
-- /queue: what's playing and up next, with who sent each (as before)
-- /now: just what's playing, and who sent it
-- /mine: where your songs are in line
-- /skip: a vote to skip the song playing. Half the chat skips it, and /skip votes count together with 👎. You, or whoever sent the song, skip it right away.
-- /remove (or /undo): take back your newest song that hasn't played yet
-- /pause and /play: you only. They pause or resume the queue and YouTube Music.
-
-The text that says the queue's open now ends with "Send /queue to see what's left, or /help for more." (unless you've rewritten it).
+Shared queue: reply /remove to one of your songs to take that song out.
+- Only the person who sent a song can take it out this way. Anyone else gets "Only Dana can take that one out." (with the sender's name).
+- If it's playing, it's skipped. If it already played, the reply says so.
+- /remove on its own still takes back your newest song, and /help mentions the reply option.

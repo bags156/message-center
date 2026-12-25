@@ -369,7 +369,7 @@ final class SharedQueue {
     }
     static boolean isCommand(String text) { return !command(text).isEmpty(); }
 
-    static final String HELP = "Queue commands:\n/queue: what's up next\n/now: what's playing\n/mine: where your songs are\n/skip: vote to skip this song\n/remove: take back your last song\nSend any song link to add it.";
+    static final String HELP = "Queue commands:\n/queue: what's up next\n/now: what's playing\n/mine: where your songs are\n/skip: vote to skip this song\n/remove: take back your last song (or reply /remove to the song you want out)\nSend any song link to add it.";
 
     /** Does what a command asks; the answer goes in the chat only when you're talking there (and not too often). */
     private static void handle(Context c, String chat, JSONObject chatJson, JSONObject message, String messageId, boolean mine, String cmd) {
@@ -381,7 +381,7 @@ final class SharedQueue {
             case "help": if (sayOnce(c, "help", 60_000)) reply = HELP; break;
             case "now": if (sayOnce(c, "now", 30_000)) reply = nowText(items(c)); break;
             case "mine": if (sayOnce(c, "mine:" + (mine ? "me" : pid), 30_000)) reply = mineText(items(c), mine, pid); break;
-            case "remove": reply = removeLatest(c, mine, pid); break;
+            case "remove": { String target = repliedTo(message); reply = target.isEmpty() ? removeLatest(c, mine, pid) : removeReplied(c, target, mine, pid); break; }
             case "skip": reply = skipVote(c, chat, chatJson, mine, pid); break;
             case "pause": case "play":
                 if (!mine) { if (sayOnce(c, "host:" + pid, QUIET_MS)) reply = "Only the person running the queue can " + cmd + " it."; break; }
@@ -425,6 +425,37 @@ final class SharedQueue {
         remove(c, last.optString("key"));
         Diagnostics.note("Shared queue: someone took back a song");
         return "Took out " + label(last) + ".";
+    }
+
+    /** The message a text replies to ("" if it isn't a reply). */
+    static String repliedTo(JSONObject message) {
+        JSONObject r = message.optJSONObject("replyMessage");
+        return r == null ? "" : PairedProtocol.string(r, "messageID");
+    }
+
+    /**
+     * "/remove" as a reply to one song's message: only whoever sent that song can take it out (still to
+     * play: out of the queue; playing: skipped).
+     */
+    static String removeReplied(Context c, String target, boolean mine, String pid) {
+        List<JSONObject> songs = new ArrayList<>();
+        for (JSONObject o : items(c)) if (o.optString("message").equals(target)) songs.add(o);
+        if (songs.isEmpty()) return "That message isn't a song in the queue.";
+        JSONObject first = songs.get(0);
+        if (!belongs(first, mine, pid)) {
+            String by = first.optBoolean("mine") ? "" : first.optString("by");
+            return "Only " + (by.isEmpty() ? "the person who sent it" : by) + " can take that one out.";
+        }
+        boolean took = false, skipped = false;
+        for (JSONObject o : songs) {
+            String st = o.optString("state");
+            if (WAITING.equals(st) || FINDING.equals(st)) { remove(c, o.optString("key")); took = true; }
+            else if (PLAYING.equals(st)) { setWhy(c, o.optString("key"), SKIPPED, "removed"); PairedService.queueSkip(); skipped = true; }
+        }
+        Diagnostics.note("Shared queue: someone took back a song they replied to" + (skipped ? " (it was playing)" : ""));
+        if (skipped) return "Skipped " + label(first) + ".";
+        if (took) return "Took out " + label(first) + ".";
+        return PLAYED.equals(first.optString("state")) ? "That one already played." : "That one's already out of the queue.";
     }
 
     /** "/skip": you, or whoever sent the song, skips it now; anyone else adds a vote (half the chat skips it, like 👎). */
