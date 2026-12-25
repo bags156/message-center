@@ -78,12 +78,19 @@ final class SharedQueue {
     /** The text to the chat when the queue goes on (to a group, or one person) or off: the last one you sent, else these. */
     static String message(Context c, boolean on, boolean group) {
         String kind = on ? (group ? "on_group" : "on_person") : "off";
-        return prefs(c).getString("text_" + kind, defaultMessage(on, group));
+        String saved = prefs(c).getString("text_" + kind, "");
+        return saved.isEmpty() || OLD_DEFAULTS.contains(saved) ? defaultMessage(on, group) : saved;
     }
+    /** Earlier default wordings: kept as-is, they'd hide the newer default. */
+    private static final java.util.Set<String> OLD_DEFAULTS = new java.util.HashSet<>(java.util.Arrays.asList(
+        "Queue's open! Drop any song link in here (Spotify, Apple Music, YouTube, whatever) and it'll play next.",
+        "Queue's open! Send me any song link (Spotify, Apple Music, YouTube, whatever) and it'll play next.",
+        "Queue's open! Drop any song link in here (Spotify, Apple Music, YouTube, whatever) and it'll play next. Text /queue to see what's up.",
+        "Queue's open! Send me any song link (Spotify, Apple Music, YouTube, whatever) and it'll play next. Text /queue to see what's up."));
     static String defaultMessage(boolean on, boolean group) {
         if (!on) return "Queue's closed. Thanks for the songs!";
-        return group ? "Queue's open! Drop any song link in here (Spotify, Apple Music, YouTube, whatever) and it'll play next. Text /queue to see what's up."
-            : "Queue's open! Send me any song link (Spotify, Apple Music, YouTube, whatever) and it'll play next. Text /queue to see what's up.";
+        return group ? "Queue's open! Drop any song link in here (Spotify, Apple Music, YouTube, whatever) and it'll play next. Curious what's left in the queue? Send /queue."
+            : "Queue's open! Send me any song link (Spotify, Apple Music, YouTube, whatever) and it'll play next. Curious what's left in the queue? Send /queue.";
     }
     /** Keeps your wording for next time (back to the default if you put it back). */
     static void keepMessage(Context c, boolean on, boolean group, String text) {

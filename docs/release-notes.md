@@ -1,5 +1,3 @@
-# Message Center 1.5.176
+# Message Center 1.5.177
 
-Shared queue: no autoplay song in between.
-- With a song waiting, the queue now starts it 0.1 seconds before the playing song ends, instead of waiting for it to end. YouTube Music's autoplay doesn't get to start a song of its own in between.
-- If you skip ahead or pause, the timing follows.
+Shared queue: the text that says it's open now ends with "Curious what's left in the queue? Send /queue." (unless you've rewritten it yourself).
