@@ -1,7 +1,6 @@
-# Message Center 1.5.178
+# Message Center 1.5.179
 
-Shared queue fixes:
-- Songs no longer get missed when a message reaches Message Center in a roundabout way (say, the background connection was paused while your phone was locked, and opening the chat loaded the message first). Every song link in the chat now joins, once.
-- Tapping the queue's bar always opens the queue now, with a "Finish setting up" row at the top when a setting is still missing.
-- Problem reports say why a link was left out (sent before the queue started, snoozed, over the limit), without song names.
-- A song only counts as played once your music app has actually started it. One that never started (say, Message Center was closed mid-switch) goes back to waiting, first in line. To hear a song again, tap it in the queue and choose Play now.
+Shared queue fix: songs marked played seconds after they started.
+- Right after the queue switched songs, YouTube Music could still report where the last song was (near its end), so the new song looked finished and the queue moved on. The queue now only trusts a song's position once it belongs to that song, and gives a song a moment to settle after it starts.
+- A stop while YouTube Music changes songs no longer counts as the end of a song.
+- Problem reports say how long a queued song played before the queue moved on, without song names.
