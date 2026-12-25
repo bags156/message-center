@@ -1917,6 +1917,10 @@ public final class OnDeviceSmoke extends Instrumentation {
             int was=SharedQueue.limit(ctx);SharedQueue.setLimit(ctx,3);
             for(int i=0;i<4;i++){JSONObject r=new JSONObject(song.toString()).put("messageID","sq-reese"+i).put("participantID","g2").put("timestamp",(System.currentTimeMillis()+4000+i)*1000);r.remove("reactions");SharedQueue.arrived(ctx,r,chat);}
             check(SharedQueue.waitingFrom(SharedQueue.items(ctx),"g2")==3,"Someone should get 3 songs waiting at most (got "+SharedQueue.waitingFrom(SharedQueue.items(ctx),"g2")+")");SharedQueue.setLimit(ctx,was);
+            // The queue test (Settings) needs a music app: here, without one, it says so and changes nothing.
+            String[] said={""};onMainCall(()->QueueTest.begin(ctx,false,(text,done)->said[0]=text));waitForIdleSync();Thread.sleep(800);
+            check(said[0].contains("No music app")||said[0].contains("Play any song"),"The queue test should say why it can't run here (got "+said[0]+")");
+            check("sq-check".equals(SharedQueue.chat(ctx)),"The queue test shouldn't touch a queue when it can't run");
             SharedQueue.stop(ctx);onMainCall(()->method("renderQueueBar").invoke(a));waitForIdleSync();
             check(describedStarting(a.getWindow().getDecorView(),"Shared queue:")==null&&SharedQueue.chat(ctx).isEmpty(),"Turned off, the bar should go");
             // Turning it on from its sheet: the text to the chat is offered (switched off here, so nothing sends), then one Start button.
