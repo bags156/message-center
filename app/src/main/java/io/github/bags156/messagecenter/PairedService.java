@@ -322,7 +322,7 @@ public final class PairedService extends Service {
                     // A copy that can't be saved (no IDs) mustn't clear the "Sending" bubble, or the text would vanish.
                     if(message.optString("messageID").isEmpty()||message.optString("conversationID").isEmpty()){Diagnostics.note("A message arrived without its IDs; not saved");return;}
                     boolean existed=store.message(message,0,true);touch(message);fullArrived(message);prefetchPhotos(message);if(!existed){musicArrived(message);try{SharedQueue.arrived(this,message,store.chat(message.optString("conversationID")));}catch(Exception e){Diagnostics.note("Shared queue: a message couldn't be read: "+e.getClass().getSimpleName());}}
-                    else try{SharedQueue.updated(this,message,store.chat(message.optString("conversationID")));}catch(Exception e){Diagnostics.note("Shared queue: a reaction couldn't be read: "+e.getClass().getSimpleName());}
+                    else try{JSONObject qc=store.chat(message.optString("conversationID"));SharedQueue.arrived(this,message,qc);SharedQueue.updated(this,message,qc);}catch(Exception e){Diagnostics.note("Shared queue: a message update couldn't be read: "+e.getClass().getSimpleName());}
                     if(attachmentOutbox.reconcile(message)){keepSentCopy(this,attachmentOutbox,message);attachmentOutbox.retireCompleted();changed("MEDIA_OUTBOX");main.post(this::flushMediaOutbox);}
                     long arrivedAt=System.currentTimeMillis();
                     if(PairedProtocol.outgoing(message)&&outbox.copyOfSent(message))autoResend.sentHere(message.optString("messageID"),arrivedAt);

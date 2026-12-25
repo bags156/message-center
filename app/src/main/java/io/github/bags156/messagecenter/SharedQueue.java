@@ -70,7 +70,7 @@ final class SharedQueue {
     /** told: the chat was texted that it's on (so turning it off offers to text them too). */
     static void start(Context c, String chat, boolean told) {
         synchronized (SharedQueue.class) { prefs(c).edit().putString("chat", chat).putLong("since", System.currentTimeMillis()).putString("items", "[]").putBoolean("paused", false).putBoolean("told", told)
-            .remove("snoozed").remove("strikes").remove("said").apply(); }
+            .remove("snoozed").remove("strikes").remove("said").remove("seen").apply(); }
         changed(c);
     }
     static boolean told(Context c) { return prefs(c).getBoolean("told", false); }
@@ -98,7 +98,7 @@ final class SharedQueue {
         if (text.equals(defaultMessage(on, group))) prefs(c).edit().remove("text_" + kind).apply(); else prefs(c).edit().putString("text_" + kind, text).apply();
     }
     static void stop(Context c) {
-        synchronized (SharedQueue.class) { prefs(c).edit().remove("chat").remove("since").remove("items").remove("paused").remove("told").remove("snoozed").remove("strikes").remove("said").apply(); }
+        synchronized (SharedQueue.class) { prefs(c).edit().remove("chat").remove("since").remove("items").remove("paused").remove("told").remove("snoozed").remove("strikes").remove("said").remove("seen").apply(); }
         changed(c);
     }
 
@@ -147,12 +147,21 @@ final class SharedQueue {
             for (JSONObject o : items) {
                 try {
                     if (o.optString("key").equals(key)) { o.put("state", state); if (PLAYING.equals(state)) o.put("started", System.currentTimeMillis()); }
-                    else if (PLAYING.equals(state) && PLAYING.equals(o.optString("state"))) o.put("state", PLAYED); // one playing at a time
+                    // One playing at a time: the one before counts as played only if it was heard, else it waits again.
+                    else if (PLAYING.equals(state) && PLAYING.equals(o.optString("state"))) o.put("state", o.optBoolean("heard") ? PLAYED : WAITING);
                 } catch (Exception ignored) {}
             }
             save(c, items);
         }
         changed(c);
+    }
+    /** The music app is really playing this song (so it can count as played). */
+    static void heard(Context c, String key) {
+        synchronized (SharedQueue.class) {
+            List<JSONObject> items = items(c);
+            for (JSONObject o : items) if (o.optString("key").equals(key)) try { o.put("heard", true); } catch (Exception ignored) {}
+            save(c, items);
+        }
     }
     static void remove(Context c, String key) {
         synchronized (SharedQueue.class) { List<JSONObject> items = items(c); items.removeIf(o -> o.optString("key").equals(key)); save(c, items); }
@@ -216,25 +225,31 @@ final class SharedQueue {
     static void arrived(Context context, JSONObject message, JSONObject chat) {
         Context c = context.getApplicationContext();
         String id = message.optString("conversationID");
-        if (!on(c, id) || message.optLong("timestamp") / 1000 < since(c)) return;
+        if (!on(c, id)) return;
         String text = PairedProtocol.text(message), messageId = message.optString("messageID");
+        boolean command = isCommand(text);
+        List<String> links = command ? new ArrayList<>() : songLinks(text);
+        if (!command && links.isEmpty()) return;
+        if (message.optLong("timestamp") / 1000 < since(c)) { Diagnostics.note("Shared queue: a link from before it started was left out"); return; }
+        // Each message once: it can come again (a reaction, a delivery update, or after opening the chat saved it first).
+        if (!firstLook(c, messageId)) return;
         boolean mine = PairedProtocol.outgoing(message, chat);
-        // "What's next?": the queue, as a reply (when you're talking in the chat; once a minute at most).
-        if (isCommand(text)) { if (talk(c) && sayOnce(c, "list", 60_000)) say(c, id, listText(items(c)), messageId); return; }
-        List<String> links = songLinks(text);
-        if (links.isEmpty()) return;
+        // "/queue": the queue, as a reply (when you're talking in the chat; once a minute at most).
+        if (command) { if (talk(c) && sayOnce(c, "list", 60_000)) say(c, id, listText(items(c)), messageId); return; }
         String pid = message.optString("participantID"), by = "You";
         if (!mine && chat != null) { JSONObject p = PairedProtocol.participant(chat, pid); by = p == null ? "" : PairedProtocol.firstName(p); }
         int room = links.size();
         if (!mine) {
             long until = snoozedUntil(c, pid), now = System.currentTimeMillis();
             if (until > now) {
+                Diagnostics.note("Shared queue: a snoozed person's link was left out");
                 if (talk(c) && sayOnce(c, "snoozed:" + pid, until - now)) say(c, id, "Your songs are snoozed for " + minutes(until - now) + " more.", messageId);
                 return;
             }
             int limit = limit(c);
             if (limit > 0) room = Math.min(room, limit - waitingFrom(items(c), pid));
             if (room <= 0) {
+                Diagnostics.note("Shared queue: a link over the per-person limit was left out");
                 if (talk(c) && sayOnce(c, "limit:" + pid, QUIET_MS)) say(c, id, "You've got " + limit + " songs waiting. Send more once one plays.", messageId);
                 return;
             }
@@ -286,6 +301,16 @@ final class SharedQueue {
     static String artistName(String artist) {
         String a = artist.toLowerCase(Locale.ROOT).replaceAll("\\s-\\stopic$", "").split(",|&|\\s(feat\\.?|ft\\.|with)\\s")[0];
         return a.replaceAll("[^\\p{L}\\p{N}]+", "");
+    }
+
+    /** True the first time the queue sees this message (song links or /queue), false after. */
+    private static synchronized boolean firstLook(Context c, String messageId) {
+        if (messageId.isEmpty()) return true;
+        JSONObject m = map(c, "seen");
+        if (m.has(messageId)) return false;
+        try { m.put(messageId, System.currentTimeMillis()); } catch (Exception ignored) {}
+        prefs(c).edit().putString("seen", m.toString()).apply();
+        return true;
     }
 
     // People's turns: a few songs waiting each, votes to skip, and snoozes.
