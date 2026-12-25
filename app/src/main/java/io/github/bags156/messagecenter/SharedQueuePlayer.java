@@ -356,6 +356,21 @@ final class SharedQueuePlayer {
         if (!SharedQueue.paused(c) && SharedQueue.next(c) != null) { start(""); return; }
         if (yt != null) try { yt.getTransportControls().skipToNext(); } catch (RuntimeException ignored) {}
     }
+    /** Pauses the queue and the music app. */
+    void pauseAll() {
+        SharedQueue.setPaused(c, true);
+        attach();
+        if (yt != null) try { yt.getTransportControls().pause(); } catch (RuntimeException ignored) {}
+    }
+
+    /** The queue goes on: the paused song plays again, or the next one waiting starts. */
+    void resumeAll() {
+        SharedQueue.setPaused(c, false);
+        attach();
+        if (SharedQueue.playing(c) == null && SharedQueue.next(c) != null) { start(""); return; }
+        if (yt != null) try { yt.getTransportControls().play(); } catch (RuntimeException ignored) {}
+    }
+
     /** Starts this song now (key; "" for the next one waiting). */
     void start(String key) {
         JSONObject item = key.isEmpty() ? SharedQueue.next(c) : SharedQueue.item(c, key);

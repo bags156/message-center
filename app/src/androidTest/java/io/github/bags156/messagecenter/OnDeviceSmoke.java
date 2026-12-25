@@ -1917,6 +1917,11 @@ public final class OnDeviceSmoke extends Instrumentation {
             int was=SharedQueue.limit(ctx);SharedQueue.setLimit(ctx,3);
             for(int i=0;i<4;i++){JSONObject r=new JSONObject(song.toString()).put("messageID","sq-reese"+i).put("participantID","g2").put("timestamp",(System.currentTimeMillis()+4000+i)*1000);r.remove("reactions");SharedQueue.arrived(ctx,r,chat);}
             check(SharedQueue.waitingFrom(SharedQueue.items(ctx),"g2")==3,"Someone should get 3 songs waiting at most (got "+SharedQueue.waitingFrom(SharedQueue.items(ctx),"g2")+")");SharedQueue.setLimit(ctx,was);
+            // "/remove" takes back that person's newest waiting song; "/help" and "/now" just answer (quietly here).
+            int had=SharedQueue.waitingFrom(SharedQueue.items(ctx),"g2");
+            for(String[] cmd:new String[][]{{"sq-help","/help"},{"sq-now","/now"},{"sq-remove","/remove"}}){JSONObject cm=new JSONObject(song.toString()).put("messageID",cmd[0]).put("participantID","g2").put("timestamp",(System.currentTimeMillis()+9000)*1000);cm.remove("reactions");
+                cm.put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",cmd[1]))));SharedQueue.arrived(ctx,cm,chat);}
+            if(had>0)check(SharedQueue.waitingFrom(SharedQueue.items(ctx),"g2")==had-1,"/remove should take back that person's newest song (had "+had+", now "+SharedQueue.waitingFrom(SharedQueue.items(ctx),"g2")+")");
             // The queue test (Settings) needs a music app and access to what's playing: here it says what's missing and changes nothing.
             String[] said={""};onMainCall(()->QueueTest.begin(ctx,false,(text,done)->said[0]=text));waitForIdleSync();Thread.sleep(800);
             check(said[0].startsWith("\u2717")&&(said[0].contains("music app")||said[0].contains("what's playing")||said[0].contains("Play any song")),"The queue test should say why it can't run here (got "+said[0]+")");

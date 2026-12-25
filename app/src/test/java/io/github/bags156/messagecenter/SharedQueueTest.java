@@ -167,4 +167,34 @@ public class SharedQueueTest {
         assertFalse(SharedQueue.namesMatch("Up", "Up All Night"));
         assertFalse(SharedQueue.namesMatch("", "Up"));
     }
+
+    @Test public void readsEachCommand() {
+        assertEquals("queue", SharedQueue.command("/queue"));
+        assertEquals("queue", SharedQueue.command("What's next?"));
+        assertEquals("now", SharedQueue.command("/now"));
+        assertEquals("now", SharedQueue.command("whats playing"));
+        assertEquals("mine", SharedQueue.command("/Mine"));
+        assertEquals("skip", SharedQueue.command(" /skip! "));
+        assertEquals("remove", SharedQueue.command("/undo"));
+        assertEquals("pause", SharedQueue.command("/pause"));
+        assertEquals("play", SharedQueue.command("/resume"));
+        assertEquals("help", SharedQueue.command("/help"));
+        assertEquals("", SharedQueue.command("skip this one please"));
+        assertEquals("", SharedQueue.command("/skipping"));
+        assertEquals("", SharedQueue.command("https://youtu.be/dQw4w9WgXcQ"));
+    }
+
+    @Test public void answersNowAndMine() throws Exception {
+        JSONObject now = new JSONObject().put("state", SharedQueue.PLAYING).put("title", "Song A").put("by", "Rowan").put("pid", "g1");
+        JSONObject a = new JSONObject().put("state", SharedQueue.WAITING).put("title", "Song B").put("by", "Dana").put("pid", "g2").put("turn", 1);
+        JSONObject b = new JSONObject().put("state", SharedQueue.WAITING).put("title", "Song C").put("by", "Rowan").put("pid", "g1").put("turn", 2);
+        JSONObject m = new JSONObject().put("state", SharedQueue.WAITING).put("title", "Song D").put("mine", true).put("turn", 3);
+        List<JSONObject> items = Arrays.asList(now, a, b, m);
+        assertEquals("Now playing: Song A (from Rowan)", SharedQueue.nowText(items));
+        assertEquals("Yours is playing now: Song A\nYour songs up next:\n2. Song C", SharedQueue.mineText(items, false, "g1"));
+        assertEquals("Your songs up next:\n3. Song D", SharedQueue.mineText(items, true, ""));
+        assertEquals("You don't have any songs waiting. Send a song link to add one.", SharedQueue.mineText(items, false, "g9"));
+        assertEquals("Nothing from the queue is playing right now.", SharedQueue.nowText(Arrays.asList(a)));
+        assertTrue(SharedQueue.HELP.contains("/skip") && SharedQueue.HELP.contains("/remove") && !SharedQueue.HELP.contains("/pause"));
+    }
 }

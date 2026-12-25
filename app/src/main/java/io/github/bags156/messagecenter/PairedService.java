@@ -1251,6 +1251,9 @@ public final class PairedService extends Service {
     static void queueChanged() {PairedService s=current;if(s==null)return;s.main.post(()->{s.changed("QUEUE");if(s.queuePlayer!=null)s.queuePlayer.check();});}
     /** The queued song playing was voted off. */
     static void queueSkip() {PairedService s=current;if(s==null||s.queuePlayer==null)return;s.main.post(()->s.queuePlayer.skip());}
+    /** "/pause" and "/play" from you: the queue and the music app pause or go on. */
+    static void queuePause() {PairedService s=current;if(s==null||s.queuePlayer==null)return;s.main.post(()->s.queuePlayer.pauseAll());}
+    static void queueResume() {PairedService s=current;if(s==null||s.queuePlayer==null)return;s.main.post(()->s.queuePlayer.resumeAll());}
     /** Starts a queued song now (key; "" for the next one waiting). False when the connection service isn't running. */
     /** The shared queue's player (null when the connection service isn't running). */
     static SharedQueuePlayer queuePlayer() {PairedService s=current;return s==null?null:s.queuePlayer;}
