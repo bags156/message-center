@@ -98,8 +98,11 @@ final class SharedQueuePlayer {
     private static final String CHANNEL = "shared_queue";
     private static final int NOTE = 0x5051;
 
+    private static SharedQueuePlayer live;
+
     SharedQueuePlayer(Context context) {
         c = context.getApplicationContext();
+        synchronized (SharedQueuePlayer.class) { if (live != null && live != this) { SharedQueuePlayer old = live; new Handler(Looper.getMainLooper()).post(old::detach); } live = this; }
         if (!SharedQueue.chat(c).isEmpty()) Diagnostics.note("Shared queue: the player started (Message Center opened or restarted)");
     }
 
@@ -267,7 +270,9 @@ final class SharedQueuePlayer {
         if (!startingKey.isEmpty()) { if (startedRight()) confirmed(); return; }
         // Stopped or paused at the very end (autoplay off): that song ended. (A stop anywhere else, like the
         // app switching songs, isn't an end.)
-        boolean atEnd = prevPlaying && !playing && id.equals(prevId) && posFresh && dur > 0 && (pos >= dur - 3_000 || id.equals(nearEndId));
+        PlaybackState now0 = yt == null ? null : yt.getPlaybackState();
+        boolean pausedNow = now0 != null && now0.getState() == PlaybackState.STATE_PAUSED;
+        boolean atEnd = prevPlaying && pausedNow && id.equals(prevId) && posFresh && dur > 0 && pos >= dur - 3_000;
         boolean changed = !prevId.isEmpty() && !id.equals(prevId);
         if (!changed && !atEnd) return;
         JSONObject ours = SharedQueue.playing(c);
@@ -377,6 +382,13 @@ final class SharedQueuePlayer {
         if (locked()) waitForUnlock();
     }
 
+    /**
+     * A YouTube Music link to the song with its radio after it. Started on its own, a song has nothing after
+     * it in YouTube Music, so its Next button did nothing (the queue test showed it staying on the song);
+     * with the radio after it, Next moves on, and the queue sees that as a skip and plays its own next song.
+     */
+    static String watch(String video) { return "https://music.youtube.com/watch?v=" + video + "&list=RDAMVM" + video; }
+
     private boolean locked() { KeyguardManager k = c.getSystemService(KeyguardManager.class); return k != null && k.isKeyguardLocked(); }
 
     /** The link that opens this song in the music app ("" if there's none). */
@@ -386,7 +398,7 @@ final class SharedQueuePlayer {
         boolean youtube = app == MusicLinks.App.YOUTUBE_MUSIC, spotify = app == MusicLinks.App.SPOTIFY;
         boolean found = app.name().equals(item.optString("app")) || (youtube && item.optString("app").isEmpty());
         String video = youtube ? item.optString("video") : "", play = found ? item.optString("play") : "", track = spotify ? SharedQueue.spotifyTrack(play) : "";
-        String url = youtube && !video.isEmpty() ? "https://music.youtube.com/watch?v=" + video : spotify && !track.isEmpty() ? "spotify:track:" + track : play;
+        String url = youtube && !video.isEmpty() ? watch(video) : spotify && !track.isEmpty() ? "spotify:track:" + track : play;
         String name = item.optString("title");
         if (url.isEmpty() && !name.isEmpty()) {
             MusicLinks.Item words = new MusicLinks.Item(MusicLinks.Kind.SONG); words.title = name; words.artist = item.optString("artist");
@@ -450,7 +462,7 @@ final class SharedQueuePlayer {
         try {
             switch (method) {
                 case "uri": {
-                    String uri = youtube ? (video.isEmpty() ? "" : "https://music.youtube.com/watch?v=" + video) : spotify ? (track.isEmpty() ? "" : "spotify:track:" + track) : play;
+                    String uri = youtube ? (video.isEmpty() ? "" : watch(video)) : spotify ? (track.isEmpty() ? "" : "spotify:track:" + track) : play;
                     if (yt == null || uri.isEmpty() || !supports(PlaybackState.ACTION_PLAY_FROM_URI)) return false;
                     yt.getTransportControls().playFromUri(Uri.parse(uri), null); return true;
                 }
