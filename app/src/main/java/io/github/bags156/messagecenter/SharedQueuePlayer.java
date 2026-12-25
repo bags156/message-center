@@ -55,6 +55,8 @@ final class SharedQueuePlayer {
     private String startingKey = "", startingMethod = "";
     private int step;
     private final Runnable verify = this::verify;
+    private final Runnable early = this::early;
+    private String earlyId = "";
     // A song that couldn't start by itself: it waits for a tap on its notification, or for you to unlock.
     private boolean awaiting;
     private BroadcastReceiver unlocked;
@@ -72,6 +74,7 @@ final class SharedQueuePlayer {
         MusicLinks.App app = SharedQueue.player(c);
         if (sessions != null && !watching.equals(app == null ? "" : app.pkg)) detach(); // picked another app
         attach();
+        if (yt != null) scheduleEarly();
     }
     private String pkg() { MusicLinks.App app = SharedQueue.player(c); return app == null ? "" : app.pkg; }
 
@@ -92,7 +95,7 @@ final class SharedQueuePlayer {
         if (sessions != null && msm != null) try { msm.removeOnActiveSessionsChangedListener(sessions); } catch (RuntimeException ignored) {}
         sessions = null;
         if (yt != null) yt.unregisterCallback(callback);
-        yt = null; id = ""; startingKey = ""; main.removeCallbacks(verify);
+        yt = null; id = ""; startingKey = ""; main.removeCallbacks(verify); main.removeCallbacks(early);
         stopWaiting();
     }
 
@@ -114,6 +117,35 @@ final class SharedQueuePlayer {
         title = md == null ? "" : text(md, MediaMetadata.METADATA_KEY_TITLE);
         dur = md == null ? 0 : md.getLong(MediaMetadata.METADATA_KEY_DURATION);
         if (st != null) { pos = st.getPosition(); posAt = st.getLastPositionUpdateTime(); speed = st.getPlaybackSpeed(); playing = st.getState() == PlaybackState.STATE_PLAYING; }
+            scheduleEarly();
+    }
+
+    /**
+     * With a song waiting, starts it just before the playing song ends (SharedQueue.EARLY_MS), so the
+     * app doesn't start a song of its own (YouTube Music's autoplay) in between. Rescheduled whenever the
+     * app reports a change (a seek, a pause, another song).
+     */
+    private void scheduleEarly() {
+        main.removeCallbacks(early);
+        earlyId = "";
+        if (yt == null || !startingKey.isEmpty() || SharedQueue.paused(c) || SharedQueue.next(c) == null) return;
+        long wait = SharedQueue.earlyDelay(pos, posAt, speed, playing, dur, SystemClock.elapsedRealtime(), SharedQueue.EARLY_MS);
+        if (wait < 0) return;
+        earlyId = id;
+        main.postDelayed(early, wait);
+    }
+
+    private void early() {
+        String was = earlyId;
+        read(); // reschedules if anything changed
+        if (!was.equals(id) || !startingKey.isEmpty()) return;
+        long wait = SharedQueue.earlyDelay(pos, posAt, speed, playing, dur, SystemClock.elapsedRealtime(), SharedQueue.EARLY_MS);
+        if (wait > 400) return; // it moved (a seek): the new time is already scheduled
+        main.removeCallbacks(early);
+        if (SharedQueue.paused(c) || SharedQueue.next(c) == null) return;
+        Diagnostics.note("Shared queue: starting the next song just before this one ends");
+        nearEndId = id;
+        playNext();
     }
 
     private static String text(MediaMetadata md, String key) { CharSequence v = md.getText(key); return v == null ? "" : v.toString().trim(); }
@@ -336,5 +368,6 @@ final class SharedQueuePlayer {
         if (app != null && !byTap) SharedQueue.setMethod(c, app, startingMethod);
         Diagnostics.note("Shared queue: a song started (" + (byTap ? "after a tap or unlock" : startingMethod) + ")");
         startingKey = "";
+        scheduleEarly();
     }
 }

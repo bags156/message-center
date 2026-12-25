@@ -186,6 +186,16 @@ final class SharedQueue {
      * Whether a song had reached its end (its last 15 seconds) when it changed: the song ended rather
      * than someone skipping it. pos at posAt (elapsed-realtime ms), moving at speed while playing.
      */
+    /** How far before a song's end the next queued song starts, so the app's own autoplay never gets a turn. */
+    static final long EARLY_MS = 100;
+    /** How long from now until lead ms before the song's end (-1 if it isn't playing, has no length, or that's passed). */
+    static long earlyDelay(long pos, long posAt, float speed, boolean playing, long dur, long now, long lead) {
+        if (!playing || dur <= 0 || posAt <= 0) return -1;
+        float rate = speed <= 0 ? 1f : speed;
+        long at = pos + (long) ((now - posAt) * rate);
+        long wait = (long) ((dur - lead - at) / rate);
+        return wait < 0 ? -1 : wait;
+    }
     static boolean endedNaturally(long pos, long posAt, float speed, boolean playing, long dur, long now) {
         if (dur <= 0) return false;
         long at = playing && posAt > 0 ? pos + (long) ((now - posAt) * (speed <= 0 ? 1f : speed)) : pos;
