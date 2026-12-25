@@ -37,7 +37,7 @@ final class MediaCache {
 
     /** Pictures with a see-through background (Genmoji, stickers): shown on their own, like a big emoji. */
     private static final java.util.Set<String> stickers = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
-    static boolean isSticker(File file) { return stickers.contains(file.getName()); }
+    static boolean isSticker(File file) { return stickers.contains(file.getPath()); }
     /**
      * A cut-out picture (Genmoji, sticker) rather than a photo: roughly square-ish, and see-through
      * around most of its edge. Screenshots and photos with a few clear pixels don't count.
@@ -217,7 +217,9 @@ final class MediaCache {
     }
 
     /** An already-decoded image for this box, so redrawing a chat does not flash empty boxes. */
-    static Bitmap peekCover(File file, int boxWidth, int boxHeight) { return memory.get(file.getName() + "@" + boxWidth + "x" + boxHeight); }
+    // Pictures in memory are kept by the file's whole path: attachments on their way are all named
+    // "original", each in its own folder, so a name alone showed one attachment's picture for another.
+    static Bitmap peekCover(File file, int boxWidth, int boxHeight) { return memory.get(file.getPath() + "@" + boxWidth + "x" + boxHeight); }
 
     /**
      * Decodes an image (or a video's first frame) just large enough to fill a box of this size
@@ -226,7 +228,7 @@ final class MediaCache {
      */
     static Bitmap decodeToCover(File file, int boxWidth, int boxHeight, boolean video) {
         final int lenientSide = Math.max(boxWidth, boxHeight) * 2;
-        String key = file.getName() + "@" + boxWidth + "x" + boxHeight;
+        String key = file.getPath() + "@" + boxWidth + "x" + boxHeight;
         Bitmap cached = memory.get(key);
         if (cached != null) return cached;
         Bitmap bitmap = null;
@@ -254,7 +256,7 @@ final class MediaCache {
         if (bitmap == null && !video) bitmap = decodeLeniently(file, lenientSide);
         // iPhone pictures Android can't read at all (Genmoji, stickers): decoded with the phone's video decoder.
         if (bitmap == null && !video && HeifDecoder.heif(file)) bitmap = HeifDecoder.decode(file, lenientSide);
-        if (bitmap != null) { memory.put(key, bitmap); if (!video && sticker(bitmap)) stickers.add(file.getName()); }
+        if (bitmap != null) { memory.put(key, bitmap); if (!video && sticker(bitmap)) stickers.add(file.getPath()); }
         return bitmap;
     }
 
@@ -288,7 +290,7 @@ final class MediaCache {
     }
 
     /** An already-decoded preview, so redrawing a chat does not flash empty boxes. */
-    static Bitmap peek(File file, int maxSide) { return memory.get(file.getName() + "@" + maxSide); }
+    static Bitmap peek(File file, int maxSide) { return memory.get(file.getPath() + "@" + maxSide); }
 
     /**
      * Decodes a photo (JPEG, PNG, WebP, HEIC, GIF first frame) at most maxSide pixels on its
@@ -296,7 +298,7 @@ final class MediaCache {
      */
     static Bitmap decode(File file, int maxSide, boolean video) {
         final int lenientSide = maxSide;
-        String key = file.getName() + "@" + maxSide;
+        String key = file.getPath() + "@" + maxSide;
         Bitmap cached = memory.get(key);
         if (cached != null) return cached;
         Bitmap bitmap = null;
@@ -323,7 +325,7 @@ final class MediaCache {
         if (bitmap == null && !video) bitmap = decodeLeniently(file, lenientSide);
         // iPhone pictures Android can't read at all (Genmoji, stickers): decoded with the phone's video decoder.
         if (bitmap == null && !video && HeifDecoder.heif(file)) bitmap = HeifDecoder.decode(file, lenientSide);
-        if (bitmap != null) { memory.put(key, bitmap); if (!video && sticker(bitmap)) stickers.add(file.getName()); }
+        if (bitmap != null) { memory.put(key, bitmap); if (!video && sticker(bitmap)) stickers.add(file.getPath()); }
         return bitmap;
     }
 
@@ -367,7 +369,7 @@ final class MediaCache {
 
     /** Drops any decoded copies of a file that was deleted. */
     static void forget(File file) {
-        String prefix = file.getName() + "@";
+        String prefix = file.getPath() + "@";
         for (String k : memory.snapshot().keySet()) if (k.startsWith(prefix)) memory.remove(k);
     }
 
