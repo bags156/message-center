@@ -44,7 +44,7 @@ final class SharedQueuePlayer {
     private String watching = "";
     private final MediaController.Callback callback = new MediaController.Callback() {
         @Override public void onMetadataChanged(MediaMetadata metadata) { detail("app: song info" + (metadata == null ? " (none)" : sameId(metadata) ? " (same song)" : " (another song)")); guard("a song change", SharedQueuePlayer.this::seen); }
-        @Override public void onPlaybackStateChanged(PlaybackState state) { if (state != null && state.getState() != lastState) { lastState = state.getState(); detail("app: state " + lastState); } guard("a play state change", SharedQueuePlayer.this::seen); }
+        @Override public void onPlaybackStateChanged(PlaybackState state) { noteState(state); guard("a play state change", SharedQueuePlayer.this::seen); }
         @Override public void onSessionDestroyed() { detail("app: its session ended"); if (yt != null) yt.unregisterCallback(this); yt = null; }
     };
     // What the app last said it was playing.
@@ -57,7 +57,12 @@ final class SharedQueuePlayer {
     private int step;
     private final Runnable verify = () -> guard("a start check", this::verify);
     private final Runnable early = () -> guard("the early switch", this::early);
-    private int lastState = -1;
+    private String lastState = "";
+    /** Notes a new play state in detail (its number only). */
+    private void noteState(PlaybackState state) {
+        String now = state == null ? "none" : String.valueOf(state.getState());
+        if (!now.equals(lastState)) { lastState = now; detail("app: state " + now); }
+    }
     private String earlyId = "";
     private String beforeId = ""; // the song before the one playing, to tell the app's previous button from a skip
     // Whether the position the app reports belongs to the song now playing. Right after a change the app can
