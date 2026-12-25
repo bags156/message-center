@@ -1,5 +1,12 @@
-# Message Center 1.5.186
+# Message Center 1.5.187
 
-Shared queue: skips, found at last.
-- YouTube Music can keep the same ID from one song to the next, and the queue only watched that ID. So when you pressed Next, YouTube Music moved on but the queue (and the test) didn't notice. The queue now tells songs apart by their ID and their name together, so a skip is seen and the next queued song comes on.
-- To tell a skip from a song you pick, the queue now checks the next few songs in YouTube Music's own list, not just the very next one.
+Shared queue: more commands anyone in the chat can text.
+- /help: the list of commands
+- /queue: what's playing and up next, with who sent each (as before)
+- /now: just what's playing, and who sent it
+- /mine: where your songs are in line
+- /skip: a vote to skip the song playing. Half the chat skips it, and /skip votes count together with 👎. You, or whoever sent the song, skip it right away.
+- /remove (or /undo): take back your newest song that hasn't played yet
+- /pause and /play: you only. They pause or resume the queue and YouTube Music.
+
+The text that says the queue's open now ends with "Send /queue to see what's left, or /help for more." (unless you've rewritten it).
