@@ -1,6 +1,11 @@
-# Message Center 1.5.179
+# Message Center 1.5.180
 
-Shared queue fix: songs marked played seconds after they started.
-- Right after the queue switched songs, YouTube Music could still report where the last song was (near its end), so the new song looked finished and the queue moved on. The queue now only trusts a song's position once it belongs to that song, and gives a song a moment to settle after it starts.
-- A stop while YouTube Music changes songs no longer counts as the end of a song.
-- Problem reports say how long a queued song played before the queue moved on, without song names.
+New: Settings › Test the shared queue.
+- Made-up friends (Dana, Riley, Rowan, Reese) send real song links into a pretend group chat. Nothing is sent to anyone. The queue plays them in YouTube Music for real while the test checks each part, one line at a time:
+  - songs from Spotify and YouTube links join
+  - the first song starts and keeps playing
+  - the next song starts as one ends, with nothing in between
+  - skipping plays the next queued song
+  - a song you play yourself keeps playing, and the queue picks up after it
+  - optionally, the next song still starts with the phone locked
+- It takes about 2 minutes. At the end, YouTube Music is paused and the test queue is cleared. The results also go into problem reports (without song names).

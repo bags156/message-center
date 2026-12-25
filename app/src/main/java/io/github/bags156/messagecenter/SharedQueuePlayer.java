@@ -98,6 +98,9 @@ final class SharedQueuePlayer {
     }
     private String pkg() { MusicLinks.App app = SharedQueue.player(c); return app == null ? "" : app.pkg; }
 
+    /** The music app's session, watching it if not yet (null if it has none: nothing played since it opened). */
+    MediaController session() { attach(); if (yt == null) { MediaSessionManager msm = c.getSystemService(MediaSessionManager.class); try { if (msm != null) pick(msm.getActiveSessions(NowPlaying.access(c))); } catch (RuntimeException ignored) {} } return yt; }
+
     private void attach() {
         if (sessions != null || !NowPlaying.allowed(c)) return;
         watching = pkg();

@@ -1252,6 +1252,8 @@ public final class PairedService extends Service {
     /** The queued song playing was voted off. */
     static void queueSkip() {PairedService s=current;if(s==null||s.queuePlayer==null)return;s.main.post(()->s.queuePlayer.skip());}
     /** Starts a queued song now (key; "" for the next one waiting). False when the connection service isn't running. */
+    /** The shared queue's player (null when the connection service isn't running). */
+    static SharedQueuePlayer queuePlayer() {PairedService s=current;return s==null?null:s.queuePlayer;}
     static boolean queuePlay(String key) {PairedService s=current;if(s==null||s.queuePlayer==null)return false;s.main.post(()->s.queuePlayer.start(key));return true;}
     /** A reaction sent for you (the shared queue's 👍 on a song that joined), only when connected; a failure is just noted. */
     static void reactQuietly(String chat,String messageId,String emoji) {PairedService s=current;if(s==null||!s.ready)return;JSONObject c=s.store.chat(chat);if(c==null)return;

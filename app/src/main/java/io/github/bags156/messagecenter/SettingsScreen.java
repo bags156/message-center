@@ -314,6 +314,7 @@ final class SettingsScreen {
             LinearLayout about=settingsGroup(content,"About");
             settingRow(about,R.drawable.ic_info,0xff64748b,"Message Center","Connects this phone directly to Google. Older history loads in pages and may be incomplete.",BuildConfig.VERSION_NAME,null);
             settingRow(about,R.drawable.ic_bug,0xffef4444,"Report a problem","Makes a file with what went wrong for you to send",null,()->reportProblem(""));
+            settingRow(about,R.drawable.ic_music_note,0xffa855f7,"Test the shared queue","Made-up friends send songs, and it checks the queue plays them right",null,this::queueTest);
             settingRow(about,R.drawable.ic_bolt,0xfff59e0b,"Processor use","Which parts of the app have used the processor since it started",null,this::processorUse);
             settingRow(about,R.drawable.ic_download,0xff22c55e,"Updates on GitHub",null,null,()->host.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/bags156/message-center/releases"))));
             break;}
@@ -354,6 +355,22 @@ final class SettingsScreen {
         TextView line=host.text(sub==null?"":sub,13,host.muted,false);line.setPadding(0,host.dp(2),0,0);line.setVisibility(sub==null?View.GONE:View.VISIBLE);line.setMaxLines(4);line.setEllipsize(TextUtils.TruncateAt.END);texts.addView(line);
         r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));lineOut[0]=line;return r;}
     /** A setting: a colored icon, its name, an optional line under it, and its current value with a › when tapping it changes it. Returns the line so it can update. */
+    /** The shared queue's test: made-up friends in a pretend chat, real songs in your music app (QueueTest). */
+    private void queueTest(){QueueTest t=QueueTest.current();if(t!=null){queueTestProgress(t,false);return;}
+        if(SharedQueue.player(host)==null){host.toast("Install a music app (like YouTube Music) first.");return;}
+        String app=SharedQueue.playerName(host);LinearLayout content=host.vertical();content.setPadding(host.dp(24),host.dp(8),host.dp(24),0);
+        content.addView(host.text("Made-up friends send 4 song links into a pretend group chat. Nothing is sent to anyone. The queue plays them in "+app+" for real, and the test lets a song end, skips one, and plays one of its own, checking each part. It takes about 2 minutes, with sound.\n\nFirst, play any song in "+app+".",15,host.ink,false));
+        android.widget.CheckBox lock=new android.widget.CheckBox(host);lock.setText("Also check with the phone locked (you'll be asked to lock it)");lock.setTextColor(host.ink);content.addView(lock);
+        if(!SharedQueue.chat(host).isEmpty())content.addView(host.text("This turns off the shared queue that's on in your chat.",13,host.muted,false));
+        new AlertDialog.Builder(host).setTitle("Test the shared queue").setView(content).setNegativeButton("Cancel",null).setPositiveButton("Start",(d,w)->queueTestProgress(null,lock.isChecked())).show();}
+    private void queueTestProgress(QueueTest running,boolean withLock){TextView out=host.text("Starting\u2026",15,host.ink,false);out.setPadding(host.dp(24),host.dp(8),host.dp(24),host.dp(8));out.setTextIsSelectable(true);out.setLineSpacing(0,1.2f);
+        ScrollView sc=new ScrollView(host);sc.addView(out);
+        AlertDialog d=new AlertDialog.Builder(host).setTitle("Shared queue test").setView(sc).setNegativeButton("Close",null).setNeutralButton("Stop test",null).create();
+        QueueTest.Listener l=(text,done)->{out.setText(text.isEmpty()?"Starting\u2026":text);sc.post(()->sc.fullScroll(View.FOCUS_DOWN));android.widget.Button b=d.getButton(AlertDialog.BUTTON_NEUTRAL);if(b!=null&&done)b.setVisibility(View.GONE);};
+        d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{QueueTest t=QueueTest.current();if(t!=null)t.stop();}));
+        d.setOnDismissListener(x->{QueueTest t=QueueTest.current();if(t!=null)t.listen(null);});
+        d.show();
+        if(running!=null)running.listen(l);else QueueTest.begin(host,withLock,l);}
     TextView settingRow(LinearLayout group,int icon,int color,String title,String sub,String value,Runnable tap){TextView[] line=new TextView[1];LinearLayout r=settingLine(icon,color,title,sub,line);
         // A long value ("Name and message") goes under the name, so the name isn't squeezed onto two lines.
         boolean below=value!=null&&value.length()>14;
