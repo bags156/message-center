@@ -57,6 +57,7 @@ final class SharedQueuePlayer {
     private final Runnable verify = this::verify;
     private final Runnable early = this::early;
     private String earlyId = "";
+    private String beforeId = ""; // the song before the one playing, to tell the app's previous button from a skip
     // A song that couldn't start by itself: it waits for a tap on its notification, or for you to unlock.
     private boolean awaiting;
     private BroadcastReceiver unlocked;
@@ -95,7 +96,7 @@ final class SharedQueuePlayer {
         if (sessions != null && msm != null) try { msm.removeOnActiveSessionsChangedListener(sessions); } catch (RuntimeException ignored) {}
         sessions = null;
         if (yt != null) yt.unregisterCallback(callback);
-        yt = null; id = ""; startingKey = ""; main.removeCallbacks(verify); main.removeCallbacks(early);
+        yt = null; id = ""; beforeId = ""; startingKey = ""; main.removeCallbacks(verify); main.removeCallbacks(early);
         stopWaiting();
     }
 
@@ -159,6 +160,8 @@ final class SharedQueuePlayer {
         float prevSpeed = speed;
         boolean prevPlaying = playing;
         read();
+        // Between songs the app can briefly name none: keep the last one, so the real change still counts.
+        if (id.isEmpty() && !prevId.isEmpty()) { id = prevId; title = prevTitle; if (dur <= 0) dur = prevDur; }
         if (id.equals(nearEndId) && pos > 5_000 && !SharedQueue.endedNaturally(pos, posAt, speed, playing, dur, now)) nearEndId = ""; // went back in the song
         if (!startingKey.isEmpty()) { if (startedRight()) confirmed(); return; }
         PlaybackState st = yt == null ? null : yt.getPlaybackState();
@@ -168,15 +171,22 @@ final class SharedQueuePlayer {
         boolean changed = !prevId.isEmpty() && !id.equals(prevId);
         if (!changed && !stopped && !atEnd) return;
         JSONObject ours = SharedQueue.playing(c);
-        // Still our song under another ID (YouTube Music swaps a music video for the song's audio as it plays): nothing changed.
-        if (ours != null && changed && is(ours, id, title)) { Diagnostics.note("Shared queue: the app changed the song's ID; still the same song"); return; }
+        // Still the same song under another ID (YouTube Music swaps a music video for the song's audio as it plays): nothing changed.
+        if (changed && ((ours != null && is(ours, id, title)) || (!prevTitle.isEmpty() && MusicLinks.sameName(title, prevTitle)))) { Diagnostics.note("Shared queue: the app changed the song's ID; still the same song"); return; }
         boolean ended = atEnd || prevId.equals(nearEndId) || SharedQueue.endedNaturally(prevPos, prevAt, prevSpeed, prevPlaying, prevDur, now);
         nearEndId = "";
+        // Back to the song before (the app's previous button): yours to hear again, so the queue doesn't jump in.
+        boolean back = changed && id.equals(beforeId);
+        if (changed) beforeId = prevId;
         if (ours != null && is(ours, prevId, prevTitle)) {
             Diagnostics.note("Shared queue: a queued song " + (ended ? "ended" : "was skipped in the app"));
             SharedQueue.set(c, ours.optString("key"), ended ? SharedQueue.PLAYED : SharedQueue.SKIPPED);
+            if (!back) playNext();
+        } else if (ended || (changed && !back)) {
+            // A song ended, or you skipped ahead in the app: with songs waiting, the queue's next one plays instead of the app's.
+            if (!ended && SharedQueue.next(c) != null && !SharedQueue.paused(c)) Diagnostics.note("Shared queue: skipped in the app; playing the next queued song");
             playNext();
-        } else if (ended) playNext();
+        }
     }
 
     /** Starts the next song waiting, unless the queue is paused. */
