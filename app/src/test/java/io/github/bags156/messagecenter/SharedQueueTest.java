@@ -147,4 +147,13 @@ public class SharedQueueTest {
         JSONObject fourth = new JSONObject().put("key", "5").put("video", "x").put("state", SharedQueue.WAITING);
         assertEquals(SharedQueue.QUEUED, SharedQueue.repeatOf(items, fourth, now));
     }
+
+    @Test public void startsTheNextSongJustBeforeTheEnd() {
+        // 3:00 song, 2:50 in as of 1s ago, playing: 9s left, so 8.9s from now.
+        assertEquals(8_900, SharedQueue.earlyDelay(170_000, 1_000, 1f, true, 180_000, 2_000, 100));
+        assertEquals(-1, SharedQueue.earlyDelay(170_000, 1_000, 1f, false, 180_000, 2_000, 100)); // paused
+        assertEquals(-1, SharedQueue.earlyDelay(179_950, 1_000, 1f, true, 180_000, 1_000, 100)); // already past
+        assertEquals(-1, SharedQueue.earlyDelay(10_000, 1_000, 1f, true, 0, 1_000, 100)); // no length
+        assertEquals(4_950, SharedQueue.earlyDelay(170_000, 1_000, 2f, true, 180_000, 1_000, 100)); // double speed
+    }
 }
