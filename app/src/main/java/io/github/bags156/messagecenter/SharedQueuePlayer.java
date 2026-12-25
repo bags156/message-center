@@ -59,6 +59,13 @@ final class SharedQueuePlayer {
     private final Runnable early = this::early;
     private String earlyId = "";
     private String beforeId = ""; // the song before the one playing, to tell the app's previous button from a skip
+    // Whether the position the app reports belongs to the song now playing. Right after a change the app can
+    // still report the last song's position (near its end), which made a song that had just started look ended.
+    private String freshId = "";
+    private long idAt, settleUntil;
+    private boolean posFresh;
+    private String settleId = "", settleTitle = "", confirmedId = "";
+    private final Runnable settled = this::settled;
     // The app's own next song (when it shares its list), and whether it said it was skipping (1 ahead, -1 back) since the last song.
     private boolean nextKnown;
     private String nextId = "", nextTitle = "";
@@ -108,7 +115,7 @@ final class SharedQueuePlayer {
         if (sessions != null && msm != null) try { msm.removeOnActiveSessionsChangedListener(sessions); } catch (RuntimeException ignored) {}
         sessions = null;
         if (yt != null) yt.unregisterCallback(callback);
-        yt = null; id = ""; beforeId = ""; startingKey = ""; main.removeCallbacks(verify); main.removeCallbacks(early);
+        yt = null; id = ""; beforeId = ""; freshId = ""; posFresh = false; settleUntil = 0; startingKey = ""; main.removeCallbacks(verify); main.removeCallbacks(early); main.removeCallbacks(settled);
         stopWaiting();
     }
 
@@ -129,8 +136,11 @@ final class SharedQueuePlayer {
         id = md == null ? "" : text(md, MediaMetadata.METADATA_KEY_MEDIA_ID);
         title = md == null ? "" : text(md, MediaMetadata.METADATA_KEY_TITLE);
         dur = md == null ? 0 : md.getLong(MediaMetadata.METADATA_KEY_DURATION);
+        if (!id.isEmpty() && !id.equals(freshId)) { freshId = id; idAt = SystemClock.elapsedRealtime(); posFresh = false; }
         if (st != null) {
             pos = st.getPosition(); posAt = st.getLastPositionUpdateTime(); speed = st.getPlaybackSpeed(); playing = st.getState() == PlaybackState.STATE_PLAYING;
+            // A position counts once it was reported after this song appeared (or just before, near its start).
+            if (!posFresh && (posAt >= idAt || (pos < 10_000 && posAt >= idAt - 3_000))) posFresh = true;
             if (st.getState() == PlaybackState.STATE_SKIPPING_TO_NEXT) skipping = 1;
             else if (st.getState() == PlaybackState.STATE_SKIPPING_TO_PREVIOUS) skipping = -1;
         }
@@ -164,7 +174,11 @@ final class SharedQueuePlayer {
         main.removeCallbacks(early);
         earlyId = "";
         if (yt == null || !startingKey.isEmpty() || SharedQueue.paused(c) || SharedQueue.next(c) == null) return;
-        long wait = SharedQueue.earlyDelay(pos, posAt, speed, playing, dur, SystemClock.elapsedRealtime(), SharedQueue.EARLY_MS);
+        // Without a position for this song yet: one the queue just started began when it appeared.
+        boolean ourStart = !posFresh && !id.isEmpty() && id.equals(confirmedId);
+        if (!posFresh && !ourStart) return;
+        long wait = ourStart ? SharedQueue.earlyDelay(0, idAt, speed, playing, dur, SystemClock.elapsedRealtime(), SharedQueue.EARLY_MS)
+            : SharedQueue.earlyDelay(pos, posAt, speed, playing, dur, SystemClock.elapsedRealtime(), SharedQueue.EARLY_MS);
         if (wait < 0) return;
         earlyId = id;
         main.postDelayed(early, wait);
@@ -174,7 +188,10 @@ final class SharedQueuePlayer {
         String was = earlyId;
         read(); // reschedules if anything changed
         if (!was.equals(id) || !startingKey.isEmpty()) return;
-        long wait = SharedQueue.earlyDelay(pos, posAt, speed, playing, dur, SystemClock.elapsedRealtime(), SharedQueue.EARLY_MS);
+        boolean ourStart = !posFresh && id.equals(confirmedId);
+        if (!posFresh && !ourStart) return;
+        long wait = ourStart ? SharedQueue.earlyDelay(0, idAt, speed, playing, dur, SystemClock.elapsedRealtime(), SharedQueue.EARLY_MS)
+            : SharedQueue.earlyDelay(pos, posAt, speed, playing, dur, SystemClock.elapsedRealtime(), SharedQueue.EARLY_MS);
         if (wait > 400) return; // it moved (a seek): the new time is already scheduled
         main.removeCallbacks(early);
         if (SharedQueue.paused(c) || SharedQueue.next(c) == null) return;
@@ -188,28 +205,39 @@ final class SharedQueuePlayer {
     /** The app changed song or stopped: if a song ended (or a queued one was skipped), start the next one waiting. */
     private void seen() {
         long now = SystemClock.elapsedRealtime();
-        if (!id.isEmpty() && SharedQueue.endedNaturally(pos, posAt, speed, playing, dur, now)) nearEndId = id;
+        if (!id.isEmpty() && posFresh && SharedQueue.endedNaturally(pos, posAt, speed, playing, dur, now)) nearEndId = id;
         String prevId = id, prevTitle = title, prevNextId = nextId, prevNextTitle = nextTitle;
-        boolean prevNextKnown = nextKnown;
+        boolean prevNextKnown = nextKnown, prevFresh = posFresh;
+        long prevIdAt = idAt;
         long prevDur = dur, prevPos = pos, prevAt = posAt;
         float prevSpeed = speed;
         boolean prevPlaying = playing;
         read();
         // Between songs the app can briefly name none: keep the last one, so the real change still counts.
         if (id.isEmpty() && !prevId.isEmpty()) { id = prevId; title = prevTitle; if (dur <= 0) dur = prevDur; }
-        if (id.equals(nearEndId) && pos > 5_000 && !SharedQueue.endedNaturally(pos, posAt, speed, playing, dur, now)) nearEndId = ""; // went back in the song
+        if (id.equals(nearEndId) && posFresh && pos > 5_000 && !SharedQueue.endedNaturally(pos, posAt, speed, playing, dur, now)) nearEndId = ""; // went back in the song
         if (!startingKey.isEmpty()) { if (startedRight()) confirmed(); return; }
-        PlaybackState st = yt == null ? null : yt.getPlaybackState();
-        boolean stopped = prevPlaying && st != null && (st.getState() == PlaybackState.STATE_STOPPED || st.getState() == PlaybackState.STATE_NONE);
-        // Paused at the very end (autoplay off): that song ended too.
-        boolean atEnd = prevPlaying && !playing && !stopped && id.equals(prevId) && dur > 0 && (pos >= dur - 3_000 || id.equals(nearEndId));
+        // Stopped or paused at the very end (autoplay off): that song ended. (A stop anywhere else, like the
+        // app switching songs, isn't an end.)
+        boolean atEnd = prevPlaying && !playing && id.equals(prevId) && posFresh && dur > 0 && (pos >= dur - 3_000 || id.equals(nearEndId));
         boolean changed = !prevId.isEmpty() && !id.equals(prevId);
-        if (!changed && !stopped && !atEnd) return;
+        if (!changed && !atEnd) return;
         JSONObject ours = SharedQueue.playing(c);
         // Still the same song under another ID (YouTube Music swaps a music video for the song's audio as it plays): nothing changed.
-        if (changed && ((ours != null && is(ours, id, title)) || (!prevTitle.isEmpty() && MusicLinks.sameName(title, prevTitle)))) { Diagnostics.note("Shared queue: the app changed the song's ID; still the same song"); return; }
-        boolean ended = atEnd || prevId.equals(nearEndId) || SharedQueue.endedNaturally(prevPos, prevAt, prevSpeed, prevPlaying, prevDur, now);
+        if (changed && ((ours != null && is(ours, id, title)) || (!prevTitle.isEmpty() && MusicLinks.sameName(title, prevTitle)))) {
+            freshId = id; idAt = prevIdAt; posFresh = prevFresh; // the same song: its position still counts
+            if (prevId.equals(confirmedId)) confirmedId = id;
+            Diagnostics.note("Shared queue: the app changed the song's ID; still the same song");
+            return;
+        }
+        // Just after a queued song started, the app can still be settling (other names, a stop): checked again when that's over.
+        if (now < settleUntil) { Diagnostics.note("Shared queue: a change just after a song started; checking again in a moment"); return; }
+        boolean ended = atEnd || prevId.equals(nearEndId) || (prevFresh && SharedQueue.endedNaturally(prevPos, prevAt, prevSpeed, prevPlaying, prevDur, now));
+        if (ended && prevDur > 30_000 && now - prevIdAt < 15_000) ended = false; // a song can't end seconds after it started
+        // No position for it (the app never reported one): it ended if it was on for about its whole length.
+        if (!ended && !prevFresh && prevDur > 0 && now - prevIdAt >= prevDur - 20_000) ended = true;
         nearEndId = "";
+        long secs = (now - prevIdAt) / 1000;
         // How the song changed, if it didn't end: back (the previous button), ahead (skip: the app's next
         // song, or it said it was skipping), or a song you picked yourself (anything else, when the app
         // shares its list; without the list, a change counts as a skip).
@@ -227,7 +255,7 @@ final class SharedQueuePlayer {
                 Diagnostics.note("Shared queue: you played a song of your own over a queued one; the queue picks up after it");
                 return;
             }
-            Diagnostics.note("Shared queue: a queued song " + (ended ? "ended" : "was skipped in the app"));
+            Diagnostics.note("Shared queue: a queued song " + (ended ? "ended" : back ? "was left with the previous button" : "was skipped in the app") + " after " + secs + " s");
             SharedQueue.set(c, ours.optString("key"), ended ? SharedQueue.PLAYED : SharedQueue.SKIPPED);
             if (!back) playNext();
         } else if (picked) {
@@ -429,6 +457,16 @@ final class SharedQueuePlayer {
         if (app != null && !byTap) SharedQueue.setMethod(c, app, startingMethod);
         Diagnostics.note("Shared queue: a song started (" + (byTap ? "after a tap or unlock" : startingMethod) + ")");
         startingKey = "";
+        settleUntil = SystemClock.elapsedRealtime() + 2_500; settleId = id; settleTitle = title; confirmedId = id;
+        main.removeCallbacks(settled); main.postDelayed(settled, 2_600);
         scheduleEarly();
+    }
+
+    /** After a song's start settled: if the app moved off it meanwhile, handle that now, as a change from it. */
+    private void settled() {
+        settleUntil = 0;
+        if (yt == null || !startingKey.isEmpty() || settleId.isEmpty()) return;
+        id = settleId; title = settleTitle; settleId = "";
+        seen();
     }
 }
