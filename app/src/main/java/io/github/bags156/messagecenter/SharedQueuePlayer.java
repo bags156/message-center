@@ -70,6 +70,17 @@ final class SharedQueuePlayer {
     private boolean nextKnown;
     private String nextId = "", nextTitle = "";
     private int skipping;
+    private long skipAt;
+    private String skipFrom = "";
+    /** The app said it was skipping ahead but stayed on the same song (nothing next in its own list): the queue goes next. */
+    private final Runnable nothingNext = () -> {
+        if (yt == null || !startingKey.isEmpty() || skipping != 1 || !skipFrom.equals(id)) return;
+        skipping = 0;
+        Diagnostics.note("Shared queue: a skip in the app didn't change the song; playing the next queued song");
+        JSONObject ours = SharedQueue.playing(c);
+        if (ours != null && is(ours, id, title)) SharedQueue.set(c, ours.optString("key"), SharedQueue.SKIPPED);
+        playNext();
+    };
     // A song that couldn't start by itself: it waits for a tap on its notification, or for you to unlock.
     private boolean awaiting;
     private BroadcastReceiver unlocked;
@@ -129,7 +140,11 @@ final class SharedQueuePlayer {
         if (found != null && yt != null && found.getSessionToken().equals(yt.getSessionToken())) return;
         if (yt != null) yt.unregisterCallback(callback);
         yt = found;
-        if (yt != null) { yt.registerCallback(callback, main); read(); if (!startingKey.isEmpty() && startedRight()) confirmed(); }
+        if (yt == null) return;
+        yt.registerCallback(callback, main);
+        // The app can switch to another session as it changes songs (a skip did): judged like any change, so it isn't missed.
+        if (!id.isEmpty()) { Diagnostics.note("Shared queue: the music app switched sessions"); seen(); }
+        else { read(); if (!startingKey.isEmpty() && startedRight()) confirmed(); }
     }
 
     /** Notes what the app is playing, deciding nothing. */
@@ -144,7 +159,7 @@ final class SharedQueuePlayer {
             pos = st.getPosition(); posAt = st.getLastPositionUpdateTime(); speed = st.getPlaybackSpeed(); playing = st.getState() == PlaybackState.STATE_PLAYING;
             // A position counts once it was reported after this song appeared (or just before, near its start).
             if (!posFresh && (posAt >= idAt || (pos < 10_000 && posAt >= idAt - 3_000))) posFresh = true;
-            if (st.getState() == PlaybackState.STATE_SKIPPING_TO_NEXT) skipping = 1;
+            if (st.getState() == PlaybackState.STATE_SKIPPING_TO_NEXT) { if (skipping != 1) { skipping = 1; skipAt = SystemClock.elapsedRealtime(); skipFrom = id; main.removeCallbacks(nothingNext); main.postDelayed(nothingNext, 2_500); } }
             else if (st.getState() == PlaybackState.STATE_SKIPPING_TO_PREVIOUS) skipping = -1;
         }
         // What the app has next in its own list, when it shares that list: tells a skip (to that song) from a song you picked.
@@ -228,7 +243,7 @@ final class SharedQueuePlayer {
         JSONObject ours = SharedQueue.playing(c);
         // Still the same song under another ID (YouTube Music swaps a music video for the song's audio as it plays): nothing changed.
         if (changed && ((ours != null && is(ours, id, title)) || (!prevTitle.isEmpty() && MusicLinks.sameName(title, prevTitle)))) {
-            freshId = id; idAt = prevIdAt; posFresh = prevFresh; // the same song: its position still counts
+            freshId = id; if (prevIdAt > 0) idAt = prevIdAt; posFresh = prevFresh; // the same song: its position still counts
             if (prevId.equals(confirmedId)) confirmedId = id;
             Diagnostics.note("Shared queue: the app changed the song's ID; still the same song");
             return;
@@ -236,11 +251,11 @@ final class SharedQueuePlayer {
         // Just after a queued song started, the app can still be settling (other names, a stop): checked again when that's over.
         if (now < settleUntil) { Diagnostics.note("Shared queue: a change just after a song started; checking again in a moment"); return; }
         boolean ended = atEnd || prevId.equals(nearEndId) || (prevFresh && SharedQueue.endedNaturally(prevPos, prevAt, prevSpeed, prevPlaying, prevDur, now));
-        if (ended && prevDur > 30_000 && now - prevIdAt < 15_000) ended = false; // a song can't end seconds after it started
+        if (ended && prevDur > 30_000 && prevIdAt > 0 && now - prevIdAt < 15_000) ended = false; // a song can't end seconds after it started
         // No position for it (the app never reported one): it ended if it was on for about its whole length.
-        if (!ended && !prevFresh && prevDur > 0 && now - prevIdAt >= prevDur - 20_000) ended = true;
+        if (!ended && !prevFresh && prevIdAt > 0 && prevDur > 0 && now - prevIdAt >= prevDur - 20_000) ended = true;
         nearEndId = "";
-        long secs = (now - prevIdAt) / 1000;
+        long secs = prevIdAt > 0 ? (now - prevIdAt) / 1000 : -1;
         // How the song changed, if it didn't end: back (the previous button), ahead (skip: the app's next
         // song, or it said it was skipping), or a song you picked yourself (anything else, when the app
         // shares its list; without the list, a change counts as a skip).

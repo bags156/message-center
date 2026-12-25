@@ -1,4 +1,7 @@
-# Message Center 1.5.181
+# Message Center 1.5.182
 
-Shared queue fix, found by the queue test: songs sent as YouTube links.
-- A YouTube video's name ("Rick Astley - Never Gonna Give You Up (Official Music Video)") didn't match the name YouTube Music shows for the song ("Never Gonna Give You Up"), so the queue thought the song hadn't started. It kept retrying, which also got in the way of the next steps (skipping, a song you pick, the locked check). Now those names match. A different version (live, remix) still doesn't.
+Shared queue fixes, from your test report:
+- Skips were being missed. YouTube Music sometimes switches to a new player session as it changes songs, and the queue quietly picked up the new session without noticing the song had changed. That change now counts like any other, so a skip plays the next queued song.
+- If you press Next and YouTube Music has nothing up next yet, so the song doesn't change, the queue plays its next song.
+- Fixed a song being counted as finished because of a timing mix-up. That's what made the queue jump over a song you picked.
+- The queue test now waits a few seconds before skipping, like a person would. When a step fails, it shows what the queue noticed underneath it, so a screenshot is enough.

@@ -36,7 +36,12 @@ final class Diagnostics {
     }
 
     /** Adds a line to the journal (kept to the last few hundred). */
+    /** Something that wants to see notes as they're made (the queue test shows the queue's own on a failed step). */
+    static volatile java.util.function.Consumer<String> watcher;
+
     static synchronized void note(String line) {
+        java.util.function.Consumer<String> w = watcher;
+        if (w != null) try { w.accept(line); } catch (RuntimeException ignored) {}
         Context c = app; if (c == null) return;
         try {
             File f = new File(c.getFilesDir(), "diagnostics.txt");

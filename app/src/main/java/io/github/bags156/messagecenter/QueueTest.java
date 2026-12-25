@@ -51,6 +51,9 @@ final class QueueTest {
     private MediaController app;
     private String player = "your music app";
 
+    // The queue's own notes during the step, shown under a step that fails (no song names in them).
+    private final List<String> noted = new ArrayList<>();
+
     private QueueTest(Context c, boolean withLock) { this.c = c.getApplicationContext(); this.withLock = withLock; }
 
     static QueueTest current() { return running != null && !running.done ? running : null; }
@@ -61,6 +64,7 @@ final class QueueTest {
         QueueTest t = new QueueTest(c, withLock);
         running = t;
         t.listener = l;
+        Diagnostics.watcher = line -> { if (line.startsWith("Shared queue: ")) t.main.post(() -> { t.noted.add(line.substring(14)); while (t.noted.size() > 4) t.noted.remove(0); }); };
         t.setUp();
         return t;
     }
@@ -143,7 +147,7 @@ final class QueueTest {
     private void skipStep() {
         step("Another friend sends a song, then skipping in " + player);
         send(3);
-        waitFor(() -> waiting() >= 2, 25_000, joined -> {
+        waitFor(() -> waiting() >= 2, 25_000, joined -> main.postDelayed(() -> {
             JSONObject before = heardNow();
             if (before == null) { fail("Nothing from the queue was playing to skip"); pickStep(); return; }
             String key = before.optString("key");
@@ -154,7 +158,7 @@ final class QueueTest {
                 else fail("After a skip, " + player + " didn't play the next queued song");
                 pickStep();
             });
-        });
+        }, 8_000));
     }
 
     private void pickStep() {
@@ -192,6 +196,7 @@ final class QueueTest {
         if (done) return;
         done = true;
         main.removeCallbacksAndMessages(null);
+        Diagnostics.watcher = null;
         if (app != null) try { app.getTransportControls().pause(); } catch (RuntimeException ignored) {}
         if (CHAT.equals(SharedQueue.chat(c))) SharedQueue.stop(c);
         now = "";
@@ -268,9 +273,15 @@ final class QueueTest {
         main.postDelayed(poll[0], POLL_MS);
     }
 
-    private void step(String what) { now = what; tell(); }
+    private void step(String what) { now = what; noted.clear(); tell(); }
     private void pass(String what) { passed++; line("\u2713 " + what); }
-    private void fail(String what) { failed++; line("\u2717 " + what); }
+    private void fail(String what) {
+        failed++;
+        String saw = noted.isEmpty() ? "noticed nothing" : String.join("; ", noted);
+        line("\u2717 " + what);
+        lines.add("    (the queue: " + saw + ")");
+        tell();
+    }
     private void line(String what) {
         lines.add(what); now = "";
         Diagnostics.note("Queue test: " + (what.startsWith("\u2713") ? "pass" : what.startsWith("\u2717") ? "FAIL" : "note") + " " + label(what));
