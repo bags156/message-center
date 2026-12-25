@@ -72,15 +72,17 @@ final class SharedQueuePlayer {
     private int skipping;
     private long skipAt;
     private String skipFrom = "";
+    private final Runnable nothingNext = this::nothingNext;
+
     /** The app said it was skipping ahead but stayed on the same song (nothing next in its own list): the queue goes next. */
-    private final Runnable nothingNext = () -> {
+    private void nothingNext() {
         if (yt == null || !startingKey.isEmpty() || skipping != 1 || !skipFrom.equals(id)) return;
         skipping = 0;
         Diagnostics.note("Shared queue: a skip in the app didn't change the song; playing the next queued song");
         JSONObject ours = SharedQueue.playing(c);
         if (ours != null && is(ours, id, title)) SharedQueue.set(c, ours.optString("key"), SharedQueue.SKIPPED);
         playNext();
-    };
+    }
     // A song that couldn't start by itself: it waits for a tap on its notification, or for you to unlock.
     private boolean awaiting;
     private BroadcastReceiver unlocked;
