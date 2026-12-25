@@ -88,11 +88,13 @@ final class SharedQueue {
         "Queue's open! Drop any song link in here (Spotify, Apple Music, YouTube, whatever) and it'll play next. Text /queue to see what's up.",
         "Queue's open! Send me any song link (Spotify, Apple Music, YouTube, whatever) and it'll play next. Text /queue to see what's up.",
         "Queue's open! Drop any song link in here (Spotify, Apple Music, YouTube, whatever) and it'll play next. Curious what's left in the queue? Send /queue.",
-        "Queue's open! Send me any song link (Spotify, Apple Music, YouTube, whatever) and it'll play next. Curious what's left in the queue? Send /queue."));
+        "Queue's open! Send me any song link (Spotify, Apple Music, YouTube, whatever) and it'll play next. Curious what's left in the queue? Send /queue.",
+        "Queue's open! Drop any song link in here (Spotify, Apple Music, YouTube, whatever) and it'll play next. Send /queue to see what's left, or /help for more.",
+        "Queue's open! Send me any song link (Spotify, Apple Music, YouTube, whatever) and it'll play next. Send /queue to see what's left, or /help for more."));
     static String defaultMessage(boolean on, boolean group) {
         if (!on) return "Queue's closed. Thanks for the songs!";
-        return group ? "Queue's open! Drop any song link in here (Spotify, Apple Music, YouTube, whatever) and it'll play next. Send /queue to see what's left, or /help for more."
-            : "Queue's open! Send me any song link (Spotify, Apple Music, YouTube, whatever) and it'll play next. Send /queue to see what's left, or /help for more.";
+        return group ? "Queue's open! Drop any song link in here (Spotify, Apple Music, YouTube, whatever) and it'll play next. Send /help to see all the commands."
+            : "Queue's open! Send me any song link (Spotify, Apple Music, YouTube, whatever) and it'll play next. Send /help to see all the commands.";
     }
     /** Keeps your wording for next time (back to the default if you put it back). */
     static void keepMessage(Context c, boolean on, boolean group, String text) {
