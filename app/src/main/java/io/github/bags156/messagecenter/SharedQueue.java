@@ -434,8 +434,8 @@ final class SharedQueue {
     }
 
     /**
-     * "/remove" as a reply to one song's message: only whoever sent that song can take it out (still to
-     * play: out of the queue; playing: skipped).
+     * "/remove" as a reply to one song's message: only whoever sent that song can take it out, and only
+     * while it's still to play (once it's playing, it's too late: it plays through).
      */
     static String removeReplied(Context c, String target, boolean mine, String pid) {
         List<JSONObject> songs = new ArrayList<>();
@@ -446,15 +446,14 @@ final class SharedQueue {
             String by = first.optBoolean("mine") ? "" : first.optString("by");
             return "Only " + (by.isEmpty() ? "the person who sent it" : by) + " can take that one out.";
         }
-        boolean took = false, skipped = false;
+        boolean took = false, playing = false;
         for (JSONObject o : songs) {
             String st = o.optString("state");
             if (WAITING.equals(st) || FINDING.equals(st)) { remove(c, o.optString("key")); took = true; }
-            else if (PLAYING.equals(st)) { setWhy(c, o.optString("key"), SKIPPED, "removed"); PairedService.queueSkip(); skipped = true; }
+            else if (PLAYING.equals(st)) playing = true;
         }
-        Diagnostics.note("Shared queue: someone took back a song they replied to" + (skipped ? " (it was playing)" : ""));
-        if (skipped) return "Skipped " + label(first) + ".";
-        if (took) return "Took out " + label(first) + ".";
+        if (took) { Diagnostics.note("Shared queue: someone took back a song they replied to"); return "Took out " + label(first) + "."; }
+        if (playing) return "Too late, that one's already playing.";
         return PLAYED.equals(first.optString("state")) ? "That one already played." : "That one's already out of the queue.";
     }
 
