@@ -119,7 +119,7 @@ final class SharedQueuePlayer {
     /** Extra notes while the queue test runs (numbers and states only, no song names). */
     private static void detail(String what) { if (QueueTest.current() != null) Diagnostics.note("Shared queue: [detail] " + what); }
 
-    private boolean sameId(MediaMetadata md) { CharSequence v = md.getText(MediaMetadata.METADATA_KEY_MEDIA_ID); return v != null && v.toString().trim().equals(id); }
+    private boolean sameId(MediaMetadata md) { return songKey(md).equals(id); }
 
     /** The queue changed (on, off, a song joined): watch the music app while it's on. */
     void check() {
@@ -181,8 +181,8 @@ final class SharedQueuePlayer {
     private void read() {
         MediaMetadata md = yt == null ? null : yt.getMetadata();
         PlaybackState st = yt == null ? null : yt.getPlaybackState();
-        id = md == null ? "" : text(md, MediaMetadata.METADATA_KEY_MEDIA_ID);
         title = md == null ? "" : text(md, MediaMetadata.METADATA_KEY_TITLE);
+        id = songKey(md);
         dur = md == null ? 0 : md.getLong(MediaMetadata.METADATA_KEY_DURATION);
         if (!id.isEmpty() && !id.equals(freshId)) { freshId = id; idAt = SystemClock.elapsedRealtime(); posFresh = false; }
         if (st != null) {
@@ -201,11 +201,13 @@ final class SharedQueuePlayer {
                 for (int i = 0; i < q.size(); i++) {
                     if (q.get(i).getQueueId() != active) continue;
                     nextKnown = i + 1 < q.size();
-                    if (nextKnown) {
-                        CharSequence t = q.get(i + 1).getDescription().getTitle();
-                        String m = q.get(i + 1).getDescription().getMediaId();
-                        nextTitle = t == null ? "" : t.toString().trim(); nextId = m == null ? "" : m;
+                    StringBuilder names = new StringBuilder();
+                    for (int j = i + 1; j < Math.min(q.size(), i + 6); j++) {
+                        CharSequence t = q.get(j).getDescription().getTitle();
+                        if (t != null) names.append(t.toString().trim()).append('\n');
+                        if (j == i + 1) { String m = q.get(j).getDescription().getMediaId(); nextId = m == null ? "" : m; }
                     }
+                    nextTitle = names.toString();
                     break;
                 }
             }
@@ -250,6 +252,26 @@ final class SharedQueuePlayer {
         nearEndId = id;
         playNext();
     }
+
+    /**
+     * Which song the app is playing: its media ID and its name together. YouTube Music can keep the same
+     * media ID from one song to the next (the test's play-by-play showed a skip and a picked song going by
+     * with no change in it), so the name has to count too. "" when the app names nothing.
+     */
+    static String songKey(MediaMetadata md) {
+        if (md == null) return "";
+        String media = text(md, MediaMetadata.METADATA_KEY_MEDIA_ID), name = text(md, MediaMetadata.METADATA_KEY_TITLE);
+        if (media.isEmpty() && name.isEmpty()) return "";
+        return media + "|" + MusicLinks.core(name, true);
+    }
+    /** Whether a song's name is among the app's upcoming songs (names, one per line). */
+    private static boolean upcoming(String names, String name) {
+        if (names.isEmpty() || name.isEmpty()) return false;
+        for (String n : names.split("\n")) if (!n.isEmpty() && MusicLinks.sameName(n, name)) return true;
+        return false;
+    }
+    /** The media ID part of a songKey. */
+    private static String mediaOf(String key) { int bar = key.indexOf('|'); return bar < 0 ? key : key.substring(0, bar); }
 
     private static String text(MediaMetadata md, String key) { CharSequence v = md.getText(key); return v == null ? "" : v.toString().trim(); }
 
@@ -297,7 +319,7 @@ final class SharedQueuePlayer {
         int skipped = skipping; skipping = 0;
         boolean back = changed && (skipped < 0 || id.equals(beforeId));
         boolean ahead = changed && !back && (skipped > 0 || !prevNextKnown
-            || (!prevNextId.isEmpty() && prevNextId.equals(id)) || (!prevNextTitle.isEmpty() && MusicLinks.sameName(prevNextTitle, title)));
+            || (!prevNextId.isEmpty() && prevNextId.equals(mediaOf(id))) || upcoming(prevNextTitle, title));
         boolean picked = changed && !back && !ahead && !ended;
         if (changed) beforeId = prevId;
         detail("change: queued song " + (ours == null ? "none" : is(ours, prevId, prevTitle) ? "was playing" : "not the one playing") + ", ended " + ended + " (fresh " + prevFresh + ", " + (prevIdAt > 0 ? (now - prevIdAt) / 1000 + " s in" : "start unknown") + ", length " + prevDur / 1000 + " s)"
@@ -503,8 +525,9 @@ final class SharedQueuePlayer {
     /** Whether the app's song (its ID, title) is this queued one. */
     private static boolean is(JSONObject item, String playingId, String playingTitle) {
         String video = item.optString("video"), name = item.optString("title"), track = SharedQueue.spotifyTrack(item.optString("play"));
-        if (!video.isEmpty() && video.equals(playingId)) return true;
-        if (!track.isEmpty() && playingId.contains(track)) return true;
+        String media = mediaOf(playingId);
+        if (!video.isEmpty() && video.equals(media)) return true;
+        if (!track.isEmpty() && media.contains(track)) return true;
         return SharedQueue.namesMatch(playingTitle, name);
     }
 

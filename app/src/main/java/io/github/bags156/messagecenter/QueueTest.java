@@ -155,12 +155,11 @@ final class QueueTest {
             JSONObject before = heardNow();
             if (before == null) { fail("Nothing from the queue was playing to skip"); pickStep(); return; }
             String key = before.optString("key");
-            MediaMetadata was = meta();
-            String wasId = was == null ? "" : text(was, MediaMetadata.METADATA_KEY_MEDIA_ID);
+            String wasId = SharedQueuePlayer.songKey(meta());
             boolean[] moved = {false};
             step("Your turn: press Next in " + player + " (its notification or the app) within 25 seconds");
             waitFor(() -> {
-                MediaMetadata m = meta(); String nowId = m == null ? "" : text(m, MediaMetadata.METADATA_KEY_MEDIA_ID);
+                String nowId = SharedQueuePlayer.songKey(meta());
                 if (!nowId.isEmpty() && !nowId.equals(wasId)) moved[0] = true;
                 JSONObject h = heardNow(); return h != null && !h.optString("key").equals(key);
             }, 25_000, ok -> {
