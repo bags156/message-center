@@ -144,8 +144,12 @@ final class QueueTest {
         });
     }
 
+    /**
+     * The skip is yours to do: Next pressed by the test itself went unanswered by YouTube Music (it may only
+     * take Next from its own buttons), and what matters is what happens when you press it.
+     */
     private void skipStep() {
-        step("Another friend sends a song, then skipping in " + player);
+        step("Another friend sends a song");
         send(3);
         waitFor(() -> waiting() >= 2, 25_000, joined -> main.postDelayed(() -> {
             JSONObject before = heardNow();
@@ -153,17 +157,20 @@ final class QueueTest {
             String key = before.optString("key");
             MediaMetadata was = meta();
             String wasId = was == null ? "" : text(was, MediaMetadata.METADATA_KEY_MEDIA_ID);
-            app.getTransportControls().skipToNext();
-            main.postDelayed(() -> { MediaMetadata m = meta(); String nowId = m == null ? "" : text(m, MediaMetadata.METADATA_KEY_MEDIA_ID);
-                noted.add(nowId.equals(wasId) ? player + " stayed on the same song after Next" : player + " moved to another song after Next");
-                Diagnostics.note("Queue test: note " + (nowId.equals(wasId) ? "the app stayed on the same song after Next" : "the app moved to another song after Next")); }, 4_000);
-            waitFor(() -> { JSONObject h = heardNow(); return h != null && !h.optString("key").equals(key); }, 20_000, ok -> {
+            boolean[] moved = {false};
+            step("Your turn: press Next in " + player + " (its notification or the app) within 25 seconds");
+            waitFor(() -> {
+                MediaMetadata m = meta(); String nowId = m == null ? "" : text(m, MediaMetadata.METADATA_KEY_MEDIA_ID);
+                if (!nowId.isEmpty() && !nowId.equals(wasId)) moved[0] = true;
+                JSONObject h = heardNow(); return h != null && !h.optString("key").equals(key);
+            }, 25_000, ok -> {
                 JSONObject b = SharedQueue.item(c, key);
-                if (ok) pass("Skipping played the next queued song" + (b != null && SharedQueue.SKIPPED.equals(b.optString("state")) ? "" : " (the skipped one shows as " + (b == null ? "gone" : b.optString("state")) + ")"));
-                else fail("After a skip, " + player + " didn't play the next queued song");
+                if (ok) pass("Pressing Next played the next queued song" + (b != null && SharedQueue.SKIPPED.equals(b.optString("state")) ? "" : " (the skipped one shows as " + (b == null ? "gone" : b.optString("state")) + ")"));
+                else if (moved[0]) fail(player + " moved on after Next, but the queue didn't put its next song on");
+                else fail(player + " stayed on the same song (if you pressed Next, it didn't move on)");
                 pickStep();
             });
-        }, 8_000));
+        }, 3_000));
     }
 
     private void pickStep() {

@@ -359,7 +359,7 @@ final class SettingsScreen {
     private void queueTest(){QueueTest t=QueueTest.current();if(t!=null){queueTestProgress(t,false);return;}
         if(SharedQueue.player(host)==null){host.toast("Install a music app (like YouTube Music) first.");return;}
         String app=SharedQueue.playerName(host);LinearLayout content=host.vertical();content.setPadding(host.dp(24),host.dp(8),host.dp(24),0);
-        content.addView(host.text("Made-up friends send 4 song links into a pretend group chat. Nothing is sent to anyone. The queue plays them in "+app+" for real, and the test lets a song end, skips one, and plays one of its own, checking each part. It takes about 2 minutes, with sound.\n\nFirst, play any song in "+app+".",15,host.ink,false));
+        content.addView(host.text("Made-up friends send 4 song links into a pretend group chat. Nothing is sent to anyone. The queue plays them in "+app+" for real, and the test lets a song end and plays one of its own, checking each part. Partway through, it asks you to press Next in "+app+" yourself. It takes about 2 minutes, with sound.\n\nFirst, play any song in "+app+".",15,host.ink,false));
         android.widget.CheckBox lock=new android.widget.CheckBox(host);lock.setText("Also check with the phone locked (you'll be asked to lock it)");lock.setTextColor(host.ink);content.addView(lock);
         if(!SharedQueue.chat(host).isEmpty())content.addView(host.text("This turns off the shared queue that's on in your chat.",13,host.muted,false));
         new AlertDialog.Builder(host).setTitle("Test the shared queue").setView(content).setNegativeButton("Cancel",null).setPositiveButton("Start",(d,w)->queueTestProgress(null,lock.isChecked())).show();}
