@@ -156,4 +156,15 @@ public class SharedQueueTest {
         assertEquals(-1, SharedQueue.earlyDelay(10_000, 1_000, 1f, true, 0, 1_000, 100)); // no length
         assertEquals(4_950, SharedQueue.earlyDelay(170_000, 1_000, 2f, true, 180_000, 1_000, 100)); // double speed
     }
+
+    @Test public void matchesAYouTubeVideosNameToTheSong() {
+        assertTrue(SharedQueue.namesMatch("Never Gonna Give You Up", "Rick Astley - Never Gonna Give You Up (Official Music Video)"));
+        assertTrue(SharedQueue.namesMatch("Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)", "Never Gonna Give You Up"));
+        assertTrue(SharedQueue.namesMatch("Mr. Brightside", "Mr. Brightside"));
+        assertTrue(SharedQueue.namesMatch("PSY - GANGNAM STYLE(\uac15\ub0a8\uc2a4\ud0c0\uc77c) M/V", "Gangnam Style"));
+        assertFalse(SharedQueue.namesMatch("Blinding Lights (Remix)", "Blinding Lights"));
+        assertFalse(SharedQueue.namesMatch("Mr. Brightside", "Blinding Lights"));
+        assertFalse(SharedQueue.namesMatch("Up", "Up All Night"));
+        assertFalse(SharedQueue.namesMatch("", "Up"));
+    }
 }

@@ -286,6 +286,21 @@ final class SharedQueue {
         for (JSONObject o : items) if (PLAYING.equals(o.optString("state"))) return ""; // something else is playing: not back to back
         return last != null && now - last.optLong("started") < JUST_MS && sameSong(last, song) ? JUST : "";
     }
+    /**
+     * Whether the name a music app shows is this song's name, allowing for a YouTube video's own naming:
+     * "Rick Astley - Never Gonna Give You Up (Official Music Video)" is "Never Gonna Give You Up". A
+     * different version ("Live", "Remix") still doesn't match.
+     */
+    static boolean namesMatch(String playing, String name) {
+        if (playing == null || name == null || playing.trim().isEmpty() || name.trim().isEmpty()) return false;
+        if (MusicLinks.sameName(playing, name)) return true;
+        if (!MusicLinks.versions(playing).equals(MusicLinks.versions(name))) return false;
+        for (String part : name.split("\\s+[-\u2013\u2014|]\\s+")) if (!part.equals(name) && MusicLinks.sameName(playing, part)) return true;
+        for (String part : playing.split("\\s+[-\u2013\u2014|]\\s+")) if (!part.equals(playing) && MusicLinks.sameName(part, name)) return true;
+        String a = MusicLinks.core(playing, true).replace(" ", ""), b = MusicLinks.core(name, true).replace(" ", "");
+        return a.length() >= 6 && b.length() >= 6 && (a.contains(b) || b.contains(a));
+    }
+
     /** The same song: the same link, the same song in your music app, or the same name and artist. */
     static boolean sameSong(JSONObject a, JSONObject b) {
         for (String f : new String[]{"url", "video", "play"}) { String x = a.optString(f); if (!x.isEmpty() && x.equals(b.optString(f))) return true; }

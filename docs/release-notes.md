@@ -1,11 +1,4 @@
-# Message Center 1.5.180
+# Message Center 1.5.181
 
-New: Settings › Test the shared queue.
-- Made-up friends (Dana, Riley, Rowan, Reese) send real song links into a pretend group chat. Nothing is sent to anyone. The queue plays them in YouTube Music for real while the test checks each part, one line at a time:
-  - songs from Spotify and YouTube links join
-  - the first song starts and keeps playing
-  - the next song starts as one ends, with nothing in between
-  - skipping plays the next queued song
-  - a song you play yourself keeps playing, and the queue picks up after it
-  - optionally, the next song still starts with the phone locked
-- It takes about 2 minutes. At the end, YouTube Music is paused and the test queue is cleared. The results also go into problem reports (without song names).
+Shared queue fix, found by the queue test: songs sent as YouTube links.
+- A YouTube video's name ("Rick Astley - Never Gonna Give You Up (Official Music Video)") didn't match the name YouTube Music shows for the song ("Never Gonna Give You Up"), so the queue thought the song hadn't started. It kept retrying, which also got in the way of the next steps (skipping, a song you pick, the locked check). Now those names match. A different version (live, remix) still doesn't.
