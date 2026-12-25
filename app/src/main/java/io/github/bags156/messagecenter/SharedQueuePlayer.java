@@ -446,7 +446,7 @@ final class SharedQueuePlayer {
         String video = item.optString("video"), name = item.optString("title"), track = SharedQueue.spotifyTrack(item.optString("play"));
         if (!video.isEmpty() && video.equals(playingId)) return true;
         if (!track.isEmpty() && playingId.contains(track)) return true;
-        return !name.isEmpty() && !playingTitle.isEmpty() && MusicLinks.sameName(playingTitle, name);
+        return SharedQueue.namesMatch(playingTitle, name);
     }
 
     private void confirmed() {

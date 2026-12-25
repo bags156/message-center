@@ -225,7 +225,7 @@ final class QueueTest {
         String id = text(md, MediaMetadata.METADATA_KEY_MEDIA_ID), title = text(md, MediaMetadata.METADATA_KEY_TITLE);
         for (JSONObject o : SharedQueue.items(c)) {
             String v = o.optString("video"), name = o.optString("title");
-            if ((!v.isEmpty() && v.equals(id)) || (!name.isEmpty() && !title.isEmpty() && MusicLinks.sameName(name, title))) return true;
+            if ((!v.isEmpty() && v.equals(id)) || SharedQueue.namesMatch(title, name)) return true;
         }
         return false;
     }
