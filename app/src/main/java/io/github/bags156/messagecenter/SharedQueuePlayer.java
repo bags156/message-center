@@ -12,6 +12,7 @@ import android.content.IntentFilter;
 import android.provider.Settings;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
+import android.media.session.MediaSession;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.net.Uri;
@@ -57,6 +58,11 @@ final class SharedQueuePlayer {
     private final Runnable verify = this::verify;
     private final Runnable early = this::early;
     private String earlyId = "";
+    private String beforeId = ""; // the song before the one playing, to tell the app's previous button from a skip
+    // The app's own next song (when it shares its list), and whether it said it was skipping (1 ahead, -1 back) since the last song.
+    private boolean nextKnown;
+    private String nextId = "", nextTitle = "";
+    private int skipping;
     // A song that couldn't start by itself: it waits for a tap on its notification, or for you to unlock.
     private boolean awaiting;
     private BroadcastReceiver unlocked;
@@ -95,7 +101,7 @@ final class SharedQueuePlayer {
         if (sessions != null && msm != null) try { msm.removeOnActiveSessionsChangedListener(sessions); } catch (RuntimeException ignored) {}
         sessions = null;
         if (yt != null) yt.unregisterCallback(callback);
-        yt = null; id = ""; startingKey = ""; main.removeCallbacks(verify); main.removeCallbacks(early);
+        yt = null; id = ""; beforeId = ""; startingKey = ""; main.removeCallbacks(verify); main.removeCallbacks(early);
         stopWaiting();
     }
 
@@ -116,8 +122,30 @@ final class SharedQueuePlayer {
         id = md == null ? "" : text(md, MediaMetadata.METADATA_KEY_MEDIA_ID);
         title = md == null ? "" : text(md, MediaMetadata.METADATA_KEY_TITLE);
         dur = md == null ? 0 : md.getLong(MediaMetadata.METADATA_KEY_DURATION);
-        if (st != null) { pos = st.getPosition(); posAt = st.getLastPositionUpdateTime(); speed = st.getPlaybackSpeed(); playing = st.getState() == PlaybackState.STATE_PLAYING; }
-            scheduleEarly();
+        if (st != null) {
+            pos = st.getPosition(); posAt = st.getLastPositionUpdateTime(); speed = st.getPlaybackSpeed(); playing = st.getState() == PlaybackState.STATE_PLAYING;
+            if (st.getState() == PlaybackState.STATE_SKIPPING_TO_NEXT) skipping = 1;
+            else if (st.getState() == PlaybackState.STATE_SKIPPING_TO_PREVIOUS) skipping = -1;
+        }
+        // What the app has next in its own list, when it shares that list: tells a skip (to that song) from a song you picked.
+        nextKnown = false; nextId = ""; nextTitle = "";
+        try {
+            List<MediaSession.QueueItem> q = yt == null ? null : yt.getQueue();
+            long active = st == null ? MediaSession.QueueItem.UNKNOWN_ID : st.getActiveQueueItemId();
+            if (q != null && !q.isEmpty() && active != MediaSession.QueueItem.UNKNOWN_ID) {
+                for (int i = 0; i < q.size(); i++) {
+                    if (q.get(i).getQueueId() != active) continue;
+                    nextKnown = i + 1 < q.size();
+                    if (nextKnown) {
+                        CharSequence t = q.get(i + 1).getDescription().getTitle();
+                        String m = q.get(i + 1).getDescription().getMediaId();
+                        nextTitle = t == null ? "" : t.toString().trim(); nextId = m == null ? "" : m;
+                    }
+                    break;
+                }
+            }
+        } catch (RuntimeException ignored) {}
+        scheduleEarly();
     }
 
     /**
@@ -154,11 +182,14 @@ final class SharedQueuePlayer {
     private void seen() {
         long now = SystemClock.elapsedRealtime();
         if (!id.isEmpty() && SharedQueue.endedNaturally(pos, posAt, speed, playing, dur, now)) nearEndId = id;
-        String prevId = id, prevTitle = title;
+        String prevId = id, prevTitle = title, prevNextId = nextId, prevNextTitle = nextTitle;
+        boolean prevNextKnown = nextKnown;
         long prevDur = dur, prevPos = pos, prevAt = posAt;
         float prevSpeed = speed;
         boolean prevPlaying = playing;
         read();
+        // Between songs the app can briefly name none: keep the last one, so the real change still counts.
+        if (id.isEmpty() && !prevId.isEmpty()) { id = prevId; title = prevTitle; if (dur <= 0) dur = prevDur; }
         if (id.equals(nearEndId) && pos > 5_000 && !SharedQueue.endedNaturally(pos, posAt, speed, playing, dur, now)) nearEndId = ""; // went back in the song
         if (!startingKey.isEmpty()) { if (startedRight()) confirmed(); return; }
         PlaybackState st = yt == null ? null : yt.getPlaybackState();
@@ -168,15 +199,37 @@ final class SharedQueuePlayer {
         boolean changed = !prevId.isEmpty() && !id.equals(prevId);
         if (!changed && !stopped && !atEnd) return;
         JSONObject ours = SharedQueue.playing(c);
-        // Still our song under another ID (YouTube Music swaps a music video for the song's audio as it plays): nothing changed.
-        if (ours != null && changed && is(ours, id, title)) { Diagnostics.note("Shared queue: the app changed the song's ID; still the same song"); return; }
+        // Still the same song under another ID (YouTube Music swaps a music video for the song's audio as it plays): nothing changed.
+        if (changed && ((ours != null && is(ours, id, title)) || (!prevTitle.isEmpty() && MusicLinks.sameName(title, prevTitle)))) { Diagnostics.note("Shared queue: the app changed the song's ID; still the same song"); return; }
         boolean ended = atEnd || prevId.equals(nearEndId) || SharedQueue.endedNaturally(prevPos, prevAt, prevSpeed, prevPlaying, prevDur, now);
         nearEndId = "";
+        // How the song changed, if it didn't end: back (the previous button), ahead (skip: the app's next
+        // song, or it said it was skipping), or a song you picked yourself (anything else, when the app
+        // shares its list; without the list, a change counts as a skip).
+        int skipped = skipping; skipping = 0;
+        boolean back = changed && (skipped < 0 || id.equals(beforeId));
+        boolean ahead = changed && !back && (skipped > 0 || !prevNextKnown
+            || (!prevNextId.isEmpty() && prevNextId.equals(id)) || (!prevNextTitle.isEmpty() && MusicLinks.sameName(prevNextTitle, title)));
+        boolean picked = changed && !back && !ahead && !ended;
+        if (changed) beforeId = prevId;
         if (ours != null && is(ours, prevId, prevTitle)) {
+            if (picked) {
+                // You stepped in with a song of your own: theirs goes back to the front if it was barely heard, and the queue picks up after yours.
+                boolean heard = prevDur > 0 && prevPos > prevDur / 2;
+                SharedQueue.set(c, ours.optString("key"), heard ? SharedQueue.PLAYED : SharedQueue.WAITING);
+                Diagnostics.note("Shared queue: you played a song of your own over a queued one; the queue picks up after it");
+                return;
+            }
             Diagnostics.note("Shared queue: a queued song " + (ended ? "ended" : "was skipped in the app"));
             SharedQueue.set(c, ours.optString("key"), ended ? SharedQueue.PLAYED : SharedQueue.SKIPPED);
+            if (!back) playNext();
+        } else if (picked) {
+            if (SharedQueue.next(c) != null) Diagnostics.note("Shared queue: you played a song of your own; the queue picks up after it");
+        } else if (ended || (changed && !back)) {
+            // A song ended, or you skipped ahead in the app: with songs waiting, the queue's next one plays instead of the app's.
+            if (!ended && SharedQueue.next(c) != null && !SharedQueue.paused(c)) Diagnostics.note("Shared queue: skipped in the app; playing the next queued song");
             playNext();
-        } else if (ended) playNext();
+        }
     }
 
     /** Starts the next song waiting, unless the queue is paused. */
@@ -198,7 +251,7 @@ final class SharedQueuePlayer {
         attach();
         main.removeCallbacks(verify);
         stopWaiting();
-        startingKey = item.optString("key"); step = 0; tried.setLength(0);
+        startingKey = item.optString("key"); step = 0; tried.setLength(0); skipping = 0;
         PlaybackState st = yt == null ? null : yt.getPlaybackState();
         Diagnostics.note("Shared queue: starting a song (app session " + (yt == null ? "not seen" : "seen, actions " + (st == null ? 0 : st.getActions())) + ", switch permission " + (Settings.canDrawOverlays(c) ? "on" : "off") + (locked() ? ", locked" : "") + ")");
         SharedQueue.set(c, startingKey, SharedQueue.PLAYING);
