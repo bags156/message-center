@@ -1,7 +1,6 @@
-# Message Center 1.5.182
+# Message Center 1.5.183
 
-Shared queue fixes, from your test report:
-- Skips were being missed. YouTube Music sometimes switches to a new player session as it changes songs, and the queue quietly picked up the new session without noticing the song had changed. That change now counts like any other, so a skip plays the next queued song.
-- If you press Next and YouTube Music has nothing up next yet, so the song doesn't change, the queue plays its next song.
-- Fixed a song being counted as finished because of a timing mix-up. That's what made the queue jump over a song you picked.
-- The queue test now waits a few seconds before skipping, like a person would. When a step fails, it shows what the queue noticed underneath it, so a screenshot is enough.
+Shared queue: tracking down the skip.
+- If something goes wrong while the queue handles a song change, it's now noted (where in the code, no song names) instead of possibly closing Message Center. A restart in the middle would explain the queue losing track of a song.
+- The early switch no longer quietly overwrites what the queue last saw playing, which could hide a song change.
+- While the queue test runs, problem reports get a detailed play-by-play of what YouTube Music reported and how the queue read each change (states and numbers only). The test also says whether YouTube Music changed songs at all when it pressed Next.
