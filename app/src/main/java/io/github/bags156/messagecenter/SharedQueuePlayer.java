@@ -77,6 +77,13 @@ final class SharedQueuePlayer {
     /** The queue changed (on, off, a song joined): watch the music app while it's on. */
     void check() {
         if (SharedQueue.chat(c).isEmpty()) { detach(); return; }
+        // A song left "playing" that never started (the app was closed mid-switch): it goes back to waiting, first in line.
+        JSONObject stale = SharedQueue.playing(c);
+        if (stale != null && startingKey.isEmpty() && !stale.optBoolean("heard")) {
+            Diagnostics.note("Shared queue: a song that never started went back to waiting");
+            SharedQueue.set(c, stale.optString("key"), SharedQueue.WAITING);
+            return; // that change calls check again
+        }
         MusicLinks.App app = SharedQueue.player(c);
         if (sessions != null && !watching.equals(app == null ? "" : app.pkg)) detach(); // picked another app
         attach();
@@ -215,8 +222,8 @@ final class SharedQueuePlayer {
         if (ours != null && is(ours, prevId, prevTitle)) {
             if (picked) {
                 // You stepped in with a song of your own: theirs goes back to the front if it was barely heard, and the queue picks up after yours.
-                boolean heard = prevDur > 0 && prevPos > prevDur / 2;
-                SharedQueue.set(c, ours.optString("key"), heard ? SharedQueue.PLAYED : SharedQueue.WAITING);
+                boolean halfway = prevDur > 0 && prevPos > prevDur / 2;
+                SharedQueue.set(c, ours.optString("key"), halfway ? SharedQueue.PLAYED : SharedQueue.WAITING);
                 Diagnostics.note("Shared queue: you played a song of your own over a queued one; the queue picks up after it");
                 return;
             }
@@ -413,6 +420,7 @@ final class SharedQueuePlayer {
 
     private void confirmed() {
         main.removeCallbacks(verify);
+        SharedQueue.heard(c, startingKey);
         JSONObject item = SharedQueue.item(c, startingKey);
         if (item != null && !SharedQueue.PLAYING.equals(item.optString("state"))) SharedQueue.set(c, startingKey, SharedQueue.PLAYING);
         boolean byTap = awaiting;

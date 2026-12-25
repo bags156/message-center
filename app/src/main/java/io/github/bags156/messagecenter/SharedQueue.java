@@ -147,12 +147,21 @@ final class SharedQueue {
             for (JSONObject o : items) {
                 try {
                     if (o.optString("key").equals(key)) { o.put("state", state); if (PLAYING.equals(state)) o.put("started", System.currentTimeMillis()); }
-                    else if (PLAYING.equals(state) && PLAYING.equals(o.optString("state"))) o.put("state", PLAYED); // one playing at a time
+                    // One playing at a time: the one before counts as played only if it was heard, else it waits again.
+                    else if (PLAYING.equals(state) && PLAYING.equals(o.optString("state"))) o.put("state", o.optBoolean("heard") ? PLAYED : WAITING);
                 } catch (Exception ignored) {}
             }
             save(c, items);
         }
         changed(c);
+    }
+    /** The music app is really playing this song (so it can count as played). */
+    static void heard(Context c, String key) {
+        synchronized (SharedQueue.class) {
+            List<JSONObject> items = items(c);
+            for (JSONObject o : items) if (o.optString("key").equals(key)) try { o.put("heard", true); } catch (Exception ignored) {}
+            save(c, items);
+        }
     }
     static void remove(Context c, String key) {
         synchronized (SharedQueue.class) { List<JSONObject> items = items(c); items.removeIf(o -> o.optString("key").equals(key)); save(c, items); }
