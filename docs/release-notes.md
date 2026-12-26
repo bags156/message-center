@@ -1,4 +1,5 @@
-# Message Center 1.5.196
+# Message Center 1.5.197
 
-Battery:
-- Report a problem (and the journal) now shows what each stretch with the screen off cost: how much battery the phone used, and Message Center's share (processor time by part, data in and out, updates from Google). Only stretches of 10+ minutes off the charger count. Numbers only, no message text. This is so battery work can go after what actually costs.
+Shared queue:
+- The queue test (Settings › Test the shared queue) now works fully with music apps other than YouTube Music, like Apple Music. The "song you pick" check asks the app for a song by name, and the test lists what that app's controls accept from other apps, so a report shows what to tune. Nothing changes for YouTube Music.
+- The queue's journal notes say which way the music app last started a song.
