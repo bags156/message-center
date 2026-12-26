@@ -188,7 +188,7 @@ public final class PairedService extends Service {
         context.stopService(new Intent(context,PairedService.class));
     }
     @Override public void onCreate() {
-        super.onCreate();current=this;Diagnostics.init(this);HevcSandbox.init(this);GivenNames.init(this);Nicknames.load(this);store=new PairedStore(this);vault=new SessionVault(this);outbox=new Outbox(this);OutgoingTranslation.resume(this,null);autoResend=new AutoResend(this);receipts=new ReadReceiptQueue(this);attachmentOutbox=new MediaOutbox(this);attachmentOutbox.recover();outbox.recover();watchWakeAndNetwork();main.postDelayed(stuckCheck,30_000);Arrivals.registerAll(this);QuietPlaces.watchAll(this);queuePlayer=new SharedQueuePlayer(this);queuePlayer.check();
+        super.onCreate();current=this;Diagnostics.init(this);HevcSandbox.init(this);GivenNames.init(this);Nicknames.load(this);store=new PairedStore(this);vault=new SessionVault(this);outbox=new Outbox(this);OutgoingTranslation.resume(this,null);autoResend=new AutoResend(this);receipts=new ReadReceiptQueue(this);attachmentOutbox=new MediaOutbox(this);attachmentOutbox.recover();outbox.recover();watchWakeAndNetwork();main.postDelayed(stuckCheck,30_000);Arrivals.registerAll(this);QuietPlaces.watchAll(this);queuePlayer=new SharedQueuePlayer(this);queuePlayer.check();watchQueueIdle();
         NotificationManager manager=getSystemService(NotificationManager.class);ChatHeads.refresh(this);
         try{manager.deleteNotificationChannel(OLD_CONNECTION);}catch(Exception ignored){}
         NotificationChannel running=new NotificationChannel(RUNNING,"Running in background",NotificationManager.IMPORTANCE_MIN);
@@ -1248,7 +1248,7 @@ public final class PairedService extends Service {
             changed("OUTBOX");});}
     private SharedQueuePlayer queuePlayer;
     /** The shared queue changed: redraw it and let the player look again. */
-    static void queueChanged() {PairedService s=current;if(s==null)return;s.main.post(()->{s.changed("QUEUE");if(s.queuePlayer!=null)s.queuePlayer.check();});}
+    static void queueChanged() {PairedService s=current;if(s==null)return;s.main.post(()->{s.changed("QUEUE");if(s.queuePlayer!=null)s.queuePlayer.check();s.watchQueueIdle();});}
     /** The queued song playing was voted off. */
     static void queueSkip() {PairedService s=current;if(s==null||s.queuePlayer==null)return;s.main.post(()->s.queuePlayer.skip());}
     /** "/pause" and "/play" from you: the queue and the music app pause or go on. */
@@ -1259,8 +1259,20 @@ public final class PairedService extends Service {
     static SharedQueuePlayer queuePlayer() {PairedService s=current;return s==null?null:s.queuePlayer;}
     static boolean queuePlay(String key) {PairedService s=current;if(s==null||s.queuePlayer==null)return false;s.main.post(()->s.queuePlayer.start(key));return true;}
     /** A reaction sent for you (the shared queue's 👍 on a song that joined), only when connected; a failure is just noted. */
-    static void reactQuietly(String chat,String messageId,String emoji) {PairedService s=current;if(s==null||!s.ready)return;JSONObject c=s.store.chat(chat);if(c==null)return;
-        execute(cl->{cl.react(c.toString(),messageId,emoji,"add");return "";},(v,e)->{if(!e.isEmpty())Diagnostics.note("Shared queue: the 👍 on a song didn't send");});}
+    static void reactQuietly(String chat,String messageId,String emoji,String action) {PairedService s=current;if(s==null||!s.ready)return;JSONObject c=s.store.chat(chat);if(c==null)return;
+        execute(cl->{cl.react(c.toString(),messageId,emoji,action);return "";},(v,e)->{if(!e.isEmpty())Diagnostics.note("Shared queue: a reaction on a song didn't send");});}
+
+    /** Every 10 minutes while the queue's on: after 2 hours with nothing joining or playing, it closes itself. */
+    private final Runnable queueIdle=()->{try{checkQueueIdle();}catch(Exception e){Diagnostics.note("Shared queue: the idle check failed: "+e.getClass().getSimpleName());}};
+    private void watchQueueIdle(){main.removeCallbacks(queueIdle);if(!SharedQueue.chat(this).isEmpty())main.postDelayed(queueIdle,10*60_000L);}
+    private void checkQueueIdle(){
+        String id=SharedQueue.chat(this);if(id.isEmpty())return;
+        long now=System.currentTimeMillis(),busy=SharedQueue.lastBusy(SharedQueue.items(this),SharedQueue.since(this),now);
+        if(now-busy<SharedQueue.IDLE_CLOSE_MS){watchQueueIdle();return;}
+        JSONObject c=store.chat(id);boolean group=c==null||PairedProtocol.other(c)==null,tell=SharedQueue.told(this);
+        Diagnostics.note("Shared queue: closed itself after 2 hours with nothing playing");
+        SharedQueue.close(this,tell,SharedQueue.message(this,false,group),tell&&SharedQueue.recapOn(this),(v,e)->{if(!e.isEmpty())Diagnostics.note("Shared queue: the closing text didn't send");});
+    }
     /** Sends now if connected, otherwise saves it for later. The result value is "queued" when saved. */
     static void sendOrQueue(Context context,String chat,String text,String reply,Result done) {
         PairedService s=current;

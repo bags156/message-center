@@ -101,6 +101,73 @@ final class SharedQueue {
         String kind = on ? (group ? "on_group" : "on_person") : "off";
         if (text.equals(defaultMessage(on, group))) prefs(c).edit().remove("text_" + kind).apply(); else prefs(c).edit().putString("text_" + kind, text).apply();
     }
+    // --- Now playing, the recap, and closing when the night's over ---------------------------------
+
+    /** Sets a true flag on a song (thumbed: it got a 👍; marked: it got its 🎶). */
+    private static void mark(Context c, String key, String flag) {
+        synchronized (SharedQueue.class) {
+            List<JSONObject> items = items(c);
+            for (JSONObject o : items) if (o.optString("key").equals(key)) try { o.put(flag, true); } catch (Exception ignored) {}
+            save(c, items);
+        }
+    }
+
+    /** A friend's song just started: a 🎶 on their message (in place of the 👍), once, when you're talking in the chat. */
+    static void playingNow(Context c, String key) {
+        JSONObject o = item(c, key);
+        if (o == null || o.optBoolean("mine") || o.optBoolean("marked") || !talk(c) || o.optString("message").isEmpty()) return;
+        mark(c, key, "marked");
+        PairedService.reactQuietly(chat(c), o.optString("message"), "\uD83C\uDFB6", o.optBoolean("thumbed") ? "switch" : "add");
+    }
+
+    /** Whether closing the queue also sends the recap (your last choice; on at first). */
+    static boolean recapOn(Context c) { return prefs(c).getBoolean("recap", true); }
+    static void setRecap(Context c, boolean on) { prefs(c).edit().putBoolean("recap", on).apply(); }
+
+    /** The recap: every song that played, in order, with who sent it ("" if none did). */
+    static String recapText(List<JSONObject> items) {
+        List<JSONObject> played = new ArrayList<>();
+        for (JSONObject o : items) {
+            String st = o.optString("state");
+            if ((PLAYED.equals(st) || PLAYING.equals(st)) && o.optBoolean("heard")) played.add(o);
+        }
+        if (played.isEmpty()) return "";
+        java.util.Collections.sort(played, (x, y) -> Long.compare(x.optLong("started"), y.optLong("started")));
+        StringBuilder b = new StringBuilder("Tonight's queue, ").append(played.size()).append(played.size() == 1 ? " song:" : " songs:");
+        for (int i = 0; i < played.size(); i++) {
+            if (i == 40) { b.append("\n\u2026and ").append(played.size() - 40).append(" more"); break; }
+            JSONObject o = played.get(i);
+            String by = o.optBoolean("mine") ? "me" : o.optString("by");
+            b.append('\n').append(i + 1).append(". ").append(label(o)).append(by.isEmpty() ? "" : " (" + by + ")");
+        }
+        return b.toString();
+    }
+
+    /** Turns the queue off: the closing text (if tell), then the recap (if asked and anything played). */
+    static void close(Context c, boolean tell, String words, boolean recap, PairedService.Result done) {
+        String chat = chat(c), summary = recap ? recapText(items(c)) : "";
+        stop(c);
+        if (chat.isEmpty()) return;
+        if (tell && !words.isEmpty()) PairedService.sendOrQueue(c, chat, words, "", done);
+        if (!summary.isEmpty()) PairedService.sendOrQueue(c, chat, summary, "", done);
+    }
+
+    /** How long the queue waits with nothing coming in or playing before it closes itself. */
+    static final long IDLE_CLOSE_MS = 2 * 60 * 60_000L;
+
+    /** When the queue was last busy: a song joining, waiting or playing (now, if one's waiting). */
+    static long lastBusy(List<JSONObject> items, long since, long now) {
+        long last = since;
+        for (JSONObject o : items) {
+            String st = o.optString("state");
+            if (WAITING.equals(st) || FINDING.equals(st)) return now;
+            last = Math.max(last, o.optLong("at"));
+            long started = o.optLong("started");
+            if (started > 0) last = Math.max(last, started + Math.max(o.optLong("ms"), 5 * 60_000L));
+        }
+        return last;
+    }
+
     static void stop(Context c) {
         synchronized (SharedQueue.class) { prefs(c).edit().remove("chat").remove("since").remove("items").remove("paused").remove("told").remove("snoozed").remove("strikes").remove("said").remove("seen").apply(); }
         changed(c);
@@ -682,7 +749,7 @@ final class SharedQueue {
         }
         // For the problem report: how it went, never what the song was.
         Diagnostics.note("Shared queue: a link " + (ok ? video.isEmpty() && play.isEmpty() ? "joined (by name)" : "joined" : "wasn't a song it could find") + " for " + (app == null ? "no app" : app.name()));
-        if (ok && !mine && talk(c)) PairedService.reactQuietly(chat, messageId, "\uD83D\uDC4D");
+        if (ok && !mine && talk(c)) { PairedService.reactQuietly(chat, messageId, "\uD83D\uDC4D", "add"); mark(c, key, "thumbed"); }
         // Their link can't be used: say so, as a reply to it, so they can send another.
         if (!ok && !mine && on(c, chat) && talk(c) && sayOnce(c, "missing:" + pidOf(c, key), QUIET_MS)) say(c, chat, failed ? TRY_AGAIN : notFound(c), messageId);
         changed(c);

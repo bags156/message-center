@@ -549,6 +549,7 @@ final class SharedQueuePlayer {
     private void confirmed() {
         main.removeCallbacks(verify);
         SharedQueue.heard(c, startingKey);
+        SharedQueue.playingNow(c, startingKey);
         JSONObject item = SharedQueue.item(c, startingKey);
         if (item != null && !SharedQueue.PLAYING.equals(item.optString("state"))) SharedQueue.set(c, startingKey, SharedQueue.PLAYING);
         boolean byTap = awaiting;
