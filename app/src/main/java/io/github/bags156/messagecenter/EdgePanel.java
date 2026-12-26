@@ -577,7 +577,7 @@ final class EdgePanel {
         int missedColor = color(app, MISSED_COLOR), unreadColor = color(app, UNREAD_COLOR);
         int base = missed ? missedColor : count > 0 ? mix(unreadColor, Color.WHITE, 0.4f, 0xcc) : missedColor;
         look.setColor(missed ? missedColor : count > 0 ? mix(unreadColor, Color.WHITE, 0.4f, 0xcc) : mix(color(app, IDLE_COLOR), Color.WHITE, 0f, 0x66));
-        bar.setBackground(fresh ? new Stripes(base, mix(base, Color.WHITE, 0.6f, 0xff), dp(app, 3), dp(app, 7)) : look);
+        bar.setBackground(fresh ? new Stripes(base, Color.BLACK, dp(app, 3), dp(app, 7)) : look);
         bar.setTag(fresh ? "fresh" : missed ? "missed" : "plain");
         GradientDrawable dot = new GradientDrawable(); dot.setShape(GradientDrawable.OVAL); dot.setColor(missed ? mix(missedColor, Color.BLACK, 0.15f, 0xff) : unreadColor); badge.setBackground(dot);
         badge.setVisibility(count > 0 && showsCount(app) ? View.VISIBLE : View.GONE); badge.setText(count > 99 ? "99+" : String.valueOf(count));
