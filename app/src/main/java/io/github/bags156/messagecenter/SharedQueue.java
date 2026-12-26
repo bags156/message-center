@@ -459,7 +459,7 @@ final class SharedQueue {
     }
     static boolean isCommand(String text) { return !command(text).isEmpty(); }
 
-    static final String HELP = "Queue commands:\n/queue: what's up next\n/now: what's playing\n/mine: where your songs are\n/skip: vote to skip this song\n/remove: take back your last song (or reply /remove to the song you want out)\nSend any song link to add it.";
+    static final String HELP = "Queue commands:\n/queue: what's up next\n/now: what's playing\n/mine: when your songs will play\n/skip: vote to skip this song\n/remove: take back your last song (or reply /remove to the song you want out)\nSend any song link to add it.";
 
     /** Does what a command asks; the answer goes in the chat only when you're talking there (and not too often). */
     private static void handle(Context c, String chat, JSONObject chatJson, JSONObject message, String messageId, boolean mine, String cmd) {
@@ -470,7 +470,7 @@ final class SharedQueue {
             case "queue": if (sayOnce(c, "list", 60_000)) reply = listText(items(c)); break;
             case "help": if (sayOnce(c, "help", 60_000)) reply = HELP; break;
             case "now": if (sayOnce(c, "now", 30_000)) reply = nowText(items(c)); break;
-            case "mine": if (sayOnce(c, "mine:" + (mine ? "me" : pid), 30_000)) reply = mineText(items(c), mine, pid); break;
+            case "mine": if (sayOnce(c, "mine:" + (mine ? "me" : pid), 30_000)) reply = mineText(items(c), mine, pid, System.currentTimeMillis()); break;
             case "remove": { String target = repliedTo(message); reply = target.isEmpty() ? removeLatest(c, mine, pid) : removeReplied(c, target, mine, pid); break; }
             case "skip": reply = skipVote(c, chat, chatJson, mine, pid); break;
             case "pause": case "play":
@@ -489,15 +489,32 @@ final class SharedQueue {
         return "Nothing from the queue is playing right now.";
     }
 
-    /** The reply to "/mine": where that person's songs are (yours if mine). */
-    static String mineText(List<JSONObject> items, boolean mine, String pid) {
+    /** A song's length for guessing when later ones play (3.5 minutes when it isn't known yet). */
+    private static final long TYPICAL_MS = 210_000;
+
+    /**
+     * The reply to "/mine": where that person's songs are (yours if mine), and about when each plays: what's
+     * left of the song playing (from when it started) plus the length of each song ahead.
+     */
+    static String mineText(List<JSONObject> items, boolean mine, String pid, long now) {
         StringBuilder b = new StringBuilder();
-        for (JSONObject o : items) if (PLAYING.equals(o.optString("state")) && belongs(o, mine, pid)) b.append("Yours is playing now: ").append(label(o)).append('\n');
+        long ahead = 0;
+        for (JSONObject o : items) if (PLAYING.equals(o.optString("state"))) {
+            long ms = o.optLong("ms"), started = o.optLong("started");
+            ahead = ms > 0 && started > 0 ? Math.max(0, started + ms - now) : TYPICAL_MS / 2;
+            if (belongs(o, mine, pid)) b.append("Yours is playing now: ").append(label(o)).append('\n');
+        }
         List<JSONObject> next = upNext(items, true);
         int n = 0;
         for (int i = 0; i < next.size(); i++) {
-            if (!belongs(next.get(i), mine, pid)) continue;
-            b.append(n++ == 0 ? "Your songs up next:\n" : "").append(i + 1).append(". ").append(label(next.get(i))).append('\n');
+            JSONObject o = next.get(i);
+            if (belongs(o, mine, pid)) {
+                long min = Math.max(1, Math.round(ahead / 60_000.0));
+                b.append(n++ == 0 ? "Your songs up next:\n" : "").append(i + 1).append(". ").append(label(o))
+                    .append(i == 0 ? " (next, in about " + min + " min)" : " (in about " + min + " min)").append('\n');
+            }
+            long ms = o.optLong("ms");
+            ahead += ms > 0 ? ms : TYPICAL_MS;
         }
         if (b.length() == 0) return "You don't have any songs waiting. Send a song link to add one.";
         return b.toString().trim();
