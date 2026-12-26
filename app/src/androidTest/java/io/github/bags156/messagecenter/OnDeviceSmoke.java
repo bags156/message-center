@@ -2377,11 +2377,11 @@ public final class OnDeviceSmoke extends Instrumentation {
                 Thread.sleep(600);check(!EdgePanel.peeking(),"At a quiet place, a new text still peeked out");
                 // ...and the handle stays striped (until the panel opens), so a text that came in isn't lost in the green.
                 android.content.SharedPreferences edgePrefs=ctx.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE);
-                check(waitUntil(()->edgePrefs.getBoolean("edge_fresh",false),2000),"At a quiet place, a new text didn't mark the handle as new");
+                check(waitUntil(()->edgePrefs.getLong("edge_fresh",0)>0,2000),"At a quiet place, a new text didn't mark the handle as new");
                 waitForIdleSync();Object[] tagBox=new Object[1];
                 runOnMainSync(()->{try{android.view.View bv=(android.view.View)field(EdgePanel.class,"bar").get(null);tagBox[0]=bv==null?null:bv.getTag();}catch(Exception x){throw new RuntimeException(x);}});
                 Object barTag=tagBox[0];
-                if("missed".equals(barTag)||"fresh".equals(barTag))check("fresh".equals(barTag),"With something missed, a new text at a quiet place didn't stripe the handle ("+barTag+")");
+                check("fresh".equals(barTag),"A new text at a quiet place didn't stripe the handle ("+barTag+")");
                 shoot("shot-edge-fresh");
             }finally{QuietPlaces.forChecks=null;}
             // Someone typing: the handle pulses (no peek for typing); it stops when they do.
@@ -2692,7 +2692,9 @@ public final class OnDeviceSmoke extends Instrumentation {
     private void checkPanelSearchAndNewChat(PairedActivity a,android.content.Context ctx)throws Exception{
         java.util.function.BiFunction<android.view.View,String,android.view.View> byLabel=(root,label)->{for(android.view.View v:viewsOf(root,android.view.View.class))if(v.getContentDescription()!=null&&label.contentEquals(v.getContentDescription()))return v;return null;};
         // New conversation: the floating window, on "New conversation", the keyboard up for a name or number.
+        ctx.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putLong("edge_fresh",System.currentTimeMillis()).apply();
         EdgePanel.open(ctx);check(waitUntil(EdgePanel::panelOpen,3000),"The side panel didn't open for its new-conversation button");Thread.sleep(500);
+        check(ctx.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).getLong("edge_fresh",0)==0,"Opening the side panel left the handle striped");
         android.view.View write=byLabel.apply((android.view.View)field(EdgePanel.class,"panel").get(null),"New conversation");
         check(write!=null,"The side panel has no new-conversation button");
         android.app.Instrumentation.ActivityMonitor starting=addMonitor(FloatingChatActivity.class.getName(),null,false);

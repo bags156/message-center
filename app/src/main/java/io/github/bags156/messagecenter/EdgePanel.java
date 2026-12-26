@@ -569,12 +569,15 @@ final class EdgePanel {
     private static void showCount() {
         if (handle == null || app == null) return;
         boolean missed = !missedList.isEmpty();
-        if (!missed && prefs(app).getBoolean(FRESH, false)) prefs(app).edit().remove(FRESH).apply(); // all caught up
-        boolean fresh = missed && prefs(app).getBoolean(FRESH, false);
+        long freshAt = prefs(app).getLong(FRESH, 0);
+        // All caught up some other way (read in the chat): no stripes. The few seconds' wait lets the count catch up first.
+        if (freshAt > 0 && !missed && count == 0 && System.currentTimeMillis() - freshAt > 15_000) { prefs(app).edit().remove(FRESH).apply(); freshAt = 0; }
+        boolean fresh = freshAt > 0;
         GradientDrawable look = new GradientDrawable(); look.setCornerRadius(dp(app, 3));
         int missedColor = color(app, MISSED_COLOR), unreadColor = color(app, UNREAD_COLOR);
+        int base = missed ? missedColor : count > 0 ? mix(unreadColor, Color.WHITE, 0.4f, 0xcc) : missedColor;
         look.setColor(missed ? missedColor : count > 0 ? mix(unreadColor, Color.WHITE, 0.4f, 0xcc) : mix(color(app, IDLE_COLOR), Color.WHITE, 0f, 0x66));
-        bar.setBackground(fresh ? new Stripes(missedColor, mix(missedColor, Color.WHITE, 0.6f, 0xff), dp(app, 3), dp(app, 7)) : look);
+        bar.setBackground(fresh ? new Stripes(base, mix(base, Color.WHITE, 0.6f, 0xff), dp(app, 3), dp(app, 7)) : look);
         bar.setTag(fresh ? "fresh" : missed ? "missed" : "plain");
         GradientDrawable dot = new GradientDrawable(); dot.setShape(GradientDrawable.OVAL); dot.setColor(missed ? mix(missedColor, Color.BLACK, 0.15f, 0xff) : unreadColor); badge.setBackground(dot);
         badge.setVisibility(count > 0 && showsCount(app) ? View.VISIBLE : View.GONE); badge.setText(count > 99 ? "99+" : String.valueOf(count));
@@ -611,8 +614,8 @@ final class EdgePanel {
     }
 
     private static final String FRESH = "edge_fresh";
-    private static void markFresh(Context c) { prefs(c).edit().putBoolean(FRESH, true).apply(); main.post(EdgePanel::showCount); }
-    private static void clearFresh(Context c) { if (prefs(c).getBoolean(FRESH, false)) { prefs(c).edit().remove(FRESH).apply(); main.post(EdgePanel::showCount); } }
+    private static void markFresh(Context c) { prefs(c).edit().putLong(FRESH, System.currentTimeMillis()).apply(); main.post(EdgePanel::showCount); }
+    private static void clearFresh(Context c) { if (prefs(c).getLong(FRESH, 0) > 0) { prefs(c).edit().remove(FRESH).apply(); main.post(EdgePanel::showCount); } }
 
     /** Diagonal stripes in two colors, rounded like the handle. */
     private static final class Stripes extends android.graphics.drawable.Drawable {
@@ -950,6 +953,7 @@ final class EdgePanel {
     /** Opens it without a swipe (TalkBack, Checks): the standby panel slides out, or one is built. */
     private static void openNow(Context c) {
         if (handle == null || panelOpen()) return;
+        clearFresh(c); // you've looked: no more stripes
         if (panel != null && !standbyFits(c, onRight(c))) discard();
         if (panel == null) { openPanel(c, onRight(c), false); return; }
         // The standby panel, shown: Android slides it in from the edge (and fades in the backdrop) as it
@@ -965,7 +969,6 @@ final class EdgePanel {
     /** Builds the panel: open now, or (warm) as the hidden standby panel a swipe will show. */
     private static void openPanel(Context c, boolean right, boolean warm) {
         palette(c);
-        if (!warm) clearFresh(c); // you've looked
         if (panel != null || windows == null) return;
         panelRight = right;
         android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
