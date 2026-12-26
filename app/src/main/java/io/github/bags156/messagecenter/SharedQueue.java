@@ -140,7 +140,27 @@ final class SharedQueue {
             String by = o.optBoolean("mine") ? "me" : o.optString("by");
             b.append('\n').append(i + 1).append(". ").append(label(o)).append(by.isEmpty() ? "" : " (" + by + ")");
         }
+        String all = playAll(played);
+        if (!all.isEmpty()) b.append("\n\nPlay them all (save it as a playlist in YouTube or YouTube Music):\n").append(all);
         return b.toString();
+    }
+
+    /**
+     * One link that plays the songs in order as a YouTube playlist, no account needed: YouTube makes a
+     * playlist from a list of video IDs (up to 50), which anyone can save to their own playlists. "" when
+     * fewer than two songs have a YouTube ID (songs played in another app don't).
+     */
+    static String playAll(List<JSONObject> played) {
+        StringBuilder ids = new StringBuilder();
+        int n = 0;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (JSONObject o : played) {
+            String v = o.optString("video");
+            if (!v.matches("[A-Za-z0-9_-]{11}") || !seen.add(v)) continue;
+            if (n == 50) break;
+            ids.append(n++ == 0 ? "" : ",").append(v);
+        }
+        return n < 2 ? "" : "https://www.youtube.com/watch_videos?video_ids=" + ids;
     }
 
     /** Turns the queue off: the closing text (if tell), then the recap (if asked and anything played). */

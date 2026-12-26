@@ -204,6 +204,9 @@ public class SharedQueueTest {
         JSONObject skipped = new JSONObject().put("state", SharedQueue.SKIPPED).put("heard", true).put("started", 3).put("title", "Nope");
         JSONObject waiting = new JSONObject().put("state", SharedQueue.WAITING).put("title", "Later");
         assertEquals("Tonight's queue, 2 songs:\n1. First \u00b7 Band (me)\n2. Second (Dana)", SharedQueue.recapText(Arrays.asList(a, b, skipped, waiting)));
+        a.put("video", "dQw4w9WgXcQ"); b.put("video", "9bZkp7q19f0");
+        assertEquals("Tonight's queue, 2 songs:\n1. First \u00b7 Band (me)\n2. Second (Dana)\n\nPlay them all (save it as a playlist in YouTube or YouTube Music):\nhttps://www.youtube.com/watch_videos?video_ids=9bZkp7q19f0,dQw4w9WgXcQ",
+            SharedQueue.recapText(Arrays.asList(a, b, skipped, waiting)));
         assertEquals("", SharedQueue.recapText(Arrays.asList(waiting)));
     }
 
