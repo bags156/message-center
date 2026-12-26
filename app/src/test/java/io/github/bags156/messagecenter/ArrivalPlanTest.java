@@ -120,6 +120,10 @@ public class ArrivalPlanTest {
         org.junit.Assert.assertEquals(5 * 60_000L, ArrivalPlan.followEvery(1_500, false));
         // With the motion sensor to wake it, a still phone checks only every 20 minutes.
         org.junit.Assert.assertEquals(20 * 60_000L, ArrivalPlan.followEvery(1_500, false, true));
+        // Nothing ready to go: rarer still while the phone is still and the sensor will wake it.
+        org.junit.Assert.assertEquals(30 * 60_000L, ArrivalPlan.idleEvery(false, true));
+        org.junit.Assert.assertEquals(10 * 60_000L, ArrivalPlan.idleEvery(true, true));
+        org.junit.Assert.assertEquals(10 * 60_000L, ArrivalPlan.idleEvery(false, false));
         // GPS only near a small place while moving; a town is told apart by Wi-Fi and cell towers.
         org.junit.Assert.assertTrue(ArrivalPlan.followPrecisely(2_000, true, ArrivalPlan.RADIUS_M));
         org.junit.Assert.assertFalse(ArrivalPlan.followPrecisely(2_000, false, ArrivalPlan.RADIUS_M));

@@ -108,7 +108,7 @@ public final class PairedService extends Service {
     private final Map<String,Long> caughtUp=new ConcurrentHashMap<>();
     /**
      * Backstop checks, in case Google quietly stops pushing: every minute while Message Center
-     * is on screen, every 5 minutes otherwise, every 15 with the screen off. Unlocking, opening
+     * is on screen, every 5 minutes otherwise, every 30 with the screen off. Unlocking, opening
      * the app and network changes still check right away.
      */
     private static final long SYNC_VISIBLE_MS=60_000,SYNC_SCREEN_ON_MS=5*60_000,SYNC_SCREEN_OFF_MS=30*60_000,SYNC_MIN_GAP_MS=10_000;
@@ -122,7 +122,9 @@ public final class PairedService extends Service {
     /** While the connection's been down only a few seconds, on its way back, the app doesn't say so. Returns how much longer that lasts (0: say it). */
     static long quietFor(){PairedService s=current;if(s==null||s.ready||!ReconnectPlan.recovering(s.status))return 0;return ReconnectPlan.quietLeft(s.problemSince,System.currentTimeMillis());}
     static String backgroundSummary(){long hours=Math.max(1,(System.currentTimeMillis()-startedAt)/3_600_000);
-        return "Background: "+syncs.get()+" catch-up checks and "+chatWrites.get()+" chat saves in about "+hours+" h; checking every "+(visibleScreens>0?"minute (app open)":"5 min (screen on) / 15 min (screen off)");}
+        return "Background: "+syncs.get()+" catch-up checks and "+chatWrites.get()+" chat saves in about "+hours+" h; checking every "+(visibleScreens>0?"minute (app open)":"5 min (screen on) / 30 min (screen off)")+"; rests with the screen off: "+rests.get()+(restingNow()?" (resting now)":"");}
+    private static boolean restingNow(){PairedService s=current;return s!=null&&s.resting;}
+    private static final AtomicInteger rests=new AtomicInteger();
     private android.content.BroadcastReceiver screenReceiver;private android.net.ConnectivityManager.NetworkCallback networkCallback,cellCallback;
     static final String KEY_REPLY="reply";
     /** Shortcut category matched by res/xml/shortcuts.xml, so recent chats appear in Android's share sheet. */
@@ -207,9 +209,10 @@ public final class PairedService extends Service {
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
         if(intent!=null && "PAIR".equals(intent.getAction())) {
-            String cookies=pendingCookies;pendingCookies=null;
+            resting=false;Rest.noCheck(this);String cookies=pendingCookies;pendingCookies=null;
             if(cookies!=null)network.execute(()->open(cookies));
-        } else if(client==null && vault.exists()) network.execute(()->{if(client==null)open(null);});
+        } else if(resting)wake("started");
+        else if(client==null && vault.exists()) network.execute(()->{if(client==null)open(null);});
         else if(client==null && !vault.exists()) {update("Sign in to connect");stopSelf();}
         if(ready)main.post(this::flushMediaOutbox);
         return vault.exists()?START_STICKY:START_NOT_STICKY;
@@ -270,11 +273,13 @@ public final class PairedService extends Service {
     private void scheduleAutoReconnect(String why){scheduleAutoReconnect(why,0);}
     /** first: the earliest step of ReconnectPlan to start from. */
     private void scheduleAutoReconnect(String why,int first){
-        if(main.hasCallbacks(autoReconnect))return;autoWhy=why;
+        if(resting||main.hasCallbacks(autoReconnect))return;autoWhy=why;
         main.postDelayed(autoReconnect,ReconnectPlan.wait(autoTries,first,Math.random()));}
     private void stopAutoReconnect(){main.removeCallbacks(autoReconnect);autoTries=0;}
     /** A sign the connection can come back now (network back, screen on, app opened): try right away, from the quick end, unless a try just started. */
     private void reconnectSoon(String why){
+        // Resting on purpose: a network change alone is no reason to wake.
+        if(resting){if(!why.startsWith("network"))wake(why);return;}
         if(ready||inactive||!vault.exists()||!getSharedPreferences("paired",MODE_PRIVATE).getBoolean("enabled",false))return;
         if(opening||System.currentTimeMillis()-lastOpenAt<10_000)return;
         // Google Messages on the phone not answering: the connection's still up and asking by itself; a fresh one
@@ -282,7 +287,7 @@ public final class PairedService extends Service {
         if(!why.startsWith("network")&&status!=null&&status.startsWith("Waiting for Google Messages"))return;
         Diagnostics.note("Reconnecting now: "+why);main.removeCallbacks(autoReconnect);autoTries=0;autoWhy=why;main.post(autoReconnect);}
     private void autoReconnectNow(){
-        if(ready||inactive||!vault.exists()||!getSharedPreferences("paired",MODE_PRIVATE).getBoolean("enabled",false))return;
+        if(resting||ready||inactive||!vault.exists()||!getSharedPreferences("paired",MODE_PRIVATE).getBoolean("enabled",false))return;
         // Offline: a new connection can't help yet. Look again in a minute (the network watcher also nudges a sync when it's back).
         if(!online()){main.postDelayed(autoReconnect,60_000);return;}
         if(opening){main.postDelayed(autoReconnect,15_000);return;}
@@ -303,7 +308,7 @@ public final class PairedService extends Service {
             switch(kind) {
                 case "PAIR_EMOJI" -> {emoji=new JSONObject(payload).optString("emoji");update("Approve the matching emoji in Google Messages");}
                 case "READY" -> {
-                    ready=true;emoji="";stopAutoReconnect();update("Connected to Google Messages");scheduleCodeSweep();
+                    ready=true;emoji="";stopAutoReconnect();update("Connected to Google Messages");scheduleCodeSweep();main.post(()->{if(!main.hasCallbacks(restNow))restIn(RestPlan.AFTER_MS);});
                     saveSession(token);main.post(this::flushOutbox);main.post(this::flushReadReceipts);main.post(this::flushMediaOutbox);main.postDelayed(this::confirmAllUnsure,5000);
                     // Photos that came while disconnected: once the catch-up has had time to bring their messages.
                     main.postDelayed(()->catchUpPhotos("connected"),20_000);
@@ -319,6 +324,8 @@ public final class PairedService extends Service {
                 case "CONVERSATION" -> {if(applyChat(new JSONObject(payload)))changed(kind);}
                 case "MESSAGE" -> {
                     JSONObject envelope=new JSONObject(payload),message=envelope.getJSONObject("message");
+                    // After a rest Google replays what came meanwhile marked as old, but it's new to you.
+                    if(envelope.optBoolean("old",true)&&RestPlan.cameWhileResting(PairedProtocol.time(message),justRestedFrom()))envelope.put("old",false);
                     // A copy that can't be saved (no IDs) mustn't clear the "Sending" bubble, or the text would vanish.
                     if(message.optString("messageID").isEmpty()||message.optString("conversationID").isEmpty()){Diagnostics.note("A message arrived without its IDs; not saved");return;}
                     boolean existed=store.message(message,0,true);touch(message);fullArrived(message);prefetchPhotos(message);if(!existed){musicArrived(message);try{SharedQueue.arrived(this,message,store.chat(message.optString("conversationID")));}catch(Exception e){Diagnostics.note("Shared queue: a message couldn't be read: "+e.getClass().getSimpleName());}}
@@ -334,7 +341,7 @@ public final class PairedService extends Service {
                     // Answered on the phone: this chat's notification here is no longer needed.
                     if(PairedProtocol.outgoing(message)&&!envelope.optBoolean("old",true)){dismiss(message.optString("conversationID"));EdgeReminders.replied(this,message.optString("conversationID"));EdgePanel.refresh(this);}
                     // Reminders count from when a message reached this app, even if it was sent long before (phone offline, app restarted).
-                    if(!existed&&!PairedProtocol.outgoing(message))Nudges.arrived(this,message);
+                    if(!existed&&!PairedProtocol.outgoing(message)){Nudges.arrived(this,message);restArrival(message);}
                     if(PairedProtocol.notifyLive(envelope.optBoolean("old",true),existed,message)){autoCopy(message);notifyMessage(message);maybeAutoReply(message);}
                     if(!existed&&!PairedProtocol.outgoing(message))translateAhead(message);
                     changed(kind);
@@ -397,7 +404,7 @@ public final class PairedService extends Service {
         syncing=true;lastSync=now;int token=generation.get();
         network.execute(()->{boolean failed=false;laneSince=System.currentTimeMillis();
             try{if(generation.get()==token&&client!=null&&ready)sync(client);}catch(Exception e){failed=generation.get()==token;}finally{laneSince=0;}
-            boolean broke=failed;main.post(()->{syncing=false;checkFailed(broke,token);scheduleSync();});});
+            boolean broke=failed;main.post(()->{syncing=false;checkFailed(broke,token);scheduleSync();if(!broke)main.postDelayed(sleepAgain,10_000);});});
     }
     /**
      * The catch-up check doubles as a watchdog. After a network switch the connection can look
@@ -439,13 +446,13 @@ public final class PairedService extends Service {
         for(int i=0;i<chats.length();i++){JSONObject c=chats.getJSONObject(i);String id=c.optString("conversationID");long at=PairedProtocol.time(c);
             if(at>Math.max(store.newestTime(id),caughtUp.getOrDefault(id,0L))+1500){missed.add(id);times.put(id,at);}anyChanged|=applyChat(c);}
         if(!missed.isEmpty()){
-            long recent=System.currentTimeMillis()-30*60_000;ChatSettings settings=new ChatSettings(this);
+            long recent=System.currentTimeMillis()-30*60_000;if(justRestedFrom()>0)recent=Math.min(recent,justRestedFrom());ChatSettings settings=new ChatSettings(this);
             // Five chats per check; any others are picked up by the next one.
             for(String id:missed.subList(0,Math.min(5,missed.size()))){JSONObject chat=store.chat(id);long version=store.snapshot();
                 JSONArray ms=new JSONObject(source.messages(id,"")).optJSONArray("messages");if(ms==null)continue;caughtUp.put(id,times.get(id));
                 int fresh=0;
                 for(int j=0;j<ms.length();j++){JSONObject m=ms.getJSONObject(j);boolean existed=store.message(m,version,false);
-                    if(!existed&&!PairedProtocol.outgoing(m,chat)){fresh++;Nudges.arrived(this,m);translateAhead(m);}
+                    if(!existed&&!PairedProtocol.outgoing(m,chat)){fresh++;Nudges.arrived(this,m);restArrival(m);translateAhead(m);}
                     // Only the last half hour is notified, so a long outage doesn't bring a flood of old alerts.
                     if(!existed&&!PairedProtocol.outgoing(m,chat)&&PairedProtocol.time(m)>recent&&chat!=null&&chat.optBoolean("unread")&&!quiet(id,m)){autoCopy(m);main.post(()->postConversation(id,m,false,false));}
                     // Older ones from the past week aren't alerted one by one, but they're counted for one note saying they came.
@@ -458,6 +465,53 @@ public final class PairedService extends Service {
         // Nothing new: no redraw, widget refresh or reminder reschedule.
         if(anyChanged||!missed.isEmpty())changed("CONVERSATION");
     }
+    // ---- Resting while the screen's off (RestPlan) ----
+    /** The connection is closed on purpose until a new text, the screen, something to send or the hourly check. */
+    private volatile boolean resting;
+    /** When the latest rest began and ended (0: none since the connection service started). */
+    private volatile long restedFrom,wokeAt;
+    /** Start of the rest that ended in the last 15 minutes (its texts are still coming in), else 0. */
+    private long justRestedFrom(){return restedFrom>0&&wokeAt>=restedFrom&&System.currentTimeMillis()-wokeAt<15*60_000L?restedFrom:0;}
+    private String restBlocked="";private android.os.PowerManager.WakeLock awake;
+    private final Runnable restNow=this::restIfQuiet;
+    private boolean screenOn(){return getSystemService(android.os.PowerManager.class).isInteractive();}
+    private void restIn(long wait){main.removeCallbacks(restNow);if(Rest.on(this)&&!resting&&!screenOn())main.postDelayed(restNow,wait);}
+    private void restIfQuiet(){
+        if(resting||screenOn()||!Rest.on(this))return;
+        // Anything saved to send that isn't finished or waiting for you keeps the connection.
+        long now=System.currentTimeMillis();
+        boolean sending=flushing||flushingMedia||syncing||readingReceipt||outbox.next()!=null||outbox.nextRetryAt()>now||outbox.nextHeldAt()>0||attachmentOutbox.nextRetryAt()>now||autoResend.nextFallbackAt()>now||media.getActiveCount()>0;
+        for(JSONObject o:outbox.all())if(!Outbox.FAILED.equals(o.optString("state"))&&!Outbox.UNSURE.equals(o.optString("state"))&&!Outbox.NOT_TRANSLATED.equals(o.optString("state")))sending=true;
+        for(JSONObject j:attachmentOutbox.all())if(java.util.Arrays.asList(MediaOutbox.WAITING,MediaOutbox.PREPARING,MediaOutbox.UPLOADING,MediaOutbox.SUBMITTING).contains(j.optString("state"))||MediaOutbox.captionWaiting(j)&&MediaOutbox.captionDue(j)>now)sending=true;
+        boolean busy=!SharedQueue.chat(this).isEmpty()||autoReplyUntil(this)>now;
+        String why=RestPlan.blocked(true,NowPlaying.allowed(this),Rest.proven(this),false,ready&&!inactive,CarLink.connected(this),sending,busy);
+        if(!why.isEmpty()){if(!why.equals(restBlocked))Diagnostics.note("Rest: not now ("+why+")");restBlocked=why;main.postDelayed(restNow,RestPlan.LATER_MS);return;}
+        restBlocked="";resting=true;ready=false;restedFrom=now;rests.incrementAndGet();
+        generation.incrementAndGet();stopAutoReconnect();main.removeCallbacks(syncTick);
+        Client old=client;client=null;
+        // On the same line that opens connections, so a wake-up right after always opens a new one last.
+        if(old!=null)network.execute(()->{try{vault.save(old.exportSession());}catch(Exception e){Diagnostics.note("Rest: the session couldn't be saved: "+e.getClass().getSimpleName());}old.close();});
+        Rest.checkLater(this);letSleep();update("Resting while the screen's off");}
+    /** Main thread. Connects again, holding the phone awake only until it has caught up. */
+    private void wake(String why){
+        if(!resting)return;resting=false;wokeAt=System.currentTimeMillis();Rest.noCheck(this);
+        Diagnostics.note("Rest: waking after "+(wokeAt-restedFrom)/60_000+" min ("+why+")");
+        try{if(awake==null){awake=getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,"MessageCenter:wake");awake.setReferenceCounted(false);}main.removeCallbacks(sleepAgain);awake.acquire(RestPlan.AWAKE_MS);}catch(RuntimeException ignored){}
+        autoTries=0;autoWhy=why;main.removeCallbacks(autoReconnect);autoReconnectNow();
+        restIn(why.equals("hourly check")?RestPlan.AFTER_CHECK_MS:RestPlan.AFTER_MS);}
+    private final Runnable sleepAgain=this::letSleep;
+    private void letSleep(){try{if(awake!=null&&awake.isHeld())awake.release();}catch(RuntimeException ignored){}}
+    /** From any thread; does nothing unless resting. */
+    static void wakeFromRest(String why){PairedService s=current;if(s==null)return;
+        // At once when already there: an alarm or notification stops holding the phone awake as soon as it returns.
+        if(Looper.myLooper()==Looper.getMainLooper())s.wake(why);else s.main.post(()->s.wake(why));}
+    /** The setting changed. */
+    static void restChanged(){PairedService s=current;if(s!=null)s.main.post(()->{if(!Rest.on(s))s.wake("turned off");s.restIn(RestPlan.AFTER_MS);});}
+    /** A new incoming message: more may follow, so resting waits; and it shows whether notifications can be counted on. */
+    private void restArrival(JSONObject m){
+        long at=PairedProtocol.time(m);
+        if(!PairedProtocol.status(m).equals("INCOMING_DISPLAYED")&&RestPlan.unannounced(at,restedFrom,wokeAt,Rest.lastSeen(this)))Rest.missed(this);
+        if(Rest.on(this)&&System.currentTimeMillis()-at<RestPlan.CHECK_MS)main.post(()->restIn(RestPlan.AFTER_MS));}
     private void scheduleSync() {main.removeCallbacks(syncTick);if(!ready)return;
         boolean screenOn=getSystemService(android.os.PowerManager.class).isInteractive();
         long wait=!screenOn?SYNC_SCREEN_OFF_MS:visibleScreens>0?SYNC_VISIBLE_MS:SYNC_SCREEN_ON_MS;
@@ -469,7 +523,7 @@ public final class PairedService extends Service {
             // A stricter lock screen choice: chat notifications are redrawn as the screen goes off, and in full once you unlock.
             boolean lockScreen=!NotificationPrivacy.SAME.equals(NotificationPrivacy.lockMode(c));
             if(lockScreen&&(Intent.ACTION_SCREEN_OFF.equals(i.getAction())||Intent.ACTION_USER_PRESENT.equals(i.getAction())))refreshChatNotifications(c);
-            if(Intent.ACTION_SCREEN_OFF.equals(i.getAction()))scheduleSync();else if(ready)requestSync(true);else reconnectSoon("screen on");}};
+            if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())){scheduleSync();restIn(RestPlan.AFTER_MS);}else if(resting)wake("screen on");else if(ready)requestSync(true);else reconnectSoon("screen on");}};
         android.content.IntentFilter filter=new android.content.IntentFilter(Intent.ACTION_SCREEN_ON);filter.addAction(Intent.ACTION_USER_PRESENT);filter.addAction(Intent.ACTION_SCREEN_OFF);
         registerReceiver(screenReceiver,filter,Context.RECEIVER_NOT_EXPORTED);
         networkCallback=new android.net.ConnectivityManager.NetworkCallback(){
@@ -801,6 +855,7 @@ public final class PairedService extends Service {
     /** Connected: clear any alert. Not connected: alert at once if you need to act, otherwise only if it lasts. */
     private void checkProblem(){
         String now=status==null?"":status;
+        if(resting){problemSince=0;main.removeCallbacks(problemCheck);return;}
         if(ready&&!inactive){problemSince=0;main.removeCallbacks(problemCheck);getSystemService(NotificationManager.class).cancel(PROBLEM_ID);return;}
         // Signing in and pairing are things you're doing right now; nothing to warn about.
         if(now.startsWith("Sign in")||now.startsWith("Approve")||now.startsWith("Starting device pairing")||now.startsWith("Paired.")){main.removeCallbacks(problemCheck);problemSince=0;return;}
@@ -1165,6 +1220,7 @@ public final class PairedService extends Service {
         for(JSONObject j:attachmentOutbox.all()){long due=MediaOutbox.captionDue(j);if(due>now&&(soonest==0||due<soonest))soonest=due;}
         main.removeCallbacks(captionCheck);if(soonest>0)main.postDelayed(captionCheck,soonest-now+500);}
     private void flushMediaOutbox(){
+        if(resting&&attachmentOutbox.next(System.currentTimeMillis())!=null){wake("an attachment to send");return;}
         if(flushingMedia||!ready||client==null||sending.isShutdown())return;long now=System.currentTimeMillis();JSONObject next=attachmentOutbox.next(now);if(next==null){scheduleCaptionCheck();return;}
         String id=next.optString("id"),chat=next.optString("chat");JSONObject conversation=store.chat(chat);boolean captionOnly=MediaOutbox.captionNext(next,now);
         if(conversation==null){attachmentOutbox.failed(id,next.optLong("attempt"),"This conversation isn't synced. Open it, then retry.",captionOnly);changed("MEDIA_OUTBOX");main.post(this::flushMediaOutbox);return;}
@@ -1210,6 +1266,7 @@ public final class PairedService extends Service {
     private final Runnable releaseHeld=this::flushOutbox;
     private void scheduleHeld(){long at=outbox.nextHeldAt();main.removeCallbacks(releaseHeld);if(at>0)main.postDelayed(releaseHeld,Math.max(0,at-System.currentTimeMillis())+100);}
     private void flushOutbox() {
+        if(resting&&outbox.next()!=null){wake("a text to send");return;}
         if(flushing||!ready)return;JSONObject o=outbox.next();if(o==null){scheduleHeld();return;}
         String id=o.optString("id");JSONObject chat=store.chat(o.optString("chat"));
         if(chat==null){outbox.setState(id,Outbox.FAILED,"This conversation isn't synced yet. Open it, then retry.");changed("OUTBOX");main.post(this::flushOutbox);return;}
@@ -1279,7 +1336,7 @@ public final class PairedService extends Service {
     /** Sends now if connected, otherwise saves it for later. The result value is "queued" when saved. */
     static void sendOrQueue(Context context,String chat,String text,String reply,Result done) {
         PairedService s=current;
-        if(s==null||!s.ready){new Outbox(context).add(chat,text,reply);if(s!=null)s.changed("OUTBOX");done.done("queued","");return;}
+        if(s==null||!s.ready){new Outbox(context).add(chat,text,reply);if(s!=null){s.changed("OUTBOX");s.main.post(s::flushOutbox);}done.done("queued","");return;}
         JSONObject c=s.store.chat(chat);if(c==null){done.done("","Refresh this conversation before sending.");return;}
         executeText(cl->cl.sendText(s.forSend(c),text,reply),done);
     }
@@ -1314,7 +1371,7 @@ public final class PairedService extends Service {
     /** Swiped out of Recents: some phones close the whole app with it, so check back in a moment (KeepAlive). */
     @Override public void onTaskRemoved(Intent rootIntent) {super.onTaskRemoved(rootIntent);KeepAlive.soon(this);}
     @Override public void onDestroy() {EdgePanel.hide();if(queuePlayer!=null)queuePlayer.detach();
-        generation.incrementAndGet();ready=false;main.removeCallbacks(autoReconnect);main.removeCallbacks(syncTick);main.removeCallbacks(problemCheck);main.removeCallbacks(codeSweep);main.removeCallbacks(receiptRetry);main.removeCallbacks(stuckCheck);if(current==this)current=null;
+        generation.incrementAndGet();ready=false;main.removeCallbacks(autoReconnect);main.removeCallbacks(syncTick);main.removeCallbacks(problemCheck);main.removeCallbacks(codeSweep);main.removeCallbacks(receiptRetry);main.removeCallbacks(stuckCheck);main.removeCallbacks(restNow);resting=false;Rest.noCheck(this);letSleep();if(current==this)current=null;
         try{if(screenReceiver!=null)unregisterReceiver(screenReceiver);}catch(Exception ignored){}
         try{if(networkCallback!=null)getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}
         try{if(cellCallback!=null)getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(cellCallback);}catch(Exception ignored){}
