@@ -1,4 +1,4 @@
-# Message Center 1.5.193
+# Message Center 1.5.194
 
 Side panel:
 - No more "is typing" peeks sliding in from the edge. The handle still pulses while someone types, and the peek comes with their actual message.
