@@ -1,4 +1,4 @@
-# Message Center 1.5.195
+# Message Center 1.5.196
 
-Side panel:
-- The striped handle (a text came in at a quiet place since you last opened the panel) is now green and black, so it stands out more.
+Battery:
+- Report a problem (and the journal) now shows what each stretch with the screen off cost: how much battery the phone used, and Message Center's share (processor time by part, data in and out, updates from Google). Only stretches of 10+ minutes off the charger count. Numbers only, no message text. This is so battery work can go after what actually costs.
