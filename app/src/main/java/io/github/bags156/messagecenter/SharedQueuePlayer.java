@@ -380,10 +380,24 @@ final class SharedQueuePlayer {
         stopWaiting();
         startingKey = item.optString("key"); step = 0; tried.setLength(0); skipping = 0;
         PlaybackState st = yt == null ? null : yt.getPlaybackState();
-        Diagnostics.note("Shared queue: starting a song (app session " + (yt == null ? "not seen" : "seen, actions " + (st == null ? 0 : st.getActions())) + ", switch permission " + (Settings.canDrawOverlays(c) ? "on" : "off") + (locked() ? ", locked" : "") + ")");
+        Diagnostics.note("Shared queue: starting a song (app session " + (yt == null ? "not seen" : "seen, actions " + (st == null ? 0 : st.getActions())) + ", switch permission " + (Settings.canDrawOverlays(c) ? "on" : "off") + (locked() ? ", locked" : "") + (startedBy() ? ", it last started by " + SharedQueue.method(c, SharedQueue.player(c)) : "") + ")");
         SharedQueue.set(c, startingKey, SharedQueue.PLAYING);
         tryNext();
     }
+
+    private boolean startedBy() { MusicLinks.App a = SharedQueue.player(c); return a != null && METHODS.contains(SharedQueue.method(c, a)); }
+
+    /** What a music app's controls take from other apps, in words (yes/no only), for the queue test and reports. */
+    static String controls(MediaController m) {
+        PlaybackState st = m == null ? null : m.getPlaybackState();
+        if (st == null) return "no play state yet";
+        long a = st.getActions(); boolean list = false;
+        try { List<MediaSession.QueueItem> q = m.getQueue(); list = q != null && !q.isEmpty(); } catch (RuntimeException ignored) {}
+        return "a song by link " + yes(a, PlaybackState.ACTION_PLAY_FROM_URI) + ", by ID " + yes(a, PlaybackState.ACTION_PLAY_FROM_MEDIA_ID)
+            + ", by name " + yes(a, PlaybackState.ACTION_PLAY_FROM_SEARCH) + ", Next " + yes(a, PlaybackState.ACTION_SKIP_TO_NEXT)
+            + ", jumping in a song " + yes(a, PlaybackState.ACTION_SEEK_TO) + ", shares its Up Next " + (list ? "yes" : "no");
+    }
+    private static String yes(long actions, long one) { return (actions & one) != 0 ? "yes" : "no"; }
 
     private List<String> order() {
         MusicLinks.App app = SharedQueue.player(c);

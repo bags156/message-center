@@ -1,5 +1,8 @@
 package io.github.bags156.messagecenter;
 
+import android.provider.MediaStore;
+import android.os.Bundle;
+import android.media.session.PlaybackState;
 import android.app.KeyguardManager;
 import android.content.Context;
 import android.media.MediaMetadata;
@@ -83,6 +86,8 @@ final class QueueTest {
         if (!NowPlaying.allowed(c)) { fail("The queue can't see what's playing. Turn that on when you start the queue, then try again."); finish(); return; }
         if (qp == null || (app = qp.session()) == null) { fail("Play any song in " + player + " first, then start the test."); finish(); return; }
         Diagnostics.note("Queue test: started (" + a.name() + (withLock ? ", with a locked check" : "") + ")");
+        // Another app than YouTube Music (the one it was built with): what its controls take, for the report.
+        if (a != MusicLinks.App.YOUTUBE_MUSIC) { String what = SharedQueuePlayer.controls(app); line("– " + player + "'s controls: " + what); Diagnostics.note("Queue test: " + a.name() + " controls: " + what); }
         if (!SharedQueue.chat(c).isEmpty()) SharedQueue.stop(c);
         try {
             JSONArray people = new JSONArray().put(new JSONObject("{ID:{participantID:'me',number:'+15550000000'},isMe:true}"));
@@ -173,9 +178,18 @@ final class QueueTest {
     }
 
     private void pickStep() {
-        if (SharedQueue.player(c) != MusicLinks.App.YOUTUBE_MUSIC) { line("– Skipped the \"song you pick\" check (it's set up for YouTube Music)"); lockStep(); return; }
+        boolean youtube = SharedQueue.player(c) == MusicLinks.App.YOUTUBE_MUSIC;
+        PlaybackState ps = app.getPlaybackState();
+        boolean search = ps != null && (ps.getActions() & PlaybackState.ACTION_PLAY_FROM_SEARCH) != 0;
+        if (!youtube && !search) { line("– Skipped the \"song you pick\" check (" + player + " doesn't take a song by name from other apps)"); lockStep(); return; }
         step("Playing a song of \"your own\" in " + player);
-        app.getTransportControls().playFromUri(Uri.parse("https://music.youtube.com/watch?v=" + PICK_ID), null);
+        if (youtube) app.getTransportControls().playFromUri(Uri.parse("https://music.youtube.com/watch?v=" + PICK_ID), null);
+        else { // other apps (Apple Music): by name, the way a voice assistant asks
+            Bundle extras = new Bundle();
+            extras.putString(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE);
+            extras.putString(MediaStore.EXTRA_MEDIA_TITLE, "Despacito"); extras.putString(MediaStore.EXTRA_MEDIA_ARTIST, "Luis Fonsi");
+            app.getTransportControls().playFromSearch("Despacito Luis Fonsi", extras);
+        }
         waitFor(this::pickPlaying, 10_000, started -> {
             if (!started) { fail(player + " didn't play the picked song"); lockStep(); return; }
             main.postDelayed(() -> {
