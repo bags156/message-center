@@ -2376,9 +2376,11 @@ public final class OnDeviceSmoke extends Instrumentation {
                 check(waitUntil(()->EdgePanel.flashedAt>flashedBefore,3000),"At a quiet place, a new text didn't flash the handle");
                 Thread.sleep(600);check(!EdgePanel.peeking(),"At a quiet place, a new text still peeked out");
                 // ...and the handle stays striped (until the panel opens), so a text that came in isn't lost in the green.
-                android.content.SharedPreferences edgePrefs=ctx.getSharedPreferences("edge_panel",Context.MODE_PRIVATE);
-                check(waitUntil(()->edgePrefs.getBoolean("edge_fresh",false)||ctx.getSharedPreferences("paired",Context.MODE_PRIVATE).getBoolean("edge_fresh",false),2000),"At a quiet place, a new text didn't mark the handle as new");
-                Object barTag=onMainCall(()->{android.view.View b=(android.view.View)field(EdgePanel.class,"bar").get(null);return b==null?null:b.getTag();});
+                android.content.SharedPreferences edgePrefs=ctx.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE);
+                check(waitUntil(()->edgePrefs.getBoolean("edge_fresh",false),2000),"At a quiet place, a new text didn't mark the handle as new");
+                waitForIdleSync();Object[] tagBox=new Object[1];
+                runOnMainSync(()->{try{android.view.View bv=(android.view.View)field(EdgePanel.class,"bar").get(null);tagBox[0]=bv==null?null:bv.getTag();}catch(Exception x){throw new RuntimeException(x);}});
+                Object barTag=tagBox[0];
                 if("missed".equals(barTag)||"fresh".equals(barTag))check("fresh".equals(barTag),"With something missed, a new text at a quiet place didn't stripe the handle ("+barTag+")");
                 shoot("shot-edge-fresh");
             }finally{QuietPlaces.forChecks=null;}
