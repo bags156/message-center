@@ -1933,6 +1933,22 @@ public final class OnDeviceSmoke extends Instrumentation {
             String[] said={""};onMainCall(()->QueueTest.begin(ctx,false,(text,done)->said[0]=text));waitForIdleSync();Thread.sleep(800);
             check(said[0].startsWith("\u2717")&&(said[0].contains("music app")||said[0].contains("what's playing")||said[0].contains("Play any song")),"The queue test should say why it can't run here (got "+said[0]+")");
             check("sq-check".equals(SharedQueue.chat(ctx)),"The queue test shouldn't touch a queue when it can't run");
+            // Turns, through real arrivals: A sends 3, then B 3, then C 3 (before anything plays). They go one per person:
+            // A1 B1 C1 A2 B2 C2 A3 B3 C3. And with no limit (the default now), A can send 8 more and all of them join.
+            SharedQueue.stop(ctx);SharedQueue.setLimit(ctx,SharedQueue.DEFAULT_LIMIT);SharedQueue.start(ctx,"sq-check");
+            String[] ids={"aaaaaaaaaa1","aaaaaaaaaa2","aaaaaaaaaa3","bbbbbbbbbb1","bbbbbbbbbb2","bbbbbbbbbb3","cccccccccc1","cccccccccc2","cccccccccc3"};
+            String[] from={"g1","g1","g1","g2","g2","g2","me","me","me"};
+            for(int i=0;i<ids.length;i++){JSONObject m=new JSONObject().put("messageID","turn-"+i).put("conversationID","sq-check").put("participantID",from[i]).put("timestamp",(System.currentTimeMillis()+1000+i)*1000)
+                .put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","https://youtu.be/"+ids[i]))));
+                SharedQueue.arrived(ctx,m,chat);}
+            java.util.List<JSONObject> turns=new java.util.ArrayList<>(SharedQueue.items(ctx));java.util.Collections.sort(turns,(x,y)->Integer.compare(x.optInt("turn"),y.optInt("turn")));
+            StringBuilder order=new StringBuilder();for(JSONObject o:turns)order.append(o.optString("message").replace("turn-","")).append(' ');
+            check("0 3 6 1 4 7 2 5 8".equals(order.toString().trim()),"Songs should go one per person (A1 B1 C1 A2 ...), got "+order);
+            for(int i=0;i<8;i++){JSONObject m=new JSONObject().put("messageID","more-"+i).put("conversationID","sq-check").put("participantID","g1").put("timestamp",(System.currentTimeMillis()+2000+i)*1000)
+                .put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","https://youtu.be/dddddddddd"+i))));
+                SharedQueue.arrived(ctx,m,chat);}
+            int fromA=0;for(JSONObject o:SharedQueue.items(ctx))if("g1".equals(o.optString("pid")))fromA++;
+            check(fromA==11,"With no limit, all 11 of A's songs should join (got "+fromA+")");
             SharedQueue.stop(ctx);onMainCall(()->method("renderQueueBar").invoke(a));waitForIdleSync();
             check(describedStarting(a.getWindow().getDecorView(),"Shared queue:")==null&&SharedQueue.chat(ctx).isEmpty(),"Turned off, the bar should go");
             // Turning it on from its sheet: the text to the chat is offered (switched off here, so nothing sends), then one Start button.
