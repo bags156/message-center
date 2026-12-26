@@ -1,5 +1,5 @@
-# Message Center 1.5.190
+# Message Center 1.5.191
 
-Shared queue: no limit on songs per person by default.
-- Taking turns already keeps it fair. Everyone's first song plays before anyone's second, and someone new joins the current round. So if one person sends a lot, their extra songs just wait at the end.
-- You can still set a limit (3, 5 or 10 songs waiting per person) when you start the queue or from the queue. If you'd picked one before, yours stays.
+Android Auto:
+- Message Center tells whether you're in Android Auto by asking Android Auto. If that gets no answer, it now also checks whether the phone is in car mode, which Android Auto turns on while it runs. While you're in the car, messages show and get read out in full even if your lock screen is set to hide them. That relies on Message Center knowing you're in the car.
+- Problem reports now say what your notifications are set to show, both normally and on the lock screen, and what Message Center sees about Android Auto. While you're in the car, the report also notes what each message notification showed. No message text is recorded.

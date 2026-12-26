@@ -1918,10 +1918,12 @@ public final class OnDeviceSmoke extends Instrumentation {
             for(int i=0;i<4;i++){JSONObject r=new JSONObject(song.toString()).put("messageID","sq-reese"+i).put("participantID","g2").put("timestamp",(System.currentTimeMillis()+4000+i)*1000);r.remove("reactions");SharedQueue.arrived(ctx,r,chat);}
             check(SharedQueue.waitingFrom(SharedQueue.items(ctx),"g2")==3,"Someone should get 3 songs waiting at most (got "+SharedQueue.waitingFrom(SharedQueue.items(ctx),"g2")+")");SharedQueue.setLimit(ctx,was);
             // "/remove" takes back that person's newest waiting song; "/help" and "/now" just answer (quietly here).
-            int had=SharedQueue.waitingFrom(SharedQueue.items(ctx),"g2");
+            // (Its songs share one link, so copies turn into repeats as they're looked up: check the exact song, not a count.)
+            JSONObject newest=null;for(JSONObject o:SharedQueue.items(ctx))if("g2".equals(o.optString("pid"))&&(SharedQueue.WAITING.equals(o.optString("state"))||SharedQueue.FINDING.equals(o.optString("state")))&&(newest==null||o.optLong("at")>=newest.optLong("at")))newest=o;
+            String newestKey=newest==null?"":newest.optString("key");
             for(String[] cmd:new String[][]{{"sq-help","/help"},{"sq-now","/now"},{"sq-remove","/remove"}}){JSONObject cm=new JSONObject(song.toString()).put("messageID",cmd[0]).put("participantID","g2").put("timestamp",(System.currentTimeMillis()+9000)*1000);cm.remove("reactions");
                 cm.put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",cmd[1]))));SharedQueue.arrived(ctx,cm,chat);}
-            if(had>0)check(SharedQueue.waitingFrom(SharedQueue.items(ctx),"g2")==had-1,"/remove should take back that person's newest song (had "+had+", now "+SharedQueue.waitingFrom(SharedQueue.items(ctx),"g2")+")");
+            if(!newestKey.isEmpty()){boolean gone=SharedQueue.item(ctx,newestKey)==null;check(gone,"/remove should take back that person's newest song ("+newestKey+")");}
             // "/remove" as a reply to one song: only its sender can take it out.
             JSONObject target=null;for(JSONObject o:SharedQueue.items(ctx))if("g2".equals(o.optString("pid"))&&(SharedQueue.WAITING.equals(o.optString("state"))||SharedQueue.FINDING.equals(o.optString("state"))))target=o;
             if(target!=null){String tm=target.optString("message");

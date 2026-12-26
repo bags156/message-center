@@ -954,6 +954,8 @@ public final class PairedService extends Service {
         if(recent.isEmpty()){List<JSONObject> saved=store.messages(id,3);for(JSONObject r:saved)if(!PairedProtocol.body(r).isEmpty())recent.add(r);}
         // What notifications show (this chat's own choice, or Settings): "Name only" swaps what was said for a count; "Nothing" hides who it's from too.
         boolean showText=NotificationPrivacy.showText(this,id),showName=NotificationPrivacy.showName(this,id)||bubbleNow;drawnPrivacy.put(id,NotificationPrivacy.mode(this,id));
+        if(CarLink.connected(this)&&android.os.SystemClock.elapsedRealtime()-carNotedAt>60_000){carNotedAt=android.os.SystemClock.elapsedRealtime();
+            Diagnostics.note("Car: a message notification went out showing "+(showText?"the message":showName?"the name only":"nothing")+" (setting "+NotificationPrivacy.chosen(this,id)+", locked "+NotificationPrivacy.locked(this)+", kept off the car "+new ChatSettings(this).hiddenFromCar(id)+")");}
         int incoming=0;JSONObject lastIn=null;for(JSONObject r:recent)if(!PairedProtocol.outgoing(r,chat)){incoming+=PhotoBursts.size(r);lastIn=r;}
         boolean replied=!recent.isEmpty()&&PairedProtocol.outgoing(recent.get(recent.size()-1),chat);
         String hidden=replied?"You replied":NotificationPrivacy.count(incoming);
@@ -1250,6 +1252,7 @@ public final class PairedService extends Service {
     /** The shared queue changed: redraw it and let the player look again. */
     static void queueChanged() {PairedService s=current;if(s==null)return;s.main.post(()->{s.changed("QUEUE");if(s.queuePlayer!=null)s.queuePlayer.check();s.watchQueueIdle();});}
     /** The queued song playing was voted off. */
+    private long carNotedAt;
     static void queueSkip() {PairedService s=current;if(s==null||s.queuePlayer==null)return;s.main.post(()->s.queuePlayer.skip());}
     /** "/pause" and "/play" from you: the queue and the music app pause or go on. */
     static void queuePause() {PairedService s=current;if(s==null||s.queuePlayer==null)return;s.main.post(()->s.queuePlayer.pauseAll());}
