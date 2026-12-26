@@ -197,4 +197,25 @@ public class SharedQueueTest {
         assertEquals("Nothing from the queue is playing right now.", SharedQueue.nowText(Arrays.asList(a)));
         assertTrue(SharedQueue.HELP.contains("/skip") && SharedQueue.HELP.contains("/remove") && !SharedQueue.HELP.contains("/pause"));
     }
+
+    @Test public void recapsWhatPlayedInOrder() throws Exception {
+        JSONObject a = new JSONObject().put("state", SharedQueue.PLAYED).put("heard", true).put("started", 2).put("title", "Second").put("by", "Dana");
+        JSONObject b = new JSONObject().put("state", SharedQueue.PLAYED).put("heard", true).put("started", 1).put("title", "First").put("artist", "Band").put("mine", true);
+        JSONObject skipped = new JSONObject().put("state", SharedQueue.SKIPPED).put("heard", true).put("started", 3).put("title", "Nope");
+        JSONObject waiting = new JSONObject().put("state", SharedQueue.WAITING).put("title", "Later");
+        assertEquals("Tonight's queue, 2 songs:\n1. First \u00b7 Band (me)\n2. Second (Dana)", SharedQueue.recapText(Arrays.asList(a, b, skipped, waiting)));
+        a.put("video", "dQw4w9WgXcQ"); b.put("video", "9bZkp7q19f0");
+        assertEquals("Tonight's queue, 2 songs:\n1. First \u00b7 Band (me)\n2. Second (Dana)\n\nPlay them all (save it as a playlist in YouTube or YouTube Music):\nhttps://www.youtube.com/watch_videos?video_ids=9bZkp7q19f0,dQw4w9WgXcQ",
+            SharedQueue.recapText(Arrays.asList(a, b, skipped, waiting)));
+        assertEquals("", SharedQueue.recapText(Arrays.asList(waiting)));
+    }
+
+    @Test public void knowsWhenTheQueueWentQuiet() throws Exception {
+        long now = 10 * 3_600_000L;
+        JSONObject played = new JSONObject().put("state", SharedQueue.PLAYED).put("at", now - 4 * 3_600_000L).put("started", now - 3 * 3_600_000L).put("ms", 200_000);
+        assertEquals(now - 3 * 3_600_000L + 300_000, SharedQueue.lastBusy(Arrays.asList(played), now - 5 * 3_600_000L, now)); // a short song counts as 5 min
+        JSONObject waiting = new JSONObject().put("state", SharedQueue.WAITING).put("at", now - 9 * 3_600_000L);
+        assertEquals(now, SharedQueue.lastBusy(Arrays.asList(played, waiting), 0, now));
+        assertEquals(now - 60_000, SharedQueue.lastBusy(new java.util.ArrayList<>(), now - 60_000, now));
+    }
 }

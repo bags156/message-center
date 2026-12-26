@@ -2179,7 +2179,7 @@ public class PairedActivity extends Activity {
     private void queueSheet(){String id=chatId;LinearLayout list=vertical();Dialog[] dialog=new Dialog[1];
         TextView heading=text("Shared queue",18,ink,true);heading.setPadding(dp(8),0,dp(8),dp(4));list.addView(heading);
         String player=SharedQueue.playerName(this);
-        TextView how=text("Song links sent in this chat play next on your phone, in "+player+". People take turns, so one person's songs don't hold up everyone else's"+(SharedQueue.limit(this)>0?", and each can have "+SharedQueue.limit(this)+" waiting":"")+". Anyone can text \"/help\" for the commands: /queue (what's next), /now, /mine (where their songs are), /skip (a vote) and /remove (take back their last song, or the one they reply to). You can also send /pause and /play. A \uD83D\uDC4E from half the chat skips a song, and two songs skipped that way snooze that person for 30 minutes. Friends with Message Center can turn it on here too (quietly) to play the same songs on their phone.",13,muted,false);how.setPadding(dp(8),0,dp(8),dp(10));list.addView(how);
+        TextView how=text("Song links sent in this chat play next on your phone, in "+player+". People take turns, so one person's songs don't hold up everyone else's"+(SharedQueue.limit(this)>0?", and each can have "+SharedQueue.limit(this)+" waiting":"")+". It closes itself after 2 hours with nothing playing. Anyone can text \"/help\" for the commands: /queue (what's next), /now, /mine (where their songs are), /skip (a vote) and /remove (take back their last song, or the one they reply to). You can also send /pause and /play. A \uD83D\uDC4E from half the chat skips a song, and two songs skipped that way snooze that person for 30 minutes. Friends with Message Center can turn it on here too (quietly) to play the same songs on their phone.",13,muted,false);how.setPadding(dp(8),0,dp(8),dp(10));list.addView(how);
         if(!queueReady())sheetAction(list,"Finish setting up (needed to play songs by itself)",()->{dialog[0].dismiss();askQueueAccess();});
         List<JSONObject> items=SharedQueue.items(this);
         if(items.isEmpty()){TextView none=text("Nothing yet. Send a song link, or wait for someone to.",15,muted,false);none.setPadding(dp(8),dp(10),dp(8),dp(10));list.addView(none);}
@@ -2221,7 +2221,8 @@ public class PairedActivity extends Activity {
                 renderQueueBar();if(!queueReady())askQueueAccess();});}
     private void stopQueue(String id){
         queueChoice(id,false,"Turn off the shared queue?","Song links sent here stop joining. What's playing keeps playing.",SharedQueue.told(this),"Turn off",
-            (tell,words)->{SharedQueue.stop(this);if(tell)PairedService.sendOrQueue(this,id,words,"",(v,e)->{if(!e.isEmpty())toast("The queue's off, but the text didn't send: "+e);});renderQueueBar();});}
+            (tell,words)->{boolean recap=SharedQueue.recapOn(this)&&!SharedQueue.recapText(SharedQueue.items(this)).isEmpty();
+                SharedQueue.close(this,tell,words,recap,(v,e)->{if(!e.isEmpty())toast("The queue's off, but a text didn't send: "+e);});renderQueueBar();});}
     /** The sheet for turning the queue on or off: what happens, the text to the chat (editable, with a switch), and one button. */
     private void queueChoice(String id,boolean on,String heading,String explain,boolean tellFirst,String go,java.util.function.BiConsumer<Boolean,String> done){
         JSONObject c=store.chat(id);if(c==null)return;View focused=getCurrentFocus();if(focused!=null)hideKeyboard(focused);
@@ -2245,6 +2246,10 @@ public class PairedActivity extends Activity {
         menuSwitch(box,R.drawable.ic_chat,0xff3b82f6,"Text "+who+" that it's "+(on?"on":"off"),tellFirst,v->{tell[0]=v;words.setEnabled(v);words.animate().alpha(v?1f:0.4f).setDuration(150).start();});
         LinearLayout bubbleRow=vertical();bubbleRow.setGravity(Gravity.END);bubbleRow.setPadding(dp(14),0,dp(14),dp(12));bubbleRow.addView(words,new LinearLayout.LayoutParams(-2,-2));
         LinearLayout.LayoutParams hl=new LinearLayout.LayoutParams(-1,-2);hl.topMargin=dp(6);bubbleRow.addView(hint,hl);box.addView(bubbleRow,new LinearLayout.LayoutParams(-1,-2));
+        // Closing: the recap of what played (one message after the closing text), when anything did.
+        if(!on&&!SharedQueue.recapText(SharedQueue.items(this)).isEmpty()){gap(content,12);LinearLayout rb=menuGroup(content);
+            menuSwitch(rb,R.drawable.ic_music_note,0xffa855f7,"Send a recap of the songs",SharedQueue.recapOn(this),v->SharedQueue.setRecap(this,v));
+            TextView rh=text("Every song that played, in order, with who sent it.",12,muted,false);rh.setPadding(dp(14),0,dp(14),dp(12));rb.addView(rh);}
         gap(content,18);
         TextView button=button(go,true,()->{String text=words.getText().toString().trim();boolean send=tell[0]&&!text.isEmpty();if(send)SharedQueue.keepMessage(this,on,group,text);
             d[0].dismiss();done.accept(send,text);});
