@@ -421,7 +421,8 @@ final class SharedQueue {
     }
 
     // People's turns: a few songs waiting each, votes to skip, and snoozes.
-    static final int DEFAULT_LIMIT = 5;
+    // No limit by default: taking turns already keeps it fair (someone sending lots only adds to the end).
+    static final int DEFAULT_LIMIT = 0;
     static final int[] LIMITS = {3, 5, 10, 0};
     /** Songs each person can have waiting (0 = no limit). Yours never count. */
     static int limit(Context c) { return prefs(c).getInt("limit", DEFAULT_LIMIT); }

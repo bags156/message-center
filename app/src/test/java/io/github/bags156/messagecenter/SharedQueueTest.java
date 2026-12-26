@@ -218,4 +218,19 @@ public class SharedQueueTest {
         assertEquals(now, SharedQueue.lastBusy(Arrays.asList(played, waiting), 0, now));
         assertEquals(now - 60_000, SharedQueue.lastBusy(new java.util.ArrayList<>(), now - 60_000, now));
     }
+
+    @Test public void roundsGoOnePerPerson() throws Exception {
+        // A sends 1-3, then B sends 4-6, then C sends 7-9, before anything plays.
+        List<JSONObject> items = new java.util.ArrayList<>();
+        String[][] sends = {{"A", "1"}, {"A", "2"}, {"A", "3"}, {"B", "4"}, {"B", "5"}, {"B", "6"}, {"C", "7"}, {"C", "8"}, {"C", "9"}};
+        for (String[] x : sends) {
+            JSONObject o = new JSONObject().put("pid", x[0]).put("state", SharedQueue.WAITING).put("title", x[1]);
+            o.put("turn", SharedQueue.turnFor(items, SharedQueue.who(o)));
+            items.add(o);
+        }
+        StringBuilder order = new StringBuilder();
+        for (JSONObject o : SharedQueue.upNext(items, false)) order.append(o.optString("title"));
+        assertEquals("147258369", order.toString());
+        assertEquals(0, SharedQueue.DEFAULT_LIMIT);
+    }
 }
