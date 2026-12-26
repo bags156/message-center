@@ -197,12 +197,13 @@ public class SharedQueueTest {
         List<JSONObject> items = Arrays.asList(now, a, b, m);
         assertEquals("Now playing: Song A (from Rowan)", SharedQueue.nowText(items));
         // Song A started 1 min ago and is 4 min long (3 left); B is 3 min, C unknown (3.5).
-        long now = 10_000_000L;
-        now_a(now, items);
-        assertEquals("Yours is playing now: Song A\nYour songs up next:\n2. Song C (in about 6 min)", SharedQueue.mineText(items, false, "g1", now));
-        assertEquals("Your songs up next:\n3. Song D (in about 10 min)", SharedQueue.mineText(items, true, "", now));
-        assertEquals("You don't have any songs waiting. Send a song link to add one.", SharedQueue.mineText(items, false, "g9", now));
-        assertEquals("Your songs up next:\n1. Song B (next, in about 3 min)", SharedQueue.mineText(items, false, "g2", now));
+        long t = 10_000_000L;
+        now_a(t, items);
+        String shift = "\nTimes can shift: songs go one per person, so someone who hasn't had a turn yet can slot in before yours.";
+        assertEquals("Yours is playing now: Song A\nYour songs up next:\n2. Song C (in about 6 min)" + shift, SharedQueue.mineText(items, false, "g1", t));
+        assertEquals("Your songs up next:\n3. Song D (in about 10 min)" + shift, SharedQueue.mineText(items, true, "", t));
+        assertEquals("You don't have any songs waiting. Send a song link to add one.", SharedQueue.mineText(items, false, "g9", t));
+        assertEquals("Your songs up next:\n1. Song B (next, in about 3 min)" + shift, SharedQueue.mineText(items, false, "g2", t));
         assertEquals("Nothing from the queue is playing right now.", SharedQueue.nowText(Arrays.asList(a)));
         assertTrue(SharedQueue.HELP.contains("/skip") && SharedQueue.HELP.contains("/remove") && !SharedQueue.HELP.contains("/pause"));
     }

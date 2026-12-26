@@ -517,6 +517,8 @@ final class SharedQueue {
             ahead += ms > 0 ? ms : TYPICAL_MS;
         }
         if (b.length() == 0) return "You don't have any songs waiting. Send a song link to add one.";
+        // Why a time can grow: a newcomer's first song joins the round that's playing, ahead of later rounds.
+        if (n > 0) b.append("Times can shift: songs go one per person, so someone who hasn't had a turn yet can slot in before yours.");
         return b.toString().trim();
     }
     private static boolean belongs(JSONObject o, boolean mine, String pid) { return mine ? o.optBoolean("mine") : !pid.isEmpty() && pid.equals(o.optString("pid")); }
