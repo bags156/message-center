@@ -569,13 +569,19 @@ final class EdgePanel {
     private static void showCount() {
         if (handle == null || app == null) return;
         boolean missed = !missedList.isEmpty();
+        long freshAt = prefs(app).getLong(FRESH, 0);
+        // All caught up some other way (read in the chat): no stripes. The few seconds' wait lets the count catch up first.
+        if (freshAt > 0 && !missed && count == 0 && System.currentTimeMillis() - freshAt > 15_000) { prefs(app).edit().remove(FRESH).apply(); freshAt = 0; }
+        boolean fresh = freshAt > 0;
         GradientDrawable look = new GradientDrawable(); look.setCornerRadius(dp(app, 3));
         int missedColor = color(app, MISSED_COLOR), unreadColor = color(app, UNREAD_COLOR);
+        int base = missed ? missedColor : count > 0 ? mix(unreadColor, Color.WHITE, 0.4f, 0xcc) : missedColor;
         look.setColor(missed ? missedColor : count > 0 ? mix(unreadColor, Color.WHITE, 0.4f, 0xcc) : mix(color(app, IDLE_COLOR), Color.WHITE, 0f, 0x66));
-        bar.setBackground(look); bar.setTag(missed ? "missed" : "plain");
+        bar.setBackground(fresh ? new Stripes(base, mix(base, Color.WHITE, 0.6f, 0xff), dp(app, 3), dp(app, 7)) : look);
+        bar.setTag(fresh ? "fresh" : missed ? "missed" : "plain");
         GradientDrawable dot = new GradientDrawable(); dot.setShape(GradientDrawable.OVAL); dot.setColor(missed ? mix(missedColor, Color.BLACK, 0.15f, 0xff) : unreadColor); badge.setBackground(dot);
         badge.setVisibility(count > 0 && showsCount(app) ? View.VISIBLE : View.GONE); badge.setText(count > 99 ? "99+" : String.valueOf(count));
-        handle.setContentDescription((typingNow.isEmpty() ? "" : typingNow + ". ") + (missed ? missedList.size() + " missed in the past week. " : "")
+        handle.setContentDescription((typingNow.isEmpty() ? "" : typingNow + ". ") + (fresh ? "New since you last looked. " : "") + (missed ? missedList.size() + " missed in the past week. " : "")
             + (count == 0 ? "No unread conversations" : count + (count == 1 ? " unread conversation" : " unread conversations")) + ". Side panel: swipe in to open.");
     }
 
@@ -599,7 +605,30 @@ final class EdgePanel {
         Context c = context.getApplicationContext();
         if (chat == null || chat.isEmpty() || lookingAt(chat)) return;
         refresh(c);
-        if (m != null && EdgeReminders.peek(c)) peekAt(c, chat, m);
+        if (m == null) return;
+        boolean peeking = EdgeReminders.peek(c);
+        if (!QuietPlaces.any(c) && QuietPlaces.forChecks == null) { if (peeking) peekNow(c, chat, m); return; }
+        // At a quiet place there's no pop-up, and the handle may already be green: it turns striped until you
+        // open the panel, so a text you didn't see come in isn't lost in the green.
+        QuietPlaces.check(c, quiet -> { if (quiet) { markFresh(c); if (peeking) flash(); } else if (peeking) peekNow(c, chat, m); });
+    }
+
+    private static final String FRESH = "edge_fresh";
+    private static void markFresh(Context c) { prefs(c).edit().putLong(FRESH, System.currentTimeMillis()).apply(); main.post(EdgePanel::showCount); }
+    private static void clearFresh(Context c) { if (prefs(c).getLong(FRESH, 0) > 0) { prefs(c).edit().remove(FRESH).apply(); main.post(EdgePanel::showCount); } }
+
+    /** Diagonal stripes in two colors, rounded like the handle. */
+    private static final class Stripes extends android.graphics.drawable.Drawable {
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final float radius;
+        Stripes(int a, int b, float radius, float period) {
+            this.radius = radius;
+            paint.setShader(new android.graphics.LinearGradient(0, 0, period, period, new int[]{a, a, b, b}, new float[]{0f, 0.5f, 0.5f, 1f}, android.graphics.Shader.TileMode.REPEAT));
+        }
+        @Override public void draw(android.graphics.Canvas canvas) { canvas.drawRoundRect(new android.graphics.RectF(getBounds()), radius, radius, paint); }
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+        @Override public void setColorFilter(android.graphics.ColorFilter filter) { paint.setColorFilter(filter); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
     /** How long a peek stays out untouched. */
@@ -808,8 +837,7 @@ final class EdgePanel {
         typingPeeked.retainAll(ids);
         // Stopped without sending anything: their typing peek goes.
         if (typingPeek != null && !ids.contains(typingPeek)) closePeek();
-        if (!EdgeReminders.peek(c) || peek != null || panelOpen()) return;
-        for (String[] w : who) if (!w[2].isEmpty() && typingPeeked.add(w[0])) { peekTyping(c, w[0], w[1]); break; }
+        // No peek for typing (you asked): the handle's pulse is enough, and a peek comes with the message itself.
     }
     /** When the handle last flashed for a new text (at a quiet place, in place of a peek). */
     static volatile long flashedAt;
@@ -925,6 +953,7 @@ final class EdgePanel {
     /** Opens it without a swipe (TalkBack, Checks): the standby panel slides out, or one is built. */
     private static void openNow(Context c) {
         if (handle == null || panelOpen()) return;
+        clearFresh(c); // you've looked: no more stripes
         if (panel != null && !standbyFits(c, onRight(c))) discard();
         if (panel == null) { openPanel(c, onRight(c), false); return; }
         // The standby panel, shown: Android slides it in from the edge (and fades in the backdrop) as it
