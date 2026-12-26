@@ -304,11 +304,12 @@ public final class PairedService extends Service {
         if(s==null||s.startsWith("Connecting")||s.startsWith("Sign in")||s.startsWith("Approve")||s.startsWith("Starting device pairing")||s.startsWith("Paired.")||s.startsWith("Google session expired")||s.startsWith("Google Messages for web is open"))return false;
         return new SessionVault(context).exists();}
     private void event(int token,String kind,String payload) {
+        BatteryWatch.updates++;
         try {
             switch(kind) {
                 case "PAIR_EMOJI" -> {emoji=new JSONObject(payload).optString("emoji");update("Approve the matching emoji in Google Messages");}
                 case "READY" -> {
-                    ready=true;emoji="";stopAutoReconnect();update("Connected to Google Messages");scheduleCodeSweep();main.post(()->{if(!main.hasCallbacks(restNow))restIn(RestPlan.AFTER_MS);});
+                    BatteryWatch.reconnects++;ready=true;emoji="";stopAutoReconnect();update("Connected to Google Messages");scheduleCodeSweep();main.post(()->{if(!main.hasCallbacks(restNow))restIn(RestPlan.AFTER_MS);});
                     saveSession(token);main.post(this::flushOutbox);main.post(this::flushReadReceipts);main.post(this::flushMediaOutbox);main.postDelayed(this::confirmAllUnsure,5000);
                     // Photos that came while disconnected: once the catch-up has had time to bring their messages.
                     main.postDelayed(()->catchUpPhotos("connected"),20_000);
@@ -523,6 +524,7 @@ public final class PairedService extends Service {
             // A stricter lock screen choice: chat notifications are redrawn as the screen goes off, and in full once you unlock.
             boolean lockScreen=!NotificationPrivacy.SAME.equals(NotificationPrivacy.lockMode(c));
             if(lockScreen&&(Intent.ACTION_SCREEN_OFF.equals(i.getAction())||Intent.ACTION_USER_PRESENT.equals(i.getAction())))refreshChatNotifications(c);
+            if(Intent.ACTION_SCREEN_OFF.equals(i.getAction()))BatteryWatch.screenOff(c);else if(Intent.ACTION_SCREEN_ON.equals(i.getAction()))BatteryWatch.screenOn(c);
             if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())){scheduleSync();restIn(RestPlan.AFTER_MS);}else if(resting)wake("screen on");else if(ready)requestSync(true);else reconnectSoon("screen on");}};
         android.content.IntentFilter filter=new android.content.IntentFilter(Intent.ACTION_SCREEN_ON);filter.addAction(Intent.ACTION_USER_PRESENT);filter.addAction(Intent.ACTION_SCREEN_OFF);
         registerReceiver(screenReceiver,filter,Context.RECEIVER_NOT_EXPORTED);
