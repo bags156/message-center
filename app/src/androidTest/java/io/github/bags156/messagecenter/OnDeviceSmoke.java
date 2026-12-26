@@ -2375,18 +2375,22 @@ public final class OnDeviceSmoke extends Instrumentation {
                 EdgePanel.arrived(ctx,"hourly-unread",new JSONObject(said.toString()).put("messageID","peek-quiet"));
                 check(waitUntil(()->EdgePanel.flashedAt>flashedBefore,3000),"At a quiet place, a new text didn't flash the handle");
                 Thread.sleep(600);check(!EdgePanel.peeking(),"At a quiet place, a new text still peeked out");
+                // ...and the handle stays striped (until the panel opens), so a text that came in isn't lost in the green.
+                android.content.SharedPreferences edgePrefs=ctx.getSharedPreferences("edge_panel",Context.MODE_PRIVATE);
+                check(waitUntil(()->edgePrefs.getBoolean("edge_fresh",false)||ctx.getSharedPreferences("paired",Context.MODE_PRIVATE).getBoolean("edge_fresh",false),2000),"At a quiet place, a new text didn't mark the handle as new");
+                Object barTag=onMainCall(()->{android.view.View b=(android.view.View)field(EdgePanel.class,"bar").get(null);return b==null?null:b.getTag();});
+                if("missed".equals(barTag)||"fresh".equals(barTag))check("fresh".equals(barTag),"With something missed, a new text at a quiet place didn't stripe the handle ("+barTag+")");
+                shoot("shot-edge-fresh");
             }finally{QuietPlaces.forChecks=null;}
-            // Someone typing: the handle pulses and a peek says who; both stop when they do.
+            // Someone typing: the handle pulses (no peek for typing); it stops when they do.
             EdgePanel.peekMs=peekWas;
             PairedService.typingEvent(ctx,"hourly-unread","+15550104444",true);
             check(waitUntil(()->EdgePanel.typingNow.endsWith("is typing")&&(!android.animation.ValueAnimator.areAnimatorsEnabled()||field(EdgePanel.class,"pulse").get(null)!=null),3000),"Someone typing didn't make the handle pulse ("+EdgePanel.typingNow+")");
-            check(waitUntil(EdgePanel::peeking,3000),"Someone typing didn't peek out with peeking turned on");
-            android.view.View typingCard=(android.view.View)field(EdgePanel.class,"peek").get(null);
-            check(typingCard!=null&&viewsOf(typingCard,android.widget.TextView.class).stream().anyMatch(t->t.getText().toString().endsWith("is typing\u2026")),"The typing peek doesn't say who's typing");shoot("shot-edge-typing");
+            Thread.sleep(1500);check(!EdgePanel.peeking(),"Someone typing peeked out (typing shouldn't peek)");shoot("shot-edge-typing");
             PairedService.typingEvent(ctx,"hourly-unread","",false);
-            check(waitUntil(()->EdgePanel.typingNow.isEmpty()&&field(EdgePanel.class,"pulse").get(null)==null&&!EdgePanel.peeking(),3000),"The handle kept pulsing (or its peek stayed) after they stopped typing");
+            check(waitUntil(()->EdgePanel.typingNow.isEmpty()&&field(EdgePanel.class,"pulse").get(null)==null,3000),"The handle kept pulsing after they stopped typing");
             // A peek swiped toward its edge goes away, like a notification; one swiped the other way stays.
-            PairedService.typingEvent(ctx,"hourly-unread","+15550104444",true);
+            EdgePanel.arrived(ctx,"hourly-unread",new JSONObject(said.toString()).put("messageID","peek-swipe"));
             check(waitUntil(EdgePanel::peeking,3000),"No peek to swipe away");
             android.view.View swipeCard=(android.view.View)field(EdgePanel.class,"peek").get(null);waitForIdleSync();Thread.sleep(400);
             android.graphics.Rect pc=placed(swipeCard);int screenW=ctx.getResources().getDisplayMetrics().widthPixels;boolean peekRight=pc.right>=screenW-2;
@@ -2396,16 +2400,15 @@ public final class OnDeviceSmoke extends Instrumentation {
             slide(cardX,cardY,peekRight?cardX+far:cardX-far,cardY);
             check(waitUntil(()->!EdgePanel.peeking(),2000),"Swiping a peek toward its edge didn't put it away");
             check(waitUntil(()->((android.view.View)field(EdgePanel.class,"handle").get(null)).getVisibility()==android.view.View.VISIBLE,2000),"The handle didn't come back after a peek was swiped away");
-            check(!PairedService.typingChats().isEmpty(),"Swiping the typing peek away stopped the typing itself");
-            PairedService.typingEvent(ctx,"hourly-unread","",false);waitUntil(()->EdgePanel.typingNow.isEmpty(),3000);
+
             // Looking at the chat (here, in its floating window): its typing peek goes, the handle doesn't pulse for it,
             // and a new text from it doesn't peek out over it.
             java.lang.reflect.Field floatingChat=ChatHeads.class.getDeclaredField("floating");floatingChat.setAccessible(true);
             try{
                 PairedService.typingEvent(ctx,"hourly-unread","+15550104444",true);
-                check(waitUntil(EdgePanel::peeking,3000),"No typing peek to see go when its chat is opened");
+                check(waitUntil(()->!EdgePanel.typingNow.isEmpty(),3000),"No typing to see go when its chat is opened");
                 floatingChat.set(null,"hourly-unread");EdgePanel.lookingChanged(ctx);
-                check(waitUntil(()->!EdgePanel.peeking()&&EdgePanel.typingNow.isEmpty(),3000),"Opening the chat left its typing peek (or the handle's pulse) up");
+                check(waitUntil(()->!EdgePanel.peeking()&&EdgePanel.typingNow.isEmpty(),3000),"Opening the chat left the handle's typing pulse up");
                 EdgePanel.arrived(ctx,"hourly-unread",new JSONObject(said.toString()).put("messageID","peek-looking"));Thread.sleep(800);
                 check(!EdgePanel.peeking(),"A text peeked out over its own chat, open in front of you");
             }finally{floatingChat.set(null,"");PairedService.typingEvent(ctx,"hourly-unread","",false);waitUntil(()->EdgePanel.typingNow.isEmpty(),3000);}
