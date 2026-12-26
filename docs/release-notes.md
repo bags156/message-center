@@ -1,5 +1,5 @@
-# Message Center 1.5.191
+# Message Center 1.5.192
 
-Android Auto:
-- Message Center tells whether you're in Android Auto by asking Android Auto. If that gets no answer, it now also checks whether the phone is in car mode, which Android Auto turns on while it runs. While you're in the car, messages show and get read out in full even if your lock screen is set to hide them. That relies on Message Center knowing you're in the car.
-- Problem reports now say what your notifications are set to show, both normally and on the lock screen, and what Message Center sees about Android Auto. While you're in the car, the report also notes what each message notification showed. No message text is recorded.
+Shared queue: /mine now says about when each of your songs will play, like "2. Mr. Brightside (in about 6 min)". It adds up what's left of the song playing and the length of each song ahead (3½ minutes for any it doesn't know yet). /help says "/mine: when your songs will play".
+
+It also says why a time can grow: "Times can shift: songs go one per person, so someone who hasn't had a turn yet can slot in before yours."
