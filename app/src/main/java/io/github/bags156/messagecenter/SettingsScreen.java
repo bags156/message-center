@@ -301,6 +301,12 @@ final class SettingsScreen {
             settingRow(link,R.drawable.ic_refresh,0xff22c55e,"Reconnect","Restart the connection to Google Messages. It also does this on its own when it gets stuck.",null,()->{PairedService.restart(host);new android.os.Handler().postDelayed(()->{if(host.screen.equals("settings"))settings();},400);});
             boolean restricted=host.batteryRestricted();
             settingRow(link,R.drawable.ic_battery,0xfff59e0b,"Background activity",restricted?"Battery optimization is on. Allow background activity so messages keep arriving.":"Battery optimization is off. On ColorOS, also allow auto-launch for Message Center and Google Messages.",restricted?"Fix":"OK",restricted?host::allowBackground:host::openAppSettings);
+            boolean rest=Rest.on(host);
+            settingSwitch(link,R.drawable.ic_battery,0xff22c55e,"Rest while the screen's off","Saves battery: the connection closes 5 minutes after the screen goes off. A new text's Google Messages notification wakes it, so texts can show here several seconds later. Not in the car, or while the shared queue or busy auto-reply is on.",rest,on->{Rest.set(host,on);settings();});
+            if(rest)settingRow(link,R.drawable.ic_bell,0xff22c55e,"Wake-up signal",Rest.state(host),!NowPlaying.allowed(host)?"Allow":"Notifications",()->{
+                if(!NowPlaying.allowed(host)){try{host.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,NowPlaying.access(host).flattenToString()));}
+                    catch(Exception e){try{host.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(Exception ignored){host.toast("Open Android's settings → Notifications → Device & app notifications.");}}}
+                else try{host.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,Rest.GOOGLE_MESSAGES));}catch(Exception e){host.toast("Open Android's settings → Apps → Google Messages → Notifications.");}});
             settingRow(link,R.drawable.ic_open,0xff3b82f6,"Open Google Messages","It must stay your default texting app",null,host::openGoogle);
             settingRow(link,R.drawable.ic_link,0xff8b5cf6,"Sign in / pair again",null,null,host::signIn);
             LinearLayout stop=settingsGroup(content,"Disconnect");

@@ -12,7 +12,7 @@ An experimental Android client for Google Messages, with the paired connection r
 4. Approve the matching emoji in Google Messages, then return to Message Center.
 5. Allow Message Center notifications. In ColorOS, allow background activity / auto-launch for both apps and check their battery settings.
 6. Load conversations with **Refresh**, then open a chat. **Older messages** loads another history page; **Load older conversations** pages the inbox. Archived chats have a separate folder toggle.
-7. Test an incoming text with Google Messages notifications disabled. This client has its own connection and notification channel and does not use notification access. Keep Google Messages installed, default, and allowed to run in the background.
+7. Test an incoming text with Google Messages notifications disabled. This client has its own connection and notification channel. (The optional **Settings → Connection → Rest while the screen's off** saves battery by closing that connection; it needs notification access and Google Messages notifications on, Silent is fine.) Keep Google Messages installed, default, and allowed to run in the background.
 
 For Obtainium, use `https://github.com/bags156/message-center`. Regular releases do not need **Include prereleases**. Public releases do not require a GitHub token. Use signed release assets, not unsigned CI artifacts.
 

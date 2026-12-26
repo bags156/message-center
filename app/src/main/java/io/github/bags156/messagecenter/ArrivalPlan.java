@@ -56,6 +56,11 @@ final class ArrivalPlan {
         return 10 * 60_000L;
     }
     /**
+     * How often to check while no text is ready to go (each waits for the opposite move first): every
+     * 10 minutes on the move, every 30 while still if the motion sensor will say when that ends.
+     */
+    static long idleEvery(boolean moving, boolean motionSensor) { return !moving && motionSensor ? 30 * 60_000L : 10 * 60_000L; }
+    /**
      * GPS-precise only near the edge of a small place while moving. A town-sized one (1 km or more)
      * is told apart well enough by Wi-Fi and cell towers, which cost little.
      */

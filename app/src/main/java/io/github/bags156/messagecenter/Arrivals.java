@@ -195,7 +195,7 @@ public final class Arrivals extends BroadcastReceiver {
         // In the car (Android Auto) counts as moving, whatever the fixes say.
         boolean moving = movingNow || CarLink.connected(c), sensor = motionSensor(c) != null;
         if (moving) stopMotionWake(c); else startMotionWake(c);
-        long every = urgent ? ArrivalPlan.followEvery(edge, moving, sensor) : 10 * 60_000L; boolean precise = urgent && ArrivalPlan.followPrecisely(edge, moving, edgeRadius);
+        long every = urgent ? ArrivalPlan.followEvery(edge, moving, sensor) : ArrivalPlan.idleEvery(moving, sensor); boolean precise = urgent && ArrivalPlan.followPrecisely(edge, moving, edgeRadius);
         if (follower != null && every == followingEvery && precise == followingPrecisely) return;
         // Retuning keeps what it knows (which side of each place, whether you are moving).
         if (follower != null) { lm.removeUpdates(follower); follower = null; }

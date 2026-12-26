@@ -1,5 +1,9 @@
-# Message Center 1.5.191
+# Message Center 1.5.192
 
-Android Auto:
-- Message Center tells whether you're in Android Auto by asking Android Auto. If that gets no answer, it now also checks whether the phone is in car mode, which Android Auto turns on while it runs. While you're in the car, messages show and get read out in full even if your lock screen is set to hide them. That relies on Message Center knowing you're in the car.
-- Problem reports now say what your notifications are set to show, both normally and on the lock screen, and what Message Center sees about Android Auto. While you're in the car, the report also notes what each message notification showed. No message text is recorded.
+Battery:
+- New: Settings → Connection → **Rest while the screen's off** (off until you turn it on). Five minutes after the screen goes off, Message Center closes its connection to Google, which otherwise keeps waking the phone. A Google Messages notification for a new text wakes it, so a text can show here several seconds later than before.
+- It needs notification access for Message Center, and Google Messages' own notifications on (Silent is fine). It doesn't rest until it has seen one of those notifications, and it stays connected again if a text ever comes without one. While resting it also checks once an hour.
+- It stays connected in the car, while anything is being sent, and while the shared queue or busy auto-reply is on. Scheduled and arrival texts wake it. Typing indicators don't show while it rests.
+- Arrival texts that wait for you to leave or come back first now check your location every 30 minutes instead of every 10 while the phone sits still.
+
+How much battery this saves hasn't been measured on a phone yet. Problem reports say how often it rested and why it woke.
