@@ -119,7 +119,7 @@ final class GoogleCopies {
         if (oursIsMedia) return google.split(" ").length <= 4 && MEDIA_WORDS.matcher(google).find();
         if (ours.isEmpty()) return false;
         if (google.equals(ours)) return true;
-        String g = google.endsWith("…") ? google.substring(0, google.length() - 1).trim() : google;
+        String g = google.replaceAll("(\\.\\.\\.|…)$", "").trim(); // cut short (words() turns "…" into "...")
         return g.length() >= 20 && ours.startsWith(g) || ours.length() >= 20 && g.startsWith(ours);
     }
 }
