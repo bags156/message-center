@@ -3329,6 +3329,26 @@ public final class OnDeviceSmoke extends Instrumentation {
         try(PairedStore store=new PairedStore(getTargetContext())){store.deleteChat("riley");store.deleteChat("nameless");}
         onMain(a,"inbox");}
     /** The inbox: a chat further down getting a message moves to the top without sliding the rows you're looking at. */
+    /** A repeating scheduled text goes when due and is set for its next time; one hours late is skipped; skip moves it on. */
+    private void checkRepeatingTexts()throws Exception{
+        android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();Outbox out=new Outbox(ctx);
+        Scheduled.add(ctx,"repeat-check","Trash goes out tonight","",now-5*60_000L,RepeatPlan.WEEKLY);
+        Scheduled.add(ctx,"repeat-late","Good morning","",now-3*3_600_000L,RepeatPlan.DAILY);
+        Scheduled.rearmAll(ctx);
+        java.util.List<JSONObject> weekly=Scheduled.forChat(ctx,"repeat-check"),daily=Scheduled.forChat(ctx,"repeat-late");
+        check(weekly.size()==1&&daily.size()==1,"A repeating text was dropped after it went ("+weekly.size()+", "+daily.size()+")");
+        long next=weekly.get(0).optLong("at");
+        check(next>now&&Math.abs(next-(now-5*60_000L)-7L*24*3_600_000L)<2*3_600_000L,"A weekly text wasn't set for a week later ("+(next-now)/60_000+" min ahead)");
+        check(out.forChat("repeat-check").stream().anyMatch(o->"Trash goes out tonight".equals(o.optString("text"))),"A repeating text that came due didn't go to the outbox");
+        check(out.forChat("repeat-late").isEmpty(),"A repeating text hours late was sent anyway");
+        check(daily.get(0).optLong("at")>now,"A late repeating text wasn't set for its next time");
+        String id=daily.get(0).optString("id");long before=daily.get(0).optLong("at");Scheduled.skip(ctx,id);
+        long after=Scheduled.forChat(ctx,"repeat-late").get(0).optLong("at");
+        check(Math.abs(after-before-24L*3_600_000L)<2*3_600_000L,"Skipping a daily text didn't move it a day ("+(after-before)/60_000+" min)");
+        for(String chat:new String[]{"repeat-check","repeat-late"}){for(JSONObject o:Scheduled.forChat(ctx,chat))Scheduled.remove(ctx,o.optString("id"));for(JSONObject o:out.forChat(chat))out.remove(o.optString("id"));}
+        check(Scheduled.forChat(ctx,"repeat-check").isEmpty(),"Stopping a repeating text didn't remove it");
+    }
+
     private void checkInboxKeepsItsPlace(PairedActivity a)throws Exception{
         String people="participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'p1',number:'+15550102000'},fullName:'Daniel Example'}]";
         long newest=1794200000000000L;
@@ -3835,6 +3855,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkPinnedTap((PairedActivity)activity);
         checkInboxKeepsItsPlace((PairedActivity)activity);
         checkNewConversationSearch((PairedActivity)activity);
+        checkRepeatingTexts();
         checkPhotoPrep();
         checkPictureTextAndFollowUps();
         checkVideoPrep();
