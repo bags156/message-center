@@ -618,7 +618,10 @@ public final class PairedService extends Service {
             String key=media.optString("_message",messageId)+":"+media.optString("_part");
             if(MediaCache.hasFull(media)){Diagnostics.note("Fetching an arriving photo");
                 // A download that fails (the signal dropped, the phone dozed) is tried again, rather than left for a tap.
-                MediaCache.fetch(this,media,false,true,(file,error)->{if(file!=null)photoTries.remove(key);else photoAgain(messageId,key,0,"didn't download");});}
+                long sent=message.optLong("timestamp")/1000;
+                MediaCache.fetch(this,media,false,true,(file,error)->{if(file!=null){photoTries.remove(key);
+                        long since=System.currentTimeMillis()-sent;if(sent>0&&since>=0&&since<6L*60*60*1000)Diagnostics.note("Arriving photo ready "+MediaCache.seconds(since)+" after it was sent");}
+                    else photoAgain(messageId,key,0,"didn't download");});}
             else if(ready&&!missingOnPhone(this,media)){requestFullMedia(media,false,(v,e)->{});
                 // The phone was asked for it: if its copy hasn't come by the time it may be asked again, ask again.
                 photoAgain(messageId,key,ASK_AGAIN_MS+5_000,"hasn't come from the phone");}}}
