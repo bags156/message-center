@@ -342,7 +342,7 @@ public final class PairedService extends Service {
                     // Answered on the phone: this chat's notification here is no longer needed.
                     if(PairedProtocol.outgoing(message)&&!envelope.optBoolean("old",true)){dismiss(message.optString("conversationID"));EdgeReminders.replied(this,message.optString("conversationID"));EdgePanel.refresh(this);}
                     // Reminders count from when a message reached this app, even if it was sent long before (phone offline, app restarted).
-                    if(!existed&&!PairedProtocol.outgoing(message)){Nudges.arrived(this,message);restArrival(message);}
+                    if(!existed&&!PairedProtocol.outgoing(message)){Nudges.arrived(this,message);restArrival(message);GoogleCopies.arrived(this,message);}
                     if(PairedProtocol.notifyLive(envelope.optBoolean("old",true),existed,message)){autoCopy(message);notifyMessage(message);maybeAutoReply(message);}
                     if(!existed&&!PairedProtocol.outgoing(message))translateAhead(message);
                     changed(kind);
