@@ -40,14 +40,17 @@ public final class Scheduled extends BroadcastReceiver {
     static void add(Context context, String chat, String text, String reply, long at) { add(context, chat, text, reply, at, ""); }
 
     /** repeat: one of RepeatPlan's (every day, weekday, week or month), or empty to send once. */
-    static synchronized void add(Context context, String chat, String text, String reply, long at, String repeat) {
+    static void add(Context context, String chat, String text, String reply, long at, String repeat) {
+        java.util.Calendar on = java.util.Calendar.getInstance(); on.setTimeInMillis(at);
+        add(context, chat, text, reply, at, repeat, on.get(java.util.Calendar.DAY_OF_MONTH));
+    }
+
+    /** day: for a monthly one, the day of the month it goes (1-31, or RepeatPlan.LAST). */
+    static synchronized void add(Context context, String chat, String text, String reply, long at, String repeat, int day) {
         JSONObject o = new JSONObject();
         try {
             o.put("id", UUID.randomUUID().toString()).put("chat", chat).put("text", text).put("reply", reply).put("at", at);
-            if (RepeatPlan.valid(repeat)) {
-                java.util.Calendar day = java.util.Calendar.getInstance(); day.setTimeInMillis(at);
-                o.put("repeat", repeat).put("day", day.get(java.util.Calendar.DAY_OF_MONTH));
-            }
+            if (RepeatPlan.valid(repeat)) o.put("repeat", repeat).put("day", day);
         } catch (Exception ignored) {}
         List<JSONObject> list = all(context); list.add(o); save(context, list);
         arm(context, o);
