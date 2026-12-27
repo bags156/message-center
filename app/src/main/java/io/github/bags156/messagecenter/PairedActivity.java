@@ -3998,9 +3998,36 @@ public class PairedActivity extends Activity {
         labels.add("Pick date & time…");actions.add(()->pickWhen(text));
         labels.add("Repeat…");actions.add(()->repeatMenu(text));menuSheet("Schedule message",labels,actions);}
     /** Every day, weekday, week or month: then the date and time of the first one (its time of day is kept). */
-    private void repeatMenu(String text){String[] kinds={RepeatPlan.DAILY,RepeatPlan.WEEKDAYS,RepeatPlan.WEEKLY,RepeatPlan.MONTHLY};List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
-        for(String k:kinds){labels.add(RepeatPlan.label(k));actions.add(()->{toast("Pick when the first one goes");pickWhen(text,k);});}
+    private void repeatMenu(String text){List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+        labels.add("Every day");actions.add(()->repeatTime(text,RepeatPlan.DAILY,0,0));
+        labels.add("Every weekday (Monday to Friday)");actions.add(()->repeatTime(text,RepeatPlan.WEEKDAYS,0,0));
+        labels.add("Every week…");actions.add(()->repeatWeekday(text));
+        labels.add("Every month…");actions.add(()->repeatMonthDay(text));
         menuSheet("Repeat",labels,actions);}
+    /** Which day of the week, starting from the phone's first day of the week. */
+    private void repeatWeekday(String text){java.util.Calendar cal=java.util.Calendar.getInstance();int start=cal.getFirstDayOfWeek();List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+        for(int i=0;i<7;i++){int wd=(start-1+i)%7+1;cal.set(java.util.Calendar.DAY_OF_WEEK,wd);labels.add(cal.getDisplayName(java.util.Calendar.DAY_OF_WEEK,java.util.Calendar.LONG,java.util.Locale.getDefault()));actions.add(()->repeatTime(text,RepeatPlan.WEEKLY,wd,0));}
+        menuSheet("Every week on",labels,actions);}
+    /** Which day of the month: 1 to 31 in a grid, then the last day. */
+    private void repeatMonthDay(String text){LinearLayout content=vertical();Dialog[] d=new Dialog[1];
+        TextView t=text("Every month on the",18,ink,true);t.setPadding(dp(8),0,dp(8),dp(10));content.addView(t);
+        android.widget.GridLayout grid=new android.widget.GridLayout(this);grid.setColumnCount(7);int accent=ChatTheme.of("default").accent(dark);
+        for(int day=1;day<=31;day++){int pick=day;TextView cell=text(String.valueOf(day),15,ink,false);cell.setGravity(Gravity.CENTER);cell.setBackground(shape((accent&0x00ffffff)|0x1f000000,20));
+            android.widget.GridLayout.LayoutParams lp=new android.widget.GridLayout.LayoutParams(android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED,1f),android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED,1f));
+            lp.width=0;lp.height=dp(42);lp.setMargins(dp(3),dp(3),dp(3),dp(3));cell.setContentDescription(RepeatPlan.ordinal(day));
+            cell.setOnClickListener(v->{d[0].dismiss();repeatTime(text,RepeatPlan.MONTHLY,0,pick);});grid.addView(cell,lp);}
+        content.addView(grid,new LinearLayout.LayoutParams(-1,-2));
+        TextView last=text("Last day of the month",15,accent,true);last.setGravity(Gravity.CENTER);last.setBackground(shape((accent&0x00ffffff)|0x1f000000,20));last.setPadding(0,dp(11),0,dp(11));
+        last.setOnClickListener(v->{d[0].dismiss();repeatTime(text,RepeatPlan.MONTHLY,0,RepeatPlan.LAST);});
+        LinearLayout.LayoutParams ll=new LinearLayout.LayoutParams(-1,-2);ll.setMargins(dp(3),dp(8),dp(3),0);content.addView(last,ll);
+        TextView note=text("Days past the end of a shorter month go on its last day.",12,muted,false);note.setPadding(dp(8),dp(10),dp(8),0);content.addView(note);
+        d[0]=sheet(content);}
+    /** Then the time of day; the first one is the next such time from now. */
+    private void repeatTime(String text,String repeat,int weekday,int day){
+        android.app.TimePickerDialog picker=new android.app.TimePickerDialog(this,(tp,h,mi)->{
+            long at=RepeatPlan.first(repeat,weekday,day,h,mi,System.currentTimeMillis(),java.util.TimeZone.getDefault());schedule(text,at,repeat,day);},
+            9,0,android.text.format.DateFormat.is24HourFormat(this));
+        picker.setTitle("What time?");picker.show();}
     String timeOnly(long at){return java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new Date(at));}
     private void pickWhen(String text){pickWhen(text,"");}
     private void pickWhen(String text,String repeat){java.util.Calendar c=java.util.Calendar.getInstance();
@@ -4008,11 +4035,12 @@ public class PairedActivity extends Activity {
             if(at.getTimeInMillis()<System.currentTimeMillis()+30_000){toast("Pick a time in the future.");return;}schedule(text,at.getTimeInMillis(),repeat);},c.get(java.util.Calendar.HOUR_OF_DAY),(c.get(java.util.Calendar.MINUTE)/5+1)*5%60,android.text.format.DateFormat.is24HourFormat(this)).show(),
             c.get(java.util.Calendar.YEAR),c.get(java.util.Calendar.MONTH),c.get(java.util.Calendar.DAY_OF_MONTH)).show();}
     private void schedule(String text,long at){schedule(text,at,"");}
-    private void schedule(String text,long at,String repeat){Scheduled.add(this,chatId,text,replyId,at,repeat);drafts.remove(chatId);if(composer!=null)composer.setText("");cancelReply();renderMessages(true);
+    private void schedule(String text,long at,String repeat){java.util.Calendar on=java.util.Calendar.getInstance();on.setTimeInMillis(at);schedule(text,at,repeat,on.get(java.util.Calendar.DAY_OF_MONTH));}
+    private void schedule(String text,long at,String repeat,int day){Scheduled.add(this,chatId,text,replyId,at,repeat,day);drafts.remove(chatId);if(composer!=null)composer.setText("");cancelReply();renderMessages(true);
         if(!getSystemService(android.app.AlarmManager.class).canScheduleExactAlarms())
             new AlertDialog.Builder(this).setMessage("Scheduled. Android may send it a few minutes late while the phone sleeps unless Message Center is allowed to set exact alarms.")
                 .setPositiveButton("Allow exact timing",(d,w)->{try{startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:"+getPackageName())));}catch(Exception ignored){}}).setNegativeButton("OK",null).show();
-        else toast(RepeatPlan.valid(repeat)?RepeatPlan.label(repeat)+", starting "+separatorStamp(at):"Scheduled for "+separatorStamp(at));}
+        else toast(RepeatPlan.valid(repeat)?RepeatPlan.describe(repeat,day,at,java.util.TimeZone.getDefault())+". First one "+separatorStamp(at):"Scheduled for "+separatorStamp(at));}
     /** Scheduled messages for this chat, after the conversation, faded, with send now / delete. */
     // ---- Text them when I get there (see Arrivals and ArrivalPlan) ----
     private static final int ARRIVAL_PERMISSION=83,ARRIVAL_BACKGROUND=84;private String arrivalChat="";
@@ -4175,7 +4203,7 @@ public class PairedActivity extends Activity {
         LinearLayout line=row();line.setGravity(Gravity.END);TextView b=text(o.optString("text"),17,theme.onBubble(dark),false);b.setPadding(dp(16),dp(11),dp(16),dp(11));
         b.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*0.72f));b.setBackground(shape(theme.bubble(dark),22));b.setAlpha(0.55f);line.addView(b);items.addView(line);b.setTextSize(17*textScale*chatZoom);b.setLineSpacing(0,1.1f);zoomTexts.add(b);
         boolean repeats=Scheduled.repeats(o);
-        TextView s=text((repeats?"🔁 "+RepeatPlan.label(o.optString("repeat"))+" · next "+separatorStamp(o.optLong("at")):"🕒 Scheduled for "+separatorStamp(o.optLong("at")))+" • tap for options",12,muted,false);s.setGravity(Gravity.END);s.setPadding(0,dp(4),dp(6),0);items.addView(s,new LinearLayout.LayoutParams(-1,-2));
+        TextView s=text((repeats?"🔁 "+RepeatPlan.describe(o.optString("repeat"),o.optInt("day",1),o.optLong("at"),java.util.TimeZone.getDefault())+" · next "+separatorStamp(o.optLong("at")):"🕒 Scheduled for "+separatorStamp(o.optLong("at")))+" • tap for options",12,muted,false);s.setGravity(Gravity.END);s.setPadding(0,dp(4),dp(6),0);items.addView(s,new LinearLayout.LayoutParams(-1,-2));
         View.OnClickListener act=v->{if(repeats)menuSheet(RepeatPlan.label(o.optString("repeat"))+" text",java.util.Arrays.asList("Send now","Skip the next one","Stop repeating"),java.util.Arrays.<Runnable>asList(
                 ()->{Scheduled.sendNow(this,id);renderMessages(false);},()->{Scheduled.skip(this,id);renderMessages(false);toast("Skipped. Next: "+nextStamp(id));},()->{Scheduled.remove(this,id);renderMessages(false);toast("Stopped repeating");}));
             else menuSheet("Scheduled message",java.util.Arrays.asList("Send now","Delete"),java.util.Arrays.<Runnable>asList(()->{Scheduled.sendNow(this,id);renderMessages(false);},()->{Scheduled.remove(this,id);renderMessages(false);}));};

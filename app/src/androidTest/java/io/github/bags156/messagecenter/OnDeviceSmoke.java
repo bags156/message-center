@@ -3347,6 +3347,13 @@ public final class OnDeviceSmoke extends Instrumentation {
         check(Math.abs(after-before-24L*3_600_000L)<2*3_600_000L,"Skipping a daily text didn't move it a day ("+(after-before)/60_000+" min)");
         for(String chat:new String[]{"repeat-check","repeat-late"}){for(JSONObject o:Scheduled.forChat(ctx,chat))Scheduled.remove(ctx,o.optString("id"));for(JSONObject o:out.forChat(chat))out.remove(o.optString("id"));}
         check(Scheduled.forChat(ctx,"repeat-check").isEmpty(),"Stopping a repeating text didn't remove it");
+        // The last day of the month stays the last day.
+        long last=RepeatPlan.first(RepeatPlan.MONTHLY,0,RepeatPlan.LAST,9,0,now,java.util.TimeZone.getDefault());
+        Scheduled.add(ctx,"repeat-last","Rent's due","",last,RepeatPlan.MONTHLY,RepeatPlan.LAST);
+        JSONObject lastOne=Scheduled.forChat(ctx,"repeat-last").get(0);check(lastOne.optInt("day")==RepeatPlan.LAST,"A last-day text didn't keep its day");
+        java.util.Calendar on=java.util.Calendar.getInstance();on.setTimeInMillis(lastOne.optLong("at"));
+        check(on.get(java.util.Calendar.DAY_OF_MONTH)==on.getActualMaximum(java.util.Calendar.DAY_OF_MONTH),"A last-day text wasn't on the month's last day");
+        Scheduled.remove(ctx,lastOne.optString("id"));
     }
 
     private void checkInboxKeepsItsPlace(PairedActivity a)throws Exception{
