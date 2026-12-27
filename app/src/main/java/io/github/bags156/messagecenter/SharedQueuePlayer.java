@@ -48,7 +48,7 @@ final class SharedQueuePlayer {
         @Override public void onSessionDestroyed() { detail("app: its session ended"); if (yt != null) yt.unregisterCallback(this); yt = null; }
     };
     // What the app last said it was playing.
-    private String id = "", title = "";
+    private String id = "", title = "", artist = "";
     private long dur, pos, posAt;
     private float speed = 1f;
     private boolean playing;
@@ -182,6 +182,7 @@ final class SharedQueuePlayer {
         MediaMetadata md = yt == null ? null : yt.getMetadata();
         PlaybackState st = yt == null ? null : yt.getPlaybackState();
         title = md == null ? "" : text(md, MediaMetadata.METADATA_KEY_TITLE);
+        artist = md == null ? "" : text(md, MediaMetadata.METADATA_KEY_ARTIST);
         id = songKey(md);
         dur = md == null ? 0 : md.getLong(MediaMetadata.METADATA_KEY_DURATION);
         if (!id.isEmpty() && !id.equals(freshId)) { freshId = id; idAt = SystemClock.elapsedRealtime(); posFresh = false; }
@@ -279,7 +280,7 @@ final class SharedQueuePlayer {
     private void seen() {
         long now = SystemClock.elapsedRealtime();
         if (!id.isEmpty() && posFresh && SharedQueue.endedNaturally(pos, posAt, speed, playing, dur, now)) nearEndId = id;
-        String prevId = id, prevTitle = title, prevNextId = nextId, prevNextTitle = nextTitle;
+        String prevId = id, prevTitle = title, prevArtist = artist, prevNextId = nextId, prevNextTitle = nextTitle;
         boolean prevNextKnown = nextKnown, prevFresh = posFresh;
         long prevIdAt = idAt;
         long prevDur = dur, prevPos = pos, prevAt = posAt;
@@ -313,6 +314,8 @@ final class SharedQueuePlayer {
         if (!ended && !prevFresh && prevIdAt > 0 && prevDur > 0 && now - prevIdAt >= prevDur - 20_000) ended = true;
         nearEndId = "";
         long secs = prevIdAt > 0 ? (now - prevIdAt) / 1000 : -1;
+        // Into the night's log for the recap, whatever it was (queued, your playlist, the app's own), once it played a while.
+        if (ended || secs >= 30) logSong(prevId, prevTitle, prevArtist, ours);
         // How the song changed, if it didn't end: back (the previous button), ahead (skip: the app's next
         // song, or it said it was skipping), or a song you picked yourself (anything else, when the app
         // shares its list; without the list, a change counts as a skip).
@@ -325,6 +328,13 @@ final class SharedQueuePlayer {
         detail("change: queued song " + (ours == null ? "none" : is(ours, prevId, prevTitle) ? "was playing" : "not the one playing") + ", ended " + ended + " (fresh " + prevFresh + ", " + (prevIdAt > 0 ? (now - prevIdAt) / 1000 + " s in" : "start unknown") + ", length " + prevDur / 1000 + " s)"
             + ", ahead " + ahead + " (skip state " + skipped + ", app list " + (prevNextKnown ? "known" : "unknown") + "), back " + back + ", picked " + picked + (atEnd ? ", paused at end" : ""));
         if (ours != null && is(ours, prevId, prevTitle)) {
+            if (picked && SharedQueue.home(ours)) {
+                // You played a song of your own over your playlist's: you took over, so it stops going back to it.
+                SharedQueue.set(c, ours.optString("key"), prevDur > 0 && prevPos > prevDur / 2 ? SharedQueue.PLAYED : SharedQueue.SKIPPED);
+                SharedQueue.clearHome(c);
+                Diagnostics.note("Shared queue: you played a song of your own over your playlist; it won't go back to it now");
+                return;
+            }
             if (picked) {
                 // You stepped in with a song of your own: theirs goes back to the front if it was barely heard, and the queue picks up after yours.
                 boolean halfway = prevDur > 0 && prevPos > prevDur / 2;
@@ -336,6 +346,7 @@ final class SharedQueuePlayer {
             SharedQueue.set(c, ours.optString("key"), ended ? SharedQueue.PLAYED : SharedQueue.SKIPPED);
             if (!back) playNext();
         } else if (picked) {
+            if (SharedQueue.hasHome(SharedQueue.items(c))) { SharedQueue.clearHome(c); Diagnostics.note("Shared queue: you played a song of your own; it won't go back to your playlist now"); }
             if (SharedQueue.next(c) != null) Diagnostics.note("Shared queue: you played a song of your own; the queue picks up after it");
         } else if (ended || (changed && !back)) {
             // A song ended, or you skipped ahead in the app: with songs waiting, the queue's next one plays instead of the app's.
@@ -378,11 +389,59 @@ final class SharedQueuePlayer {
         attach();
         main.removeCallbacks(verify);
         stopWaiting();
+        logCurrent(); // the song it's replacing, if it played a while
+        if (!SharedQueue.home(item) && QueueTest.current() == null) keepHome();
         startingKey = item.optString("key"); step = 0; tried.setLength(0); skipping = 0;
         PlaybackState st = yt == null ? null : yt.getPlaybackState();
         Diagnostics.note("Shared queue: starting a song (app session " + (yt == null ? "not seen" : "seen, actions " + (st == null ? 0 : st.getActions())) + ", switch permission " + (Settings.canDrawOverlays(c) ? "on" : "off") + (locked() ? ", locked" : "") + (startedBy() ? ", it last started by " + SharedQueue.method(c, SharedQueue.player(c)) : "") + ")");
         SharedQueue.set(c, startingKey, SharedQueue.PLAYING);
         tryNext();
+    }
+
+    /** The song playing now into the night's log, if it's been on a while (a song starting over it, or the queue closing). */
+    void logCurrent() {
+        if (yt == null || id.isEmpty()) return;
+        long on = idAt > 0 ? SystemClock.elapsedRealtime() - idAt : 0;
+        if (on >= 30_000 || nearEndId.equals(id)) logSong(id, title, artist, SharedQueue.playing(c));
+    }
+
+    private void logSong(String songId, String name, String by0, JSONObject ours) {
+        boolean queued = ours != null && is(ours, songId, name);
+        String by = !queued || SharedQueue.home(ours) ? "" : ours.optBoolean("mine") ? "me" : ours.optString("by");
+        String video = queued && !ours.optString("video").isEmpty() ? ours.optString("video") : mediaOf(songId).matches("[A-Za-z0-9_-]{11}") ? mediaOf(songId) : "";
+        SharedQueue.logPlayed(c, name, queued && !ours.optString("artist").isEmpty() ? ours.optString("artist") : by0, video, by);
+    }
+
+    /**
+     * Before the queue's first song plays over what you were listening to: your playlist's next songs (the
+     * app's Up Next after the song playing), up to 50, kept to go back to when nothing's waiting.
+     */
+    private void keepHome() {
+        if (yt == null || SharedQueue.playing(c) != null || SharedQueue.hasHome(SharedQueue.items(c))) return;
+        MusicLinks.App app = SharedQueue.player(c);
+        try {
+            List<MediaSession.QueueItem> q = yt.getQueue();
+            PlaybackState st = yt.getPlaybackState();
+            long active = st == null ? MediaSession.QueueItem.UNKNOWN_ID : st.getActiveQueueItemId();
+            if (q == null || q.isEmpty() || active == MediaSession.QueueItem.UNKNOWN_ID) { Diagnostics.note("Shared queue: the app doesn't share its Up Next, so there's no playlist to go back to"); return; }
+            List<JSONObject> songs = new java.util.ArrayList<>(); int withIds = 0;
+            for (int i = 0; i < q.size(); i++) {
+                if (q.get(i).getQueueId() != active) continue;
+                for (int j = i + 1; j < q.size() && songs.size() < 50; j++) {
+                    android.media.MediaDescription d = q.get(j).getDescription();
+                    String name = d.getTitle() == null ? "" : d.getTitle().toString().trim(), by = d.getSubtitle() == null ? "" : d.getSubtitle().toString().trim();
+                    String media = d.getMediaId() == null ? "" : d.getMediaId();
+                    if (name.isEmpty()) continue;
+                    boolean video = app == MusicLinks.App.YOUTUBE_MUSIC && media.matches("[A-Za-z0-9_-]{11}");
+                    if (video) withIds++;
+                    songs.add(new JSONObject().put("title", name).put("artist", by).put("video", video ? media : ""));
+                }
+                break;
+            }
+            if (songs.isEmpty()) { Diagnostics.note("Shared queue: nothing after this song in the app's Up Next, so no playlist to go back to"); return; }
+            SharedQueue.setHome(c, songs, app == null ? "" : app.name());
+            Diagnostics.note("Shared queue: kept your playlist's next " + songs.size() + " songs to go back to (" + withIds + " with song IDs)");
+        } catch (Exception e) { Diagnostics.note("Shared queue: couldn't keep your playlist (" + e.getClass().getSimpleName() + ")"); }
     }
 
     private boolean startedBy() { MusicLinks.App a = SharedQueue.player(c); return a != null && METHODS.contains(SharedQueue.method(c, a)); }
@@ -391,11 +450,19 @@ final class SharedQueuePlayer {
     static String controls(MediaController m) {
         PlaybackState st = m == null ? null : m.getPlaybackState();
         if (st == null) return "no play state yet";
-        long a = st.getActions(); boolean list = false;
-        try { List<MediaSession.QueueItem> q = m.getQueue(); list = q != null && !q.isEmpty(); } catch (RuntimeException ignored) {}
+        long a = st.getActions(); boolean list = false; int shown = 0, ids = 0;
+        try {
+            List<MediaSession.QueueItem> q = m.getQueue(); list = q != null && !q.isEmpty();
+            if (list) for (int i = 0; i < Math.min(10, q.size()); i++) { shown++; String id = q.get(i).getDescription().getMediaId(); if (id != null && id.matches("[A-Za-z0-9_-]{11}")) ids++; }
+        } catch (RuntimeException ignored) {}
         return "a song by link " + yes(a, PlaybackState.ACTION_PLAY_FROM_URI) + ", by ID " + yes(a, PlaybackState.ACTION_PLAY_FROM_MEDIA_ID)
             + ", by name " + yes(a, PlaybackState.ACTION_PLAY_FROM_SEARCH) + ", Next " + yes(a, PlaybackState.ACTION_SKIP_TO_NEXT)
-            + ", jumping in a song " + yes(a, PlaybackState.ACTION_SEEK_TO) + ", shares its Up Next " + (list ? "yes" : "no");
+            + ", jumping in a song " + yes(a, PlaybackState.ACTION_SEEK_TO) + ", shares its Up Next " + (list ? "yes (" + ids + " of " + shown + " with song IDs)" : "no")
+            + ", takes Add to queue " + (takesQueue(m) ? "yes" : "no");
+    }
+    /** Whether the app takes "add to queue" from other apps (MediaSessionCompat's FLAG_HANDLES_QUEUE_COMMANDS). */
+    static boolean takesQueue(MediaController m) {
+        try { return m != null && (m.getFlags() & 4L) != 0; } catch (RuntimeException e) { return false; }
     }
     private static String yes(long actions, long one) { return (actions & one) != 0 ? "yes" : "no"; }
 
@@ -417,6 +484,14 @@ final class SharedQueuePlayer {
             boolean sent = attempt(m, item);
             tried.append(tried.length() == 0 ? "" : ", ").append(m).append(sent ? "" : " (not offered)");
             if (sent) { startingMethod = m; main.postDelayed(verify, m.equals("open") ? OPEN_CHECK_MS : CHECK_MS); return; }
+        }
+        if (SharedQueue.home(item)) { // your playlist's song won't start: stop going back to it (no taps asked for these)
+            Diagnostics.note("Shared queue: your playlist's song didn't start (tried " + tried + "); not going back to it");
+            SharedQueue.setWhy(c, startingKey, SharedQueue.MISSING, "start");
+            SharedQueue.clearHome(c);
+            startingKey = "";
+            playNext();
+            return;
         }
         String url = openUrl(item);
         Diagnostics.note("Shared queue: the music app didn't start a song (tried " + tried + (locked() ? "; locked" : "") + ")");
@@ -532,7 +607,7 @@ final class SharedQueuePlayer {
                 }
                 default: {
                     String url = openUrl(item);
-                    if (url.isEmpty()) return false;
+                    if (url.isEmpty() || SharedQueue.home(item)) return false; // your playlist's songs never open the app over what you're doing
                     c.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(app.pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     return true;
                 }

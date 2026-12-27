@@ -242,7 +242,7 @@ final class QueueTest {
         } catch (Exception e) { Diagnostics.note("Queue test: a pretend message couldn't be made"); }
     }
 
-    private int waiting() { int n = 0; for (JSONObject o : SharedQueue.items(c)) if (SharedQueue.WAITING.equals(o.optString("state"))) n++; return n; }
+    private int waiting() { int n = 0; for (JSONObject o : SharedQueue.items(c)) if (!SharedQueue.home(o) && SharedQueue.WAITING.equals(o.optString("state"))) n++; return n; }
 
     /** The queued song playing, once the music app really started it. */
     private JSONObject heardNow() { JSONObject p = SharedQueue.playing(c); return p != null && p.optBoolean("heard") ? p : null; }
