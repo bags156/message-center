@@ -206,15 +206,24 @@ final class MediaCache {
             if (list != null) for (Done d : list) d.done(null, thumb ? "No preview was sent with this photo." : "This photo hasn't been sent to linked devices yet. Your phone is being asked for it.");
             return;
         }
-        MediaQueue.Task task = PairedService.executeMedia(c -> { synchronized (waiting) { queued.remove(key); } c.downloadMedia(id, secret, target.getPath()); return target.getPath(); }, (value, error) -> {
+        // How long a download waited its turn and took, for the report (numbers only).
+        final long queuedAt = android.os.SystemClock.elapsedRealtime(); final long[] startedAt = {0};
+        MediaQueue.Task task = PairedService.executeMedia(c -> { synchronized (waiting) { queued.remove(key); } startedAt[0] = android.os.SystemClock.elapsedRealtime(); c.downloadMedia(id, secret, target.getPath()); return target.getPath(); }, (value, error) -> {
             List<Done> list;
             synchronized (waiting) { list = waiting.remove(key); queued.remove(key); }
+            if (!thumb) {
+                long end = android.os.SystemClock.elapsedRealtime(), start = startedAt[0] > 0 ? startedAt[0] : end;
+                Diagnostics.note((error.isEmpty() ? "Photo downloaded: " + target.length() / 1024 + " KB" : "Photo download failed") + " in " + seconds(end - start)
+                    + (start - queuedAt >= 500 ? " after waiting " + seconds(start - queuedAt) + " in line" : "") + (background ? " (ahead)" : " (on screen)"));
+            }
             if (list == null) return;
             if(error.isEmpty()&&!thumb){PhotoText.downloaded(context,media,target);arrived(target);}
             for (Done d : list) d.done(error.isEmpty() ? target : null, error);
         }, priority);
         if (task != null) synchronized (waiting) { if (waiting.containsKey(key)) queued.put(key, task); }
     }
+
+    static String seconds(long ms) { return String.format(Locale.US, "%.1fs", ms / 1000.0); }
 
     /** An already-decoded image for this box, so redrawing a chat does not flash empty boxes. */
     // Pictures in memory are kept by the file's whole path: attachments on their way are all named
