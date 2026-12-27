@@ -245,6 +245,8 @@ public class SharedQueueTest {
         assertEquals("Up next:\n1. Guest song (from Dana)", SharedQueue.listText(items));
         assertEquals("You don't have any songs waiting. Send a song link to add one.", SharedQueue.mineText(items, true, "", 0));
         assertEquals(0, SharedQueue.lastBusy(Arrays.asList(home1, home2), 0, 99)); // your playlist waiting isn't the queue being busy
+        JSONObject homePlaying = new JSONObject().put("home", true).put("state", SharedQueue.PLAYING).put("started", 1_000).put("ms", 200_000);
+        assertEquals(201_000, SharedQueue.lastBusy(Arrays.asList(home1, homePlaying), 0, 99)); // but one playing is
         items.remove(guest);
         assertEquals("h1", SharedQueue.nextOf(items).optString("key")); // then back to the playlist, in order
         assertEquals("Nothing up next from the queue, so it's back to the playlist. Send a song link to add one.", SharedQueue.listText(items));

@@ -86,8 +86,8 @@ final class QueueTest {
         if (!NowPlaying.allowed(c)) { fail("The queue can't see what's playing. Turn that on when you start the queue, then try again."); finish(); return; }
         if (qp == null || (app = qp.session()) == null) { fail("Play any song in " + player + " first, then start the test."); finish(); return; }
         Diagnostics.note("Queue test: started (" + a.name() + (withLock ? ", with a locked check" : "") + ")");
-        // Another app than YouTube Music (the one it was built with): what its controls take, for the report.
-        if (a != MusicLinks.App.YOUTUBE_MUSIC) { String what = SharedQueuePlayer.controls(app); line("– " + player + "'s controls: " + what); Diagnostics.note("Queue test: " + a.name() + " controls: " + what); }
+        // What the app's controls take from other apps (including whether it takes "add to queue"), for the screenshot and the report.
+        { String what = SharedQueuePlayer.controls(app); line("– " + player + "'s controls: " + what); Diagnostics.note("Queue test: " + a.name() + " controls: " + what); }
         if (!SharedQueue.chat(c).isEmpty()) SharedQueue.stop(c);
         try {
             JSONArray people = new JSONArray().put(new JSONObject("{ID:{participantID:'me',number:'+15550000000'},isMe:true}"));
