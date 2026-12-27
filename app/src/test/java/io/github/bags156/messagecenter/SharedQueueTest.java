@@ -220,6 +220,40 @@ public class SharedQueueTest {
         assertEquals("", SharedQueue.recapText(Arrays.asList(waiting)));
     }
 
+    @Test public void recapListsEverySongThatPlayedFromTheLog() throws Exception {
+        JSONObject queued = new JSONObject().put("state", SharedQueue.PLAYED).put("heard", true).put("title", "Queued one").put("by", "Dana");
+        java.util.List<JSONObject> log = Arrays.asList(
+            new JSONObject().put("title", "My playlist song").put("artist", "Band").put("video", "9bZkp7q19f0").put("by", ""),
+            new JSONObject().put("title", "Queued one").put("by", "Dana").put("video", "dQw4w9WgXcQ"),
+            new JSONObject().put("title", "Radio song").put("by", ""));
+        assertEquals("Tonight's music, 3 songs:\n1. My playlist song \u00b7 Band\n2. Queued one (Dana)\n3. Radio song"
+            + "\n\nPlay them all (save it as a playlist in YouTube or YouTube Music):\nhttps://www.youtube.com/watch_videos?video_ids=9bZkp7q19f0,dQw4w9WgXcQ",
+            SharedQueue.recapText(Arrays.asList(queued), log));
+        // No log yet: the queued songs, as before.
+        assertEquals("Tonight's queue, 1 song:\n1. Queued one (Dana)", SharedQueue.recapText(Arrays.asList(queued), new java.util.ArrayList<>()));
+    }
+
+    @Test public void yourPlaylistWaitsBehindQueuedSongsAndIsNobodysTurn() throws Exception {
+        JSONObject home1 = new JSONObject().put("key", "h1").put("home", true).put("mine", true).put("state", SharedQueue.WAITING).put("turn", SharedQueue.HOME_TURN).put("title", "Playlist A");
+        JSONObject home2 = new JSONObject().put("key", "h2").put("home", true).put("mine", true).put("state", SharedQueue.WAITING).put("turn", SharedQueue.HOME_TURN + 1).put("title", "Playlist B");
+        JSONObject played = new JSONObject().put("key", "p").put("home", true).put("mine", true).put("state", SharedQueue.PLAYED).put("turn", SharedQueue.HOME_TURN + 5).put("title", "Played one");
+        JSONObject guest = new JSONObject().put("key", "g").put("pid", "g1").put("by", "Dana").put("state", SharedQueue.WAITING).put("turn", 2).put("title", "Guest song");
+        java.util.List<JSONObject> items = new java.util.ArrayList<>(Arrays.asList(home1, home2, played, guest));
+        assertEquals("g", SharedQueue.nextOf(items).optString("key")); // queued songs first
+        assertEquals(0, SharedQueue.turnFor(items, "g2")); // a newcomer isn't pushed behind your playlist
+        assertEquals(0, SharedQueue.waitingFrom(items, ""));
+        assertEquals("Up next:\n1. Guest song (from Dana)", SharedQueue.listText(items));
+        assertEquals("You don't have any songs waiting. Send a song link to add one.", SharedQueue.mineText(items, true, "", 0));
+        assertEquals(0, SharedQueue.lastBusy(Arrays.asList(home1, home2), 0, 99)); // your playlist waiting isn't the queue being busy
+        items.remove(guest);
+        assertEquals("h1", SharedQueue.nextOf(items).optString("key")); // then back to the playlist, in order
+        assertEquals("Nothing up next from the queue, so it's back to the playlist. Send a song link to add one.", SharedQueue.listText(items));
+        home1.put("state", SharedQueue.PLAYING);
+        assertEquals("Now playing: Playlist A (back to the playlist)", SharedQueue.nowText(items));
+        assertTrue(SharedQueue.hasHome(items));
+        assertEquals("", SharedQueue.repeatOf(Arrays.asList(home2), new JSONObject().put("key", "x").put("title", "Playlist B"), 0));
+    }
+
     @Test public void knowsWhenTheQueueWentQuiet() throws Exception {
         long now = 10 * 3_600_000L;
         JSONObject played = new JSONObject().put("state", SharedQueue.PLAYED).put("at", now - 4 * 3_600_000L).put("started", now - 3 * 3_600_000L).put("ms", 200_000);

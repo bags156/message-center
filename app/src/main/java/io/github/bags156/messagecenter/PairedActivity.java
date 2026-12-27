@@ -2187,7 +2187,10 @@ public class PairedActivity extends Activity {
         List<JSONObject> shown=new ArrayList<>();for(JSONObject o:items)if(SharedQueue.PLAYING.equals(o.optString("state")))shown.add(o);
         shown.addAll(SharedQueue.upNext(items,true));
         for(int i=items.size()-1;i>=0;i--){JSONObject o=items.get(i);if(!shown.contains(o))shown.add(o);}
-        for(JSONObject o:shown){String st=o.optString("state"),key=o.optString("key"),label=SharedQueue.label(o),by=o.optString("by");
+        int backTo=SharedQueue.homeWaiting(items);
+        if(backTo>0){TextView home=text("When nothing's waiting, it goes back to your playlist ("+backTo+(backTo==1?" song":" songs")+" kept).",13,muted,false);home.setPadding(dp(8),dp(4),dp(8),dp(6));list.addView(home);}
+        for(JSONObject o:shown){if(SharedQueue.home(o)&&!SharedQueue.PLAYING.equals(o.optString("state")))continue; // your playlist's songs: only the one playing shows
+            String st=o.optString("state"),key=o.optString("key"),label=SharedQueue.label(o),by=SharedQueue.home(o)?"your playlist":o.optString("by");
             String why=o.optString("why");
             String state=SharedQueue.PLAYING.equals(st)?"Playing":SharedQueue.WAITING.equals(st)?"Up next":SharedQueue.FINDING.equals(st)?"Finding it":SharedQueue.PLAYED.equals(st)?"Played"
                 :SharedQueue.SKIPPED.equals(st)?("vote".equals(why)?"Voted off":SharedQueue.JUST.equals(why)?"Just played, so it didn't go in again":SharedQueue.QUEUED.equals(why)||SharedQueue.PLAYING.equals(why)?"Already in the queue":"Skipped"):"start".equals(why)?"Couldn't start it in "+player+" (free plans may not let it pick songs)":"Couldn't find it in "+player;
@@ -2221,7 +2224,7 @@ public class PairedActivity extends Activity {
                 renderQueueBar();if(!queueReady())askQueueAccess();});}
     private void stopQueue(String id){
         queueChoice(id,false,"Turn off the shared queue?","Song links sent here stop joining. What's playing keeps playing.",SharedQueue.told(this),"Turn off",
-            (tell,words)->{boolean recap=SharedQueue.recapOn(this)&&!SharedQueue.recapText(SharedQueue.items(this)).isEmpty();
+            (tell,words)->{boolean recap=SharedQueue.recapOn(this)&&!SharedQueue.recapText(this).isEmpty();
                 SharedQueue.close(this,tell,words,recap,(v,e)->{if(!e.isEmpty())toast("The queue's off, but a text didn't send: "+e);});renderQueueBar();});}
     /** The sheet for turning the queue on or off: what happens, the text to the chat (editable, with a switch), and one button. */
     private void queueChoice(String id,boolean on,String heading,String explain,boolean tellFirst,String go,java.util.function.BiConsumer<Boolean,String> done){
@@ -2247,7 +2250,7 @@ public class PairedActivity extends Activity {
         LinearLayout bubbleRow=vertical();bubbleRow.setGravity(Gravity.END);bubbleRow.setPadding(dp(14),0,dp(14),dp(12));bubbleRow.addView(words,new LinearLayout.LayoutParams(-2,-2));
         LinearLayout.LayoutParams hl=new LinearLayout.LayoutParams(-1,-2);hl.topMargin=dp(6);bubbleRow.addView(hint,hl);box.addView(bubbleRow,new LinearLayout.LayoutParams(-1,-2));
         // Closing: the recap of what played (one message after the closing text), when anything did.
-        if(!on&&!SharedQueue.recapText(SharedQueue.items(this)).isEmpty()){gap(content,12);LinearLayout rb=menuGroup(content);
+        if(!on&&!SharedQueue.recapText(this).isEmpty()){gap(content,12);LinearLayout rb=menuGroup(content);
             menuSwitch(rb,R.drawable.ic_music_note,0xffa855f7,"Send a recap of the songs",SharedQueue.recapOn(this),v->SharedQueue.setRecap(this,v));
             TextView rh=text("Every song that played, in order, with who sent it.",12,muted,false);rh.setPadding(dp(14),0,dp(14),dp(12));rb.addView(rh);}
         gap(content,18);
