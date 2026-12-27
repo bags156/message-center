@@ -683,8 +683,9 @@ final class SharedQueue {
         List<JSONObject> next = upNext(items, false);
         boolean back = next.removeIf(SharedQueue::home);
         if (next.isEmpty()) {
+            if (back) return b.append("Nothing up next from the queue, so it's back to the playlist. Send a song link to add one.").toString();
             if (b.length() == 0) return "Nothing's in the queue yet. Send a song link to add one.";
-            return b.append(back ? "Nothing up next from the queue, so it's back to the playlist. Send a song link to add one." : "Nothing up next yet. Send a song link to add one.").toString();
+            return b.append("Nothing up next yet. Send a song link to add one.").toString();
         }
         b.append("Up next:\n");
         for (int n = 0; n < next.size(); n++) {
