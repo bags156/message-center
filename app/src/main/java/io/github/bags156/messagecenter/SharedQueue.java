@@ -218,8 +218,9 @@ final class SharedQueue {
     static long lastBusy(List<JSONObject> items, long since, long now) {
         long last = since;
         for (JSONObject o : items) {
-            if (home(o)) continue; // your playlist playing on isn't the queue being used
             String st = o.optString("state");
+            // Your playlist's songs waiting aren't the queue being used, but one playing is: it doesn't close mid-playlist.
+            if (home(o) && (WAITING.equals(st) || FINDING.equals(st))) continue;
             if (WAITING.equals(st) || FINDING.equals(st)) return now;
             last = Math.max(last, o.optLong("at"));
             long started = o.optLong("started");

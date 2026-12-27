@@ -86,8 +86,8 @@ final class QueueTest {
         if (!NowPlaying.allowed(c)) { fail("The queue can't see what's playing. Turn that on when you start the queue, then try again."); finish(); return; }
         if (qp == null || (app = qp.session()) == null) { fail("Play any song in " + player + " first, then start the test."); finish(); return; }
         Diagnostics.note("Queue test: started (" + a.name() + (withLock ? ", with a locked check" : "") + ")");
-        // Another app than YouTube Music (the one it was built with): what its controls take, for the report.
-        if (a != MusicLinks.App.YOUTUBE_MUSIC) { String what = SharedQueuePlayer.controls(app); line("– " + player + "'s controls: " + what); Diagnostics.note("Queue test: " + a.name() + " controls: " + what); }
+        // What the app's controls take from other apps (including whether it takes "add to queue"), for the screenshot and the report.
+        { String what = SharedQueuePlayer.controls(app); line("– " + player + "'s controls: " + what); Diagnostics.note("Queue test: " + a.name() + " controls: " + what); }
         if (!SharedQueue.chat(c).isEmpty()) SharedQueue.stop(c);
         try {
             JSONArray people = new JSONArray().put(new JSONObject("{ID:{participantID:'me',number:'+15550000000'},isMe:true}"));
@@ -138,7 +138,8 @@ final class QueueTest {
             return h != null && !h.optString("key").equals(fromKey);
         }, 30_000, ok -> {
             JSONObject from = SharedQueue.item(c, fromKey);
-            if (!ok) fail(locked ? "With the phone locked, the next song didn't start" : "The next song didn't start when the last one ended");
+            if (!ok) fail((locked ? "With the phone locked, the next song didn't start" : "The next song didn't start when the last one ended")
+                + (pausedNow() ? " (" + player + " was paused, so the song never reached its end: another app may have taken over the sound)" : ""));
             else {
                 String how = locked ? "With the phone locked, the next song started" : "The next song started as the last one ended";
                 if (foreign[0] > 1_500) fail(how + ", but another song played for about " + Math.round(foreign[0] / 1000.0) + " s first");
@@ -177,7 +178,10 @@ final class QueueTest {
         }, 3_000));
     }
 
-    private void pickStep() {
+    /** Waits (up to 8 s) for the app to share its Up Next for the song just started: picking before that looks like a skip. */
+    private void pickStep() { waitFor(this::sharesUpNext, 8_000, shares -> pickNow()); }
+
+    private void pickNow() {
         boolean youtube = SharedQueue.player(c) == MusicLinks.App.YOUTUBE_MUSIC;
         PlaybackState ps = app.getPlaybackState();
         boolean search = ps != null && (ps.getActions() & PlaybackState.ACTION_PLAY_FROM_SEARCH) != 0;
@@ -272,7 +276,20 @@ final class QueueTest {
         long dur = md == null ? 0 : md.getLong(MediaMetadata.METADATA_KEY_DURATION);
         if (dur <= 10_000) return false;
         app.getTransportControls().seekTo(dur - 8_000);
+        // Paused (another app took the sound, say): play on, or the song never reaches its end.
+        if (pausedNow()) { Diagnostics.note("Queue test: " + player + " was paused; playing on"); app.getTransportControls().play(); }
         return true;
+    }
+
+    private boolean pausedNow() {
+        try { PlaybackState s = app.getPlaybackState(); return s != null && s.getState() == PlaybackState.STATE_PAUSED; } catch (RuntimeException e) { return false; }
+    }
+
+    private boolean sharesUpNext() {
+        try {
+            PlaybackState s = app.getPlaybackState(); java.util.List<android.media.session.MediaSession.QueueItem> q = app.getQueue();
+            return s != null && q != null && !q.isEmpty() && s.getActiveQueueItemId() != android.media.session.MediaSession.QueueItem.UNKNOWN_ID;
+        } catch (RuntimeException e) { return false; }
     }
 
     private boolean locked() { KeyguardManager k = c.getSystemService(KeyguardManager.class); return k != null && k.isKeyguardLocked(); }

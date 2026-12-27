@@ -91,6 +91,8 @@ final class SharedQueuePlayer {
     }
     // A song that couldn't start by itself: it waits for a tap on its notification, or for you to unlock.
     private boolean awaiting;
+    /** Your playlist's songs that wouldn't start in a row: two, and it stops going back to it. */
+    private int homeFails;
     private BroadcastReceiver unlocked;
     // The song the app last reported at (or past) its end: an app can report the next song's start before its name.
     private String nearEndId = "";
@@ -485,10 +487,11 @@ final class SharedQueuePlayer {
             tried.append(tried.length() == 0 ? "" : ", ").append(m).append(sent ? "" : " (not offered)");
             if (sent) { startingMethod = m; main.postDelayed(verify, m.equals("open") ? OPEN_CHECK_MS : CHECK_MS); return; }
         }
-        if (SharedQueue.home(item)) { // your playlist's song won't start: stop going back to it (no taps asked for these)
-            Diagnostics.note("Shared queue: your playlist's song didn't start (tried " + tried + "); not going back to it");
+        if (SharedQueue.home(item)) { // your playlist's song won't start: on to its next one; two in a row, and it stops going back (no taps asked for these)
+            boolean giveUp = ++homeFails >= 2;
+            Diagnostics.note("Shared queue: your playlist's song didn't start (tried " + tried + ")" + (giveUp ? "; not going back to it" : "; trying its next one"));
             SharedQueue.setWhy(c, startingKey, SharedQueue.MISSING, "start");
-            SharedQueue.clearHome(c);
+            if (giveUp) { SharedQueue.clearHome(c); homeFails = 0; }
             startingKey = "";
             playNext();
             return;
@@ -637,6 +640,8 @@ final class SharedQueuePlayer {
 
     private void confirmed() {
         main.removeCallbacks(verify);
+        JSONObject started = SharedQueue.item(c, startingKey);
+        if (started != null && SharedQueue.home(started)) homeFails = 0;
         SharedQueue.heard(c, startingKey);
         SharedQueue.playingNow(c, startingKey);
         JSONObject item = SharedQueue.item(c, startingKey);

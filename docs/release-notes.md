@@ -1,8 +1,7 @@
-# Message Center 1.5.202
+# Message Center 1.5.203
 
-Shared queue:
-- **Back to your playlist.** When the queue's first song plays over what you were listening to, it keeps your playlist's next songs (up to 50, from your music app's Up Next). When no queued song is waiting, it plays those, so with nothing coming in, the music goes back to your playlist. A new song sent in still plays next, then it's back to the playlist. Playing a song of your own over the playlist means you took over, so it stops going back. /queue says when it's back to the playlist.
-- **Fewer pings.** Every reaction notifies the whole group, so songs no longer get a 👍 when they're added. Each song gets one 🎶 when it starts.
-- **❌ for a link it can't find.** A link with no song to be found now gets a ❌. The first time, it also replies saying why. If the lookup itself failed (no internet), it still says to try again instead.
-- **The recap lists every song that played:** queued songs, your playlist, and anything your music app played in between, in order, with who sent the queued ones.
-- **The queue test checks more of your music app:** whether it takes "add to queue" from other apps and whether its Up Next has song IDs. That shows whether the queue can add songs to the app's own queue instead of switching at the end of a song.
+Shared queue fixes:
+- The queue test now shows what YouTube Music's controls accept, including whether it takes "add to queue" from other apps. Before, that line only showed for other music apps.
+- Going back to your playlist: if one of its songs won't start, the queue moves on to the next one instead of giving up on the whole playlist. It stops only after two in a row fail.
+- The queue no longer turns itself off in the middle of your playlist. A playlist song playing counts as the queue being in use, so the 2-hour auto-close starts counting once the music stops.
+- The queue test is steadier: if your music app was paused (another app took over the sound), it plays on before checking that the next song starts, and says so if it stays paused. The "song you pick" check waits until your music app shares its Up Next, so it doesn't count as a skip.
