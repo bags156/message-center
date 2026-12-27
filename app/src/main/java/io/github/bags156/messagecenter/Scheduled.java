@@ -37,9 +37,18 @@ public final class Scheduled extends BroadcastReceiver {
         return out;
     }
 
-    static synchronized void add(Context context, String chat, String text, String reply, long at) {
+    static void add(Context context, String chat, String text, String reply, long at) { add(context, chat, text, reply, at, ""); }
+
+    /** repeat: one of RepeatPlan's (every day, weekday, week or month), or empty to send once. */
+    static synchronized void add(Context context, String chat, String text, String reply, long at, String repeat) {
         JSONObject o = new JSONObject();
-        try { o.put("id", UUID.randomUUID().toString()).put("chat", chat).put("text", text).put("reply", reply).put("at", at); } catch (Exception ignored) {}
+        try {
+            o.put("id", UUID.randomUUID().toString()).put("chat", chat).put("text", text).put("reply", reply).put("at", at);
+            if (RepeatPlan.valid(repeat)) {
+                java.util.Calendar day = java.util.Calendar.getInstance(); day.setTimeInMillis(at);
+                o.put("repeat", repeat).put("day", day.get(java.util.Calendar.DAY_OF_MONTH));
+            }
+        } catch (Exception ignored) {}
         List<JSONObject> list = all(context); list.add(o); save(context, list);
         arm(context, o);
     }
@@ -50,20 +59,52 @@ public final class Scheduled extends BroadcastReceiver {
         list.removeIf(o -> id.equals(o.optString("id"))); save(context, list);
     }
 
-    /** Moves a scheduled message to the outbox now (when it is due, or when the person taps Send now). */
-    static void sendNow(Context context, String id) {
+    static boolean repeats(JSONObject o) { return RepeatPlan.valid(o.optString("repeat")); }
+
+    /** Moves a scheduled message to the outbox now (the person tapped Send now). A repeating one then waits for its next time. */
+    static void sendNow(Context context, String id) { send(context, id, true); }
+
+    /**
+     * It's due (or Send now). A one-time text is handed to the outbox and forgotten; a repeating one is
+     * handed over and set for its next time. A repeating one that's over an hour late (the phone was off)
+     * is skipped rather than sent hours late, and waits for its next time.
+     */
+    private static void send(Context context, String id, boolean evenIfLate) {
         JSONObject due = null;
         for (JSONObject o : all(context)) if (id.equals(o.optString("id"))) due = o;
         if (due == null) return;
-        remove(context, id);
+        boolean go = true;
+        if (!repeats(due)) remove(context, id);
+        else {
+            long late = System.currentTimeMillis() - due.optLong("at");
+            go = evenIfLate || late <= RepeatPlan.LATE_MS;
+            advance(context, id);
+            if (!go) Diagnostics.note("A repeating scheduled text was skipped: " + late / 60_000 + " min late (the phone was off or asleep)");
+        }
+        if (!go) return;
         new Outbox(context).add(due.optString("chat"), due.optString("text"), due.optString("reply"));
         PairedService.flushOutboxNow(context);
+    }
+
+    /** A repeating text skips its next time (it goes the time after). */
+    static void skip(Context context, String id) { advance(context, id); }
+
+    /** A repeating text moves on to its next time after now (or after its current time, if that's still ahead). */
+    private static synchronized void advance(Context context, String id) {
+        List<JSONObject> list = all(context); JSONObject moved = null; long now = System.currentTimeMillis();
+        for (JSONObject o : list) if (id.equals(o.optString("id")) && repeats(o)) {
+            long at = o.optLong("at");
+            try { o.put("at", RepeatPlan.next(at, o.optString("repeat"), o.optInt("day", 1), Math.max(now, at), java.util.TimeZone.getDefault())); } catch (Exception ignored) {}
+            moved = o;
+        }
+        if (moved == null) return;
+        save(context, list); arm(context, moved);
     }
 
     /** Sets every alarm again (after a restart, alarms are gone); anything already due goes out now. */
     static void rearmAll(Context context) {
         long now = System.currentTimeMillis();
-        for (JSONObject o : all(context)) { if (o.optLong("at") <= now) sendNow(context, o.optString("id")); else arm(context, o); }
+        for (JSONObject o : all(context)) { if (o.optLong("at") <= now) send(context, o.optString("id"), false); else arm(context, o); }
     }
 
     private static void arm(Context context, JSONObject o) {
@@ -86,6 +127,6 @@ public final class Scheduled extends BroadcastReceiver {
     }
 
     @Override public void onReceive(Context context, Intent intent) {
-        if (FIRE.equals(intent.getAction())) { String id = intent.getStringExtra("id"); if (id != null) sendNow(context.getApplicationContext(), id); }
+        if (FIRE.equals(intent.getAction())) { String id = intent.getStringExtra("id"); if (id != null) send(context.getApplicationContext(), id, false); }
     }
 }

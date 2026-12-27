@@ -3995,17 +3995,24 @@ public class PairedActivity extends Activity {
         if(evening.after(now)){long at=evening.getTimeInMillis();labels.add("Later today, "+timeOnly(at));actions.add(()->schedule(text,at));}
         java.util.Calendar morning=(java.util.Calendar)now.clone();morning.add(java.util.Calendar.DAY_OF_YEAR,1);morning.set(java.util.Calendar.HOUR_OF_DAY,8);morning.set(java.util.Calendar.MINUTE,0);morning.set(java.util.Calendar.SECOND,0);
         long tomorrow=morning.getTimeInMillis();labels.add("Tomorrow, "+timeOnly(tomorrow));actions.add(()->schedule(text,tomorrow));
-        labels.add("Pick date & time…");actions.add(()->pickWhen(text));menuSheet("Schedule message",labels,actions);}
+        labels.add("Pick date & time…");actions.add(()->pickWhen(text));
+        labels.add("Repeat…");actions.add(()->repeatMenu(text));menuSheet("Schedule message",labels,actions);}
+    /** Every day, weekday, week or month: then the date and time of the first one (its time of day is kept). */
+    private void repeatMenu(String text){String[] kinds={RepeatPlan.DAILY,RepeatPlan.WEEKDAYS,RepeatPlan.WEEKLY,RepeatPlan.MONTHLY};List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+        for(String k:kinds){labels.add(RepeatPlan.label(k));actions.add(()->{toast("Pick when the first one goes");pickWhen(text,k);});}
+        menuSheet("Repeat",labels,actions);}
     String timeOnly(long at){return java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new Date(at));}
-    private void pickWhen(String text){java.util.Calendar c=java.util.Calendar.getInstance();
+    private void pickWhen(String text){pickWhen(text,"");}
+    private void pickWhen(String text,String repeat){java.util.Calendar c=java.util.Calendar.getInstance();
         new android.app.DatePickerDialog(this,(dp,y,mo,d)->new android.app.TimePickerDialog(this,(tp,h,mi)->{java.util.Calendar at=java.util.Calendar.getInstance();at.set(y,mo,d,h,mi,0);
-            if(at.getTimeInMillis()<System.currentTimeMillis()+30_000){toast("Pick a time in the future.");return;}schedule(text,at.getTimeInMillis());},c.get(java.util.Calendar.HOUR_OF_DAY),(c.get(java.util.Calendar.MINUTE)/5+1)*5%60,android.text.format.DateFormat.is24HourFormat(this)).show(),
+            if(at.getTimeInMillis()<System.currentTimeMillis()+30_000){toast("Pick a time in the future.");return;}schedule(text,at.getTimeInMillis(),repeat);},c.get(java.util.Calendar.HOUR_OF_DAY),(c.get(java.util.Calendar.MINUTE)/5+1)*5%60,android.text.format.DateFormat.is24HourFormat(this)).show(),
             c.get(java.util.Calendar.YEAR),c.get(java.util.Calendar.MONTH),c.get(java.util.Calendar.DAY_OF_MONTH)).show();}
-    private void schedule(String text,long at){Scheduled.add(this,chatId,text,replyId,at);drafts.remove(chatId);if(composer!=null)composer.setText("");cancelReply();renderMessages(true);
+    private void schedule(String text,long at){schedule(text,at,"");}
+    private void schedule(String text,long at,String repeat){Scheduled.add(this,chatId,text,replyId,at,repeat);drafts.remove(chatId);if(composer!=null)composer.setText("");cancelReply();renderMessages(true);
         if(!getSystemService(android.app.AlarmManager.class).canScheduleExactAlarms())
             new AlertDialog.Builder(this).setMessage("Scheduled. Android may send it a few minutes late while the phone sleeps unless Message Center is allowed to set exact alarms.")
                 .setPositiveButton("Allow exact timing",(d,w)->{try{startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:"+getPackageName())));}catch(Exception ignored){}}).setNegativeButton("OK",null).show();
-        else toast("Scheduled for "+separatorStamp(at));}
+        else toast(RepeatPlan.valid(repeat)?RepeatPlan.label(repeat)+", starting "+separatorStamp(at):"Scheduled for "+separatorStamp(at));}
     /** Scheduled messages for this chat, after the conversation, faded, with send now / delete. */
     // ---- Text them when I get there (see Arrivals and ArrivalPlan) ----
     private static final int ARRIVAL_PERMISSION=83,ARRIVAL_BACKGROUND=84;private String arrivalChat="";
@@ -4167,9 +4174,13 @@ public class PairedActivity extends Activity {
     private void renderScheduled(ChatTheme theme){for(JSONObject o:Scheduled.forChat(this,chatId)){String id=o.optString("id");gap(items,8);
         LinearLayout line=row();line.setGravity(Gravity.END);TextView b=text(o.optString("text"),17,theme.onBubble(dark),false);b.setPadding(dp(16),dp(11),dp(16),dp(11));
         b.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*0.72f));b.setBackground(shape(theme.bubble(dark),22));b.setAlpha(0.55f);line.addView(b);items.addView(line);b.setTextSize(17*textScale*chatZoom);b.setLineSpacing(0,1.1f);zoomTexts.add(b);
-        TextView s=text("🕒 Scheduled for "+separatorStamp(o.optLong("at"))+" • tap for options",12,muted,false);s.setGravity(Gravity.END);s.setPadding(0,dp(4),dp(6),0);items.addView(s,new LinearLayout.LayoutParams(-1,-2));
-        View.OnClickListener act=v->menuSheet("Scheduled message",java.util.Arrays.asList("Send now","Delete"),java.util.Arrays.<Runnable>asList(()->{Scheduled.sendNow(this,id);renderMessages(false);},()->{Scheduled.remove(this,id);renderMessages(false);}));
+        boolean repeats=Scheduled.repeats(o);
+        TextView s=text((repeats?"🔁 "+RepeatPlan.label(o.optString("repeat"))+" · next "+separatorStamp(o.optLong("at")):"🕒 Scheduled for "+separatorStamp(o.optLong("at")))+" • tap for options",12,muted,false);s.setGravity(Gravity.END);s.setPadding(0,dp(4),dp(6),0);items.addView(s,new LinearLayout.LayoutParams(-1,-2));
+        View.OnClickListener act=v->{if(repeats)menuSheet(RepeatPlan.label(o.optString("repeat"))+" text",java.util.Arrays.asList("Send now","Skip the next one","Stop repeating"),java.util.Arrays.<Runnable>asList(
+                ()->{Scheduled.sendNow(this,id);renderMessages(false);},()->{Scheduled.skip(this,id);renderMessages(false);toast("Skipped. Next: "+nextStamp(id));},()->{Scheduled.remove(this,id);renderMessages(false);toast("Stopped repeating");}));
+            else menuSheet("Scheduled message",java.util.Arrays.asList("Send now","Delete"),java.util.Arrays.<Runnable>asList(()->{Scheduled.sendNow(this,id);renderMessages(false);},()->{Scheduled.remove(this,id);renderMessages(false);}));};
         b.setOnClickListener(act);s.setOnClickListener(act);}}
+    private String nextStamp(String id){for(JSONObject o:Scheduled.forChat(this,chatId))if(id.equals(o.optString("id")))return separatorStamp(o.optLong("at"));return "";}
     // ---- 1.0: promotions, unsubscribe, old codes, smart taps, quick replies, @ names, location, keywords, auto-reply, search ----
     private boolean promoOnly;private LinearLayout searchChips,quickRow;private HorizontalScrollView quickScroll;
     boolean unreadCountOn(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("inbox_unread_count",true);}
