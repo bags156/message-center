@@ -1,5 +1,6 @@
-# Message Center 1.5.197
+# Message Center 1.5.198
 
-Shared queue:
-- The queue test (Settings › Test the shared queue) now works fully with music apps other than YouTube Music, like Apple Music. The "song you pick" check asks the app for a song by name, and the test lists what that app's controls accept from other apps, so a report shows what to tune. Nothing changes for YouTube Music.
-- The queue's journal notes say which way the music app last started a song.
+Notifications:
+- No more two notifications for one text. Once a text has reached Message Center, its Google Messages notification is cleared, leaving just Message Center's. If Message Center doesn't have the text yet (the connection's down, say), Google's notification stays, so you never miss one. Google's copy also stays while Android Auto is connected, since the car may read that one.
+- It needs notification access, which the app already uses for the song playing and rest. Turn it off in Settings › Notifications › Hide Google Messages' copy.
+- It compares the words on Google's notification with texts Message Center already has, in memory only. Nothing from Google's notification is saved.
