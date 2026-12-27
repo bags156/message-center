@@ -87,7 +87,7 @@ final class QueueTest {
         if (qp == null || (app = qp.session()) == null) { fail("Play any song in " + player + " first, then start the test."); finish(); return; }
         Diagnostics.note("Queue test: started (" + a.name() + (withLock ? ", with a locked check" : "") + ")");
         // What the app's controls take from other apps (including whether it takes "add to queue"), for the screenshot and the report.
-        { String what = SharedQueuePlayer.controls(app); line("– " + player + "'s controls: " + what); Diagnostics.note("Queue test: " + a.name() + " controls: " + what); }
+        // (What its controls take is read once a song plays: paused, apps offer fewer, like no jumping in a song.)
         if (!SharedQueue.chat(c).isEmpty()) SharedQueue.stop(c);
         try {
             JSONArray people = new JSONArray().put(new JSONObject("{ID:{participantID:'me',number:'+15550000000'},isMe:true}"));
@@ -111,6 +111,7 @@ final class QueueTest {
         waitFor(() -> heardNow() != null, 20_000, ok -> {
             if (!ok) { fail(player + " didn't start the first song"); finish(); return; }
             pass("The first song started (" + secs(t0) + " s)");
+            { String what = SharedQueuePlayer.controls(app); line("– " + player + "'s controls while playing: " + what); Diagnostics.note("Queue test: " + SharedQueue.player(c).name() + " controls: " + what); }
             keepsPlaying(heardNow().optString("key"));
         });
     }
@@ -285,10 +286,14 @@ final class QueueTest {
         try { PlaybackState s = app.getPlaybackState(); return s != null && s.getState() == PlaybackState.STATE_PAUSED; } catch (RuntimeException e) { return false; }
     }
 
+    /** Whether the app's Up Next has the song playing and one after it (what the queue goes by to tell a skip from your pick). */
     private boolean sharesUpNext() {
         try {
             PlaybackState s = app.getPlaybackState(); java.util.List<android.media.session.MediaSession.QueueItem> q = app.getQueue();
-            return s != null && q != null && !q.isEmpty() && s.getActiveQueueItemId() != android.media.session.MediaSession.QueueItem.UNKNOWN_ID;
+            if (s == null || q == null) return false;
+            long active = s.getActiveQueueItemId();
+            for (int i = 0; i < q.size(); i++) if (q.get(i).getQueueId() == active) return i + 1 < q.size();
+            return false;
         } catch (RuntimeException e) { return false; }
     }
 

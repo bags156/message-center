@@ -452,16 +452,28 @@ final class SharedQueuePlayer {
     static String controls(MediaController m) {
         PlaybackState st = m == null ? null : m.getPlaybackState();
         if (st == null) return "no play state yet";
-        long a = st.getActions(); boolean list = false; int shown = 0, ids = 0;
+        long a = st.getActions(); boolean list = false; int shown = 0, ids = 0; String shape = "";
         try {
             List<MediaSession.QueueItem> q = m.getQueue(); list = q != null && !q.isEmpty();
-            if (list) for (int i = 0; i < Math.min(10, q.size()); i++) { shown++; String id = q.get(i).getDescription().getMediaId(); if (id != null && id.matches("[A-Za-z0-9_-]{11}")) ids++; }
+            if (list) for (int i = 0; i < Math.min(10, q.size()); i++) {
+                shown++; String id = q.get(i).getDescription().getMediaId();
+                if (id != null && id.matches("[A-Za-z0-9_-]{11}")) ids++;
+                if (i == 0) shape = shape(id);
+            }
         } catch (RuntimeException ignored) {}
         return "a song by link " + yes(a, PlaybackState.ACTION_PLAY_FROM_URI) + ", by ID " + yes(a, PlaybackState.ACTION_PLAY_FROM_MEDIA_ID)
             + ", by name " + yes(a, PlaybackState.ACTION_PLAY_FROM_SEARCH) + ", Next " + yes(a, PlaybackState.ACTION_SKIP_TO_NEXT)
-            + ", jumping in a song " + yes(a, PlaybackState.ACTION_SEEK_TO) + ", shares its Up Next " + (list ? "yes (" + ids + " of " + shown + " with song IDs)" : "no")
+            + ", jumping in a song " + yes(a, PlaybackState.ACTION_SEEK_TO) + ", shares its Up Next " + (list ? "yes (" + ids + " of " + shown + " with song IDs" + (shape.isEmpty() ? "" : "; its IDs look like " + shape) + ")" : "no")
             + ", takes Add to queue " + (takesQueue(m) ? "yes" : "no");
     }
+    /** The shape of an ID with what it says hidden: letters as a, digits as 9, the rest kept ("aaaa_9a…"), for the report. */
+    static String shape(String id) {
+        if (id == null || id.isEmpty()) return "";
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < Math.min(id.length(), 48); i++) { char ch = id.charAt(i); b.append(Character.isLetter(ch) ? 'a' : Character.isDigit(ch) ? '9' : ch); }
+        return b.append(id.length() > 48 ? "… (" + id.length() + " characters)" : "").toString();
+    }
+
     /** Whether the app takes "add to queue" from other apps (MediaSessionCompat's FLAG_HANDLES_QUEUE_COMMANDS). */
     static boolean takesQueue(MediaController m) {
         try { return m != null && (m.getFlags() & 4L) != 0; } catch (RuntimeException e) { return false; }
