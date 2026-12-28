@@ -3045,12 +3045,15 @@ public class PairedActivity extends Activity {
      * redraws the chat, which replaces this tile, so nothing here fires for it.
      */
     private void waitForPhone(ImageView img,JSONObject media,boolean thumb){long asked=PairedService.askedAt(media);if(asked==0)return;
-        img.postDelayed(()->{if(!img.isAttachedToWindow()||"full".equals(img.getTag()))return;
-            JSONObject now=store.message(media.optString("_message"));if(now!=null)for(JSONObject a:PairedProtocol.media(now))if(a.optString("_part").equals(media.optString("_part"))&&MediaCache.hasFull(a))return;
-            if(PairedService.missingOnPhone(this,media)){tileState(img,media,"Not on your phone • Tap for details",NOT_ON_PHONE);return;}
-            tileState(img,media,thumb?"Only a preview • Tap to ask again":"Not sent yet • Tap to ask again",
-                "Your phone was asked for this photo but hasn't sent it. It may be asleep or offline, or it may not have the photo any more. Check that it opens in Google Messages on your phone.");},
-            Math.max(0,asked+PHONE_PATIENCE_MS-System.currentTimeMillis()));}
+        img.postDelayed(()->phoneCheck(img,media,thumb),Math.max(0,asked+PHONE_PATIENCE_MS-System.currentTimeMillis()));}
+    private void phoneCheck(ImageView img,JSONObject media,boolean thumb){
+        if(!img.isAttachedToWindow()||"full".equals(img.getTag()))return;
+        JSONObject now=store.message(media.optString("_message"));if(now!=null)for(JSONObject a:PairedProtocol.media(now))if(a.optString("_part").equals(media.optString("_part"))&&MediaCache.hasFull(a))return;
+        if(PairedService.missingOnPhone(this,media)){tileState(img,media,"Not on your phone • Tap for details",NOT_ON_PHONE);return;}
+        // The phone is still being asked again by itself: say so, and look again shortly.
+        if(PairedService.stillAsking(media)){tileState(img,media,"Still asking your phone…",null);img.postDelayed(()->phoneCheck(img,media,thumb),15_000);return;}
+        tileState(img,media,thumb?"Only a preview • Tap to ask again":"Not sent yet • Tap to ask again",
+            "Your phone was asked for this photo several times over about 13 minutes but hasn't sent it. It may be asleep or offline, or it may not have the photo any more. Check that it opens in Google Messages on your phone.");}
     /**
      * GIFs playing in chats, by file and size. The chat redraws often (new messages, read
      * receipts), and each redraw used to show the still preview, decode the GIF again and start it

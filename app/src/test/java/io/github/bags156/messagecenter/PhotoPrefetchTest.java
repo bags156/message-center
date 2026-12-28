@@ -49,6 +49,15 @@ public class PhotoPrefetchTest {
         assertEquals(-1, PhotoPrefetch.retryAfter(3, 0));
         assertEquals(185_000, PhotoPrefetch.retryAfter(0, 185_000));
         assertEquals(600_000, PhotoPrefetch.retryAfter(2, 185_000));
+        // The phone is asked again soon (a second ask usually works), then less often, then it's left for a tap.
+        assertEquals(10_000, PhotoPrefetch.reaskAfter(0));
+        assertEquals(30_000, PhotoPrefetch.reaskAfter(1));
+        assertEquals(120_000, PhotoPrefetch.reaskAfter(2));
+        assertEquals(600_000, PhotoPrefetch.reaskAfter(3));
+        assertEquals(-1, PhotoPrefetch.reaskAfter(4));
+        assertEquals(-1, PhotoPrefetch.reaskAfter(-1));
+        // "Not on your phone" only after a whole round asked by itself, plus a tap.
+        assertEquals(PhotoPrefetch.REASK_MS.length + 2, PairedService.MISSING_AFTER);
     }
     @org.junit.Test public void tilesRetryTemporaryFailures() {
         org.junit.Assert.assertEquals(3_000, PhotoPrefetch.tileRetryAfter(0));
