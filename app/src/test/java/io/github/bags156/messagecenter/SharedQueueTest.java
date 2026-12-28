@@ -208,15 +208,26 @@ public class SharedQueueTest {
         assertTrue(SharedQueue.HELP.contains("/skip") && SharedQueue.HELP.contains("/remove") && !SharedQueue.HELP.contains("/pause"));
     }
 
+    private static final String MAKE = "\n\nMake it a playlist in your music app (Spotify, Apple Music, YouTube Music and more):\n";
+
+    /** The songs inside a playlist page link, read back the way the page does (inflate after "#z"). */
+    private static JSONObject songsIn(String link) throws Exception {
+        assertTrue(link.startsWith(SharedQueue.PLAYLIST_PAGE + "z"));
+        byte[] z = java.util.Base64.getUrlDecoder().decode(link.substring(SharedQueue.PLAYLIST_PAGE.length() + 1));
+        java.util.zip.Inflater in = new java.util.zip.Inflater(true); in.setInput(z);
+        byte[] out = new byte[65536]; int n = in.inflate(out); in.end();
+        return new JSONObject(new String(out, 0, n, java.nio.charset.StandardCharsets.UTF_8));
+    }
+
     @Test public void recapsWhatPlayedInOrder() throws Exception {
         JSONObject a = new JSONObject().put("state", SharedQueue.PLAYED).put("heard", true).put("started", 2).put("title", "Second").put("by", "Dana");
         JSONObject b = new JSONObject().put("state", SharedQueue.PLAYED).put("heard", true).put("started", 1).put("title", "First").put("artist", "Band").put("mine", true);
         JSONObject skipped = new JSONObject().put("state", SharedQueue.SKIPPED).put("heard", true).put("started", 3).put("title", "Nope");
         JSONObject waiting = new JSONObject().put("state", SharedQueue.WAITING).put("title", "Later");
-        assertEquals("Tonight's queue, 2 songs:\n1. First \u00b7 Band (me)\n2. Second (Dana)", SharedQueue.recapText(Arrays.asList(a, b, skipped, waiting)));
-        a.put("video", "dQw4w9WgXcQ"); b.put("video", "9bZkp7q19f0");
-        assertEquals("Tonight's queue, 2 songs:\n1. First \u00b7 Band (me)\n2. Second (Dana)\n\nPlay them all (save it as a playlist in YouTube or YouTube Music):\nhttps://www.youtube.com/watch_videos?video_ids=9bZkp7q19f0,dQw4w9WgXcQ",
-            SharedQueue.recapText(Arrays.asList(a, b, skipped, waiting)));
+        String recap = SharedQueue.recapText(Arrays.asList(a, b, skipped, waiting));
+        assertTrue(recap.startsWith("Tonight's queue, 2 songs:\n1. First \u00b7 Band (me)\n2. Second (Dana)" + MAKE));
+        JSONObject inside = songsIn(recap.substring(recap.indexOf(MAKE) + MAKE.length()));
+        assertEquals("[[\"First\",\"Band\",\"me\",\"\"],[\"Second\",\"\",\"Dana\",\"\"]]", inside.getJSONArray("s").toString());
         assertEquals("", SharedQueue.recapText(Arrays.asList(waiting)));
     }
 
@@ -225,12 +236,16 @@ public class SharedQueueTest {
         java.util.List<JSONObject> log = Arrays.asList(
             new JSONObject().put("title", "My playlist song").put("artist", "Band").put("video", "9bZkp7q19f0").put("by", ""),
             new JSONObject().put("title", "Queued one").put("by", "Dana").put("video", "dQw4w9WgXcQ"),
-            new JSONObject().put("title", "Radio song").put("by", ""));
-        assertEquals("Tonight's music, 3 songs:\n1. My playlist song \u00b7 Band\n2. Queued one (Dana)\n3. Radio song"
-            + "\n\nPlay them all (save it as a playlist in YouTube or YouTube Music):\nhttps://www.youtube.com/watch_videos?video_ids=9bZkp7q19f0,dQw4w9WgXcQ",
-            SharedQueue.recapText(Arrays.asList(queued), log));
+            new JSONObject().put("title", "Radio song \u00e9 \u266b").put("by", ""));
+        String recap = SharedQueue.recapText(Arrays.asList(queued), log);
+        assertTrue(recap.startsWith("Tonight's music, 3 songs:\n1. My playlist song \u00b7 Band\n2. Queued one (Dana)\n3. Radio song \u00e9 \u266b" + MAKE));
+        JSONObject inside = songsIn(recap.substring(recap.indexOf(MAKE) + MAKE.length()));
+        assertEquals("Tonight's music", inside.getString("t"));
+        assertEquals(3, inside.getJSONArray("s").length());
+        assertEquals("Radio song \u00e9 \u266b", inside.getJSONArray("s").getJSONArray(2).getString(0)); // any language survives the trip
+        assertEquals("dQw4w9WgXcQ", inside.getJSONArray("s").getJSONArray(1).getString(3));
         // No log yet: the queued songs, as before.
-        assertEquals("Tonight's queue, 1 song:\n1. Queued one (Dana)", SharedQueue.recapText(Arrays.asList(queued), new java.util.ArrayList<>()));
+        assertTrue(SharedQueue.recapText(Arrays.asList(queued), new java.util.ArrayList<>()).startsWith("Tonight's queue, 1 song:\n1. Queued one (Dana)" + MAKE));
     }
 
     @Test public void yourPlaylistWaitsBehindQueuedSongsAndIsNobodysTurn() throws Exception {
@@ -254,6 +269,19 @@ public class SharedQueueTest {
         assertEquals("Now playing: Playlist A (back to the playlist)", SharedQueue.nowText(items));
         assertTrue(SharedQueue.hasHome(items));
         assertEquals("", SharedQueue.repeatOf(Arrays.asList(home2), new JSONObject().put("key", "x").put("title", "Playlist B"), 0));
+    }
+
+    @Test public void findsTheGroupMemberBehindAPrivateText() throws Exception {
+        org.json.JSONArray ps = new org.json.JSONArray()
+            .put(new JSONObject().put("isMe", true).put("ID", new JSONObject().put("participantID", "me").put("number", "+15550100000")))
+            .put(new JSONObject().put("ID", new JSONObject().put("participantID", "g1").put("number", "+15550101111")))
+            .put(new JSONObject().put("ID", new JSONObject().put("participantID", "g2").put("number", "+1 (555) 010-2222")));
+        JSONObject group = new JSONObject().put("participants", ps);
+        assertEquals("g1", PairedProtocol.participantID(SharedQueue.sameNumberIn(group, "+15550101111")));
+        assertEquals("g2", PairedProtocol.participantID(SharedQueue.sameNumberIn(group, "5550102222"))); // formatting and country code don't matter
+        assertEquals(null, SharedQueue.sameNumberIn(group, "+15550109999")); // not in the group
+        assertEquals(null, SharedQueue.sameNumberIn(group, "+15550100000")); // you
+        assertEquals(null, SharedQueue.sameNumberIn(group, "123")); // too short to be sure
     }
 
     @Test public void knowsWhenTheQueueWentQuiet() throws Exception {

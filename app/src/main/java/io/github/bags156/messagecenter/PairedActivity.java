@@ -2237,7 +2237,8 @@ public class PairedActivity extends Activity {
         if(on){List<MusicLinks.App> apps=SharedQueue.players(this);MusicLinks.App app=SharedQueue.player(this);
             LinearLayout where=menuGroup(content);
             if(apps.size()>1)menuRow(where,R.drawable.ic_music_note,0xff22c55e,"Plays in",app==null?"":app.label,false,()->choosePlayer(()->{d[0].dismiss();startQueue(id);}));
-            menuRow(where,R.drawable.ic_people,0xfff59e0b,"Songs waiting per person",SharedQueue.limitName(SharedQueue.limit(this)),false,()->chooseLimit(()->{d[0].dismiss();startQueue(id);}));gap(content,12);}
+            menuRow(where,R.drawable.ic_people,0xfff59e0b,"Songs waiting per person",SharedQueue.limitName(SharedQueue.limit(this)),false,()->chooseLimit(()->{d[0].dismiss();startQueue(id);}));
+            gap(content,12);}
         // The text it would send, as it'll look in the chat: yours to rewrite, under the switch that decides.
         JSONObject person=PairedProtocol.other(c);boolean group=person==null;String who=group?"the group":PairedProtocol.firstName(person);
         LinearLayout box=menuGroup(content);
@@ -2245,10 +2246,16 @@ public class PairedActivity extends Activity {
         words.setBackground(shape(theme.bubble(dark),18));words.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels*0.72f));words.setMaxLines(6);
         words.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         words.setContentDescription("The text to send");words.setEnabled(tellFirst);words.setAlpha(tellFirst?1f:0.4f);
-        TextView hint=text(on?"Tap it to change the words. With this on, it also gives songs a \uD83D\uDC4D and answers in the chat. Off, you play along quietly.":"Tap it to change the words.",12,muted,false);hint.setGravity(Gravity.END);
+        TextView hint=text(on?"Tap it to change the words. With this on, it also lets people know when their song's on and answers their commands. Off, you play along quietly.":"Tap it to change the words.",12,muted,false);hint.setGravity(Gravity.END);
         menuSwitch(box,R.drawable.ic_chat,0xff3b82f6,"Text "+who+" that it's "+(on?"on":"off"),tellFirst,v->{tell[0]=v;words.setEnabled(v);words.animate().alpha(v?1f:0.4f).setDuration(150).start();});
         LinearLayout bubbleRow=vertical();bubbleRow.setGravity(Gravity.END);bubbleRow.setPadding(dp(14),0,dp(14),dp(12));bubbleRow.addView(words,new LinearLayout.LayoutParams(-2,-2));
         LinearLayout.LayoutParams hl=new LinearLayout.LayoutParams(-1,-2);hl.topMargin=dp(6);bubbleRow.addView(hint,hl);box.addView(bubbleRow,new LinearLayout.LayoutParams(-1,-2));
+        // Less noise: no buzz for every link and reply, and replies to one person instead of everyone.
+        if(on&&group){gap(content,12);LinearLayout calm=menuGroup(content);
+            menuSwitch(calm,R.drawable.ic_volume_off,0xff64748b,"Quiet this chat while it's on",SharedQueue.quietOn(this),v->SharedQueue.setQuiet(this,v));
+            menuSwitch(calm,R.drawable.ic_lock,0xff0ea5e9,"Reply to people privately",SharedQueue.privateOn(this),v->SharedQueue.setPrivate(this,v));
+            TextView ch=text("Quiet: no buzz for the chat's links and replies (mentions still come through). Privately: \u201cyour song's on\u201d and answers go to each person, not the whole group, and anyone in it can text you songs directly.",12,muted,false);
+            ch.setPadding(dp(14),0,dp(14),dp(12));calm.addView(ch);}
         // Closing: the recap of what played (one message after the closing text), when anything did.
         if(!on&&!SharedQueue.recapText(this).isEmpty()){gap(content,12);LinearLayout rb=menuGroup(content);
             menuSwitch(rb,R.drawable.ic_music_note,0xffa855f7,"Send a recap of the songs",SharedQueue.recapOn(this),v->SharedQueue.setRecap(this,v));
