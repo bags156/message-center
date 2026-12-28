@@ -248,6 +248,18 @@ public class SharedQueueTest {
         assertTrue(SharedQueue.recapText(Arrays.asList(queued), new java.util.ArrayList<>()).startsWith("Tonight's queue, 1 song:\n1. Queued one (Dana)" + MAKE));
     }
 
+    /** A long night: the text lists 60 songs, and the playlist link carries the first 300. */
+    @Test public void longNightPlaylistHoldsThreeHundredSongs() throws Exception {
+        java.util.List<JSONObject> log = new java.util.ArrayList<>();
+        for (int i = 1; i <= 320; i++) log.add(new JSONObject().put("title", "Song number " + i).put("artist", "Artist " + (i % 17)).put("by", i % 3 == 0 ? "Riley" : ""));
+        String recap = SharedQueue.recapText(new java.util.ArrayList<>(), log);
+        assertTrue(recap.contains("\n60. Song number 60"));
+        assertTrue(recap.contains("\u2026and 260 more"));
+        JSONObject inside = songsIn(recap.substring(recap.indexOf(MAKE) + MAKE.length()));
+        assertEquals(SharedQueue.LINK_SONGS, inside.getJSONArray("s").length());
+        assertEquals("Song number 300", inside.getJSONArray("s").getJSONArray(299).getString(0));
+    }
+
     @Test public void yourPlaylistWaitsBehindQueuedSongsAndIsNobodysTurn() throws Exception {
         JSONObject home1 = new JSONObject().put("key", "h1").put("home", true).put("mine", true).put("state", SharedQueue.WAITING).put("turn", SharedQueue.HOME_TURN).put("title", "Playlist A");
         JSONObject home2 = new JSONObject().put("key", "h2").put("home", true).put("mine", true).put("state", SharedQueue.WAITING).put("turn", SharedQueue.HOME_TURN + 1).put("title", "Playlist B");
