@@ -189,13 +189,15 @@ final class SharedQueue {
     /**
      * A link to the playlist page with the songs inside it: JSON {t, d, s:[[title, artist, by, video]]},
      * deflated (raw) and base64url'd after "#z", so nothing is stored anywhere and the page can't be sent
-     * the songs (a link's part after # never leaves the phone that opens it). Up to 150 songs. Plain Java.
+     * the songs (a link's part after # never leaves the phone that opens it). Up to LINK_SONGS songs. Plain Java.
      */
+    /** As many songs as the night's log keeps (logPlayed), so the playlist has the whole night. */
+    static final int LINK_SONGS = 300;
     static String playlistLink(List<JSONObject> songs, long when) {
         try {
             JSONArray s = new JSONArray();
             for (JSONObject o : songs) {
-                if (s.length() == 150) break;
+                if (s.length() == LINK_SONGS) break;
                 String by = o.optBoolean("mine") ? "me" : o.optString("by");
                 s.put(new JSONArray().put(o.optString("title")).put(o.optString("artist")).put(by).put(o.optString("video")));
             }
@@ -222,7 +224,7 @@ final class SharedQueue {
         List<JSONObject> log = log(c);
         if (!log.isEmpty()) { JSONObject last = log.get(log.size() - 1); if (namesMatch(title, last.optString("title")) || namesMatch(last.optString("title"), title)) return; }
         try { log.add(new JSONObject().put("title", title.trim()).put("artist", artist == null ? "" : artist.trim()).put("video", video == null ? "" : video).put("by", by == null ? "" : by).put("at", System.currentTimeMillis())); } catch (Exception ignored) {}
-        while (log.size() > 300) log.remove(0);
+        while (log.size() > LINK_SONGS) log.remove(0);
         JSONArray a = new JSONArray(); for (JSONObject o : log) a.put(o);
         prefs(c).edit().putString("log", a.toString()).apply();
     }
