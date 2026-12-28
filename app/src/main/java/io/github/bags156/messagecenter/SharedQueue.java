@@ -109,15 +109,6 @@ final class SharedQueue {
     static void setQuiet(Context c, boolean on) { prefs(c).edit().putBoolean("quiet", on).apply(); }
     static boolean quiets(Context c, String chatId) { return quietOn(c) && on(c, chatId); }
 
-    /**
-     * Replies go to the one person instead of the whole group: what /mine and the other commands answer,
-     * "couldn't find that song", skip-vote counts and snoozes come as a text to them, and reactions stay off
-     * the group (every one pings everyone). Nobody's told their song's on: they'll hear it. The opening message and the recap still go
-     * to the group. On at first.
-     */
-    static boolean privateOn(Context c) { return prefs(c).getBoolean("private", true); }
-    static void setPrivate(Context c, boolean on) { prefs(c).edit().putBoolean("private", on).apply(); }
-
     /** The queue's group member a one-to-one chat is with (their entry in the group), or null. */
     static JSONObject memberFor(Context c, JSONObject chat) {
         JSONObject other = PairedProtocol.other(chat);
@@ -144,7 +135,6 @@ final class SharedQueue {
         return null;
     }
     static String digits(String s) { return s == null ? "" : s.replaceAll("[^0-9]", ""); }
-    private static String once(Context c, String pid) { return privateOn(c) && !pid.isEmpty() ? ":" + pid : ""; }
 
     /** A song link or command texted to you privately by someone in the queue's group: no buzz either, while it's quiet. */
     static boolean quietsPrivate(Context c, JSONObject chat, JSONObject message) {
@@ -153,32 +143,9 @@ final class SharedQueue {
         return (isCommand(text) || !songLinks(text).isEmpty()) && memberFor(c, chat) != null;
     }
 
-    /**
-     * Tells one person something about the queue: in their own chat if that's where they wrote (replying
-     * to their message), else, with replies kept private, as a text to them; else in the group.
-     */
+    /** Answers someone about the queue where they wrote: the group, or their own chat if they texted you privately. */
     private static void tell(Context c, String where, String pid, String text, String replyTo) {
-        if (!where.isEmpty() && !where.equals(chat(c))) { say(c, where, text, replyTo); return; }
-        if (privateOn(c) && !pid.isEmpty()) { textPrivately(c, pid, text); return; }
         say(c, where.isEmpty() ? chat(c) : where, text, replyTo);
-    }
-
-    /** A text to one person in the queue's group, in your one-to-one chat with them (found, or made, once a night). */
-    static void textPrivately(Context c, String pid, String text) {
-        JSONObject p = PairedProtocol.participant(groupChat(c), pid);
-        String number = PairedProtocol.number(p);
-        if (number.isEmpty()) { Diagnostics.note("Shared queue: no number to text someone privately"); return; }
-        String known = map(c, "dm").optString(digits(number), "");
-        if (!known.isEmpty() && PairedService.storedChat(known) != null) { say(c, known, text, ""); return; }
-        PairedService.execute(cl -> cl.createChat(number.startsWith("+") ? number : "+" + digits(number)), (raw, e) -> {
-            try {
-                if (!e.isEmpty()) throw new IllegalStateException(e);
-                JSONObject chat = new JSONObject(raw); String id = chat.getString("conversationID");
-                PairedService.keepChat(chat);
-                synchronized (SharedQueue.class) { JSONObject m = map(c, "dm"); m.put(digits(number), id); prefs(c).edit().putString("dm", m.toString()).apply(); }
-                say(c, id, text, "");
-            } catch (Exception x) { Diagnostics.note("Shared queue: couldn't text someone privately (" + x.getClass().getSimpleName() + ")"); }
-        });
     }
 
     // --- Now playing, the recap, and closing when the night's over ---------------------------------
@@ -197,9 +164,7 @@ final class SharedQueue {
         JSONObject o = item(c, key);
         if (o == null || o.optBoolean("mine") || o.optBoolean("marked") || !talk(c) || o.optString("message").isEmpty()) return;
         mark(c, key, "marked");
-        // With replies kept private, nobody's told their song's on (no 🎶 in the group, no text): they'll hear it.
-        if (privateOn(c)) return;
-        String via = o.optString("via");
+        String via = o.optString("via"); // texted to you privately: the 🎶 goes on it there
         if (!via.isEmpty()) PairedService.reactQuietly(via, o.optString("message"), "\uD83C\uDFB6", "add");
         else PairedService.reactQuietly(chat(c), o.optString("message"), "\uD83C\uDFB6", o.optBoolean("thumbed") ? "switch" : "add");
     }
@@ -693,10 +658,9 @@ final class SharedQueue {
         Diagnostics.note("Shared queue: /" + cmd + (mine ? " from you" : " from someone"));
         String reply = "";
         switch (cmd) {
-            // (Answered once a minute or so: to everyone in the group, or, with replies kept private, to each person.)
-            case "queue": if (sayOnce(c, "list" + once(c, pid), 60_000)) reply = listText(items(c)); break;
-            case "help": if (sayOnce(c, "help" + once(c, pid), 60_000)) reply = HELP; break;
-            case "now": if (sayOnce(c, "now" + once(c, pid), 30_000)) reply = nowText(items(c)); break;
+            case "queue": if (sayOnce(c, "list", 60_000)) reply = listText(items(c)); break;
+            case "help": if (sayOnce(c, "help", 60_000)) reply = HELP; break;
+            case "now": if (sayOnce(c, "now", 30_000)) reply = nowText(items(c)); break;
             case "mine": if (sayOnce(c, "mine:" + (mine ? "me" : pid), 30_000)) reply = mineText(items(c), mine, pid, System.currentTimeMillis()); break;
             case "remove": { String target = repliedTo(message); reply = target.isEmpty() ? removeLatest(c, mine, pid) : removeReplied(c, target, mine, pid); break; }
             case "skip": reply = skipVote(c, chat(c), chatJson, mine, pid); break;
@@ -919,7 +883,7 @@ final class SharedQueue {
         }
         Diagnostics.note("Shared queue: a song was voted off");
         if (wasPlaying) PairedService.queueSkip();
-        if (talk(c)) { if (privateOn(c)) { if (!sender.isEmpty()) textPrivately(c, sender, "Your song " + label(first) + " was voted off."); } else say(c, id, "Voted off.", messageId); }
+        if (talk(c)) say(c, id, "Voted off.", messageId);
         // A second song voted off within the hour: that person sits out for a while.
         if (!sender.isEmpty() && !decidedBySender(message, sender)) strike(c, id, sender, first.optString("by"));
     }
@@ -941,7 +905,7 @@ final class SharedQueue {
         }
         if (strikes < 2) return;
         snooze(c, pid, now + SNOOZE_MS);
-        if (talk(c)) { if (privateOn(c)) textPrivately(c, pid, "Two of your songs were voted off this hour, so your songs are snoozed for 30 minutes."); else say(c, chat, (name.isEmpty() ? "That person's" : name + "'s") + " songs are snoozed for 30 minutes.", ""); }
+        if (talk(c)) say(c, chat, (name.isEmpty() ? "That person's" : name + "'s") + " songs are snoozed for 30 minutes.", "");
     }
     /** Sets a song's state with a reason ("vote", "start"), shown in the queue. */
     static void setWhy(Context c, String key, String state, String why) {
@@ -1022,9 +986,9 @@ final class SharedQueue {
         // No 👍 when a song joins: every reaction pings the whole group, so a song gets one, its 🎶 when it starts.
         // A link with no song to be found gets a ❌ (not when the lookup itself failed: that one's worth another try),
         // and the first time, a reply saying why, so they can send another.
-        // (Sent privately: the ❌ goes on it there. Replies kept private: no ❌ in the group, the text goes to them.)
-        boolean privately = !on(c, chat), open = !chat(c).isEmpty();
-        if (!ok && !failed && !mine && open && talk(c) && (privately || !privateOn(c))) PairedService.reactQuietly(chat, messageId, "\u274C", "add");
+        // (Texted to you privately: the ❌ and the reply go there.)
+        boolean open = !chat(c).isEmpty();
+        if (!ok && !failed && !mine && open && talk(c)) PairedService.reactQuietly(chat, messageId, "\u274C", "add");
         if (!ok && !mine && open && talk(c) && sayOnce(c, "missing:" + pidOf(c, key), QUIET_MS)) tell(c, chat, pidOf(c, key), failed ? TRY_AGAIN : notFound(c), messageId);
         changed(c);
     }
