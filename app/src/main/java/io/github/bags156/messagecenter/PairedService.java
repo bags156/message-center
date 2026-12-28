@@ -581,8 +581,11 @@ public final class PairedService extends Service {
     private static final Map<String,Long> fullAskedAt=new ConcurrentHashMap<>();
     private static final Map<String,Long> fullFailedAt=new ConcurrentHashMap<>();private static final Map<String,String> fullFailure=new ConcurrentHashMap<>();
     static final long ASK_AGAIN_MS=180_000;
-    /** Asks the phone answered without ever sending the attachment, saved so it survives restarts. After this many it's taken as not on the phone. */
-    static final int MISSING_AFTER=3;
+    /**
+     * Asks the phone answered without ever sending the attachment, saved so it survives restarts. After this
+     * many it's taken as not on the phone: one more than a whole round of asking by itself (reaskLater).
+     */
+    static final int MISSING_AFTER=PhotoPrefetch.REASK_MS.length+2;
     private static SharedPreferences askedPrefs(Context c){return c.getSharedPreferences("phone_media",MODE_PRIVATE);}
     /** The phone was asked for this attachment MISSING_AFTER times and never sent it: it most likely doesn't have it any more. */
     static boolean missingOnPhone(Context c,JSONObject media){return askedPrefs(c).getInt(media.optString("_message")+":"+media.optString("_part"),0)>=MISSING_AFTER;}
@@ -601,10 +604,34 @@ public final class PairedService extends Service {
         fullAskedAt.put(key,now);
         s.phoneRequests.execute(()->{String err="";try{s.client.requestFullMedia(message,part);}catch(Exception e){err=e.getMessage()==null?"Your phone didn't respond.":e.getMessage();}
             String fe=err;if(!fe.isEmpty()){fullAskedAt.remove(key);fullFailedAt.put(key,System.currentTimeMillis());fullFailure.put(key,fe);}
-            else{fullFailedAt.remove(key);SharedPreferences asks=askedPrefs(s);asks.edit().putInt(key,asks.getInt(key,0)+1).apply();}
+            else{fullFailedAt.remove(key);SharedPreferences asks=askedPrefs(s);asks.edit().putInt(key,asks.getInt(key,0)+1).apply();
+                // However it was asked (arriving, opening the chat, a tap), it's asked again by itself until it comes.
+                if(reasking.putIfAbsent(key,0)==null)s.main.post(()->s.reaskLater(media,key,0));}
             Diagnostics.note(fe.isEmpty()?"Asked phone for attachment "+shortId(key)+(asked!=null?" (again)":""):"Phone refused attachment "+shortId(key)+": "+fe);
             s.main.post(()->done.done("",fe));});
     }
+    /** Photos the phone is being asked for again by itself (reaskLater), by attachment. */
+    private static final Map<String,Integer> reasking=new ConcurrentHashMap<>();
+    /** The phone will be asked for this attachment again by itself: a tile keeps saying it's on the way. */
+    static boolean stillAsking(JSONObject media){return reasking.containsKey(media.optString("_message")+":"+media.optString("_part"));}
+    /** Main thread. The next ask (PhotoPrefetch.REASK_MS) unless the attachment has come, or the round is over. */
+    private void reaskLater(JSONObject media,String key,int reasks){
+        long wait=PhotoPrefetch.reaskAfter(reasks);
+        if(wait<0){reasking.remove(key);Diagnostics.note("Phone never sent attachment "+shortId(key)+" after "+(reasks+1)+" asks; left for a tap");return;}
+        main.postDelayed(()->{
+            if(current!=this){reasking.remove(key);return;}
+            if(attachmentHere(media)){reasking.remove(key);if(reasks>0)Diagnostics.note("Attachment "+shortId(key)+" came after "+(reasks+1)+" asks");return;}
+            if(missingOnPhone(this,media)){reasking.remove(key);return;}
+            reasking.put(key,reasks+1);
+            // A dropped connection just makes this ask fail; the next one is still on its way.
+            requestFullMedia(media,true,(v,e)->{});
+            reaskLater(media,key,reasks+1);},wait);}
+    /** The full attachment has come: downloaded, or its message now has the download details. */
+    private boolean attachmentHere(JSONObject media){
+        if(MediaCache.file(this,media,false).isFile())return true;if(store==null)return false;
+        JSONObject m=store.message(media.optString("_message"));if(m==null)return false;
+        for(JSONObject a:PairedProtocol.media(m))if(a.optString("_part").equals(media.optString("_part"))&&MediaCache.hasFull(a))return true;
+        return false;}
     /**
      * Photos start downloading the moment they arrive, so they're ready when you open the chat rather than
      * starting then. One that came without download details (common on linked devices) is asked of the
@@ -622,17 +649,19 @@ public final class PairedService extends Service {
                 MediaCache.fetch(this,media,false,true,(file,error)->{if(file!=null){photoTries.remove(key);
                         long since=System.currentTimeMillis()-sent;if(sent>0&&since>=0&&since<6L*60*60*1000)Diagnostics.note("Arriving photo ready "+MediaCache.seconds(since)+" after it was sent");}
                     else photoAgain(messageId,key,0,"didn't download");});}
-            else if(ready&&!missingOnPhone(this,media)){requestFullMedia(media,false,(v,e)->{});
-                // The phone was asked for it: if its copy hasn't come by the time it may be asked again, ask again.
-                photoAgain(messageId,key,ASK_AGAIN_MS+5_000,"hasn't come from the phone");}}}
+            // The phone is asked for it, and again by itself until it comes (reaskLater).
+            else if(ready&&!missingOnPhone(this,media))requestFullMedia(media,false,(v,e)->{});}}
     /** Tries for arriving photos that haven't downloaded yet, by attachment. */
     private final java.util.Map<String,Integer> photoTries=new java.util.concurrent.ConcurrentHashMap<>();
     /** Another try at a message's photos, after a wait (30 s, 2 min, 10 min; then it's left for a tap). */
+    /** Arriving photos with another try already on its way (a message updates often, and each update mustn't use up a try). */
+    private final java.util.Set<String> photoWaiting=java.util.concurrent.ConcurrentHashMap.newKeySet();
     private void photoAgain(String messageId,String key,long atLeastMs,String why){
+        if(!photoWaiting.add(key))return;
         int tries=photoTries.getOrDefault(key,0);long wait=PhotoPrefetch.retryAfter(tries,atLeastMs);
-        if(wait<0){photoTries.remove(key);Diagnostics.note("Arriving photo "+why+"; left for a tap after "+tries+" tries");return;}
+        if(wait<0){photoWaiting.remove(key);photoTries.remove(key);Diagnostics.note("Arriving photo "+why+"; left for a tap after "+tries+" tries");return;}
         photoTries.put(key,tries+1);Diagnostics.note("Arriving photo "+why+"; trying again in "+wait/1000+"s");
-        main.postDelayed(()->{if(store==null)return;JSONObject m=store.message(messageId);if(m!=null)prefetchPhotos(m);},wait);}
+        main.postDelayed(()->{photoWaiting.remove(key);if(store==null)return;JSONObject m=store.message(messageId);if(m!=null)prefetchPhotos(m);},wait);}
     private long photosCaughtUpAt;
     /**
      * Photos from the last few days that haven't downloaded (they came while the connection was

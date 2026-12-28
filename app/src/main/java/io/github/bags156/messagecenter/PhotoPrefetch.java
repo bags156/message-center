@@ -30,6 +30,14 @@ final class PhotoPrefetch {
         return Math.max(RETRY_MS[tries], atLeastMs);
     }
 
+    /**
+     * The phone often lets the first ask for a photo go by, then sends it within seconds of a second
+     * one: so it's asked again by itself after 10 seconds, 30 seconds, 2 minutes and 10 minutes,
+     * then left for a tap (which starts the same round again).
+     */
+    static final long[] REASK_MS = {10_000, 30_000, 120_000, 600_000};
+    static long reaskAfter(int reasks) { return reasks < 0 || reasks >= REASK_MS.length ? -1 : REASK_MS[reasks]; }
+
     /** A photo in a chat that couldn't load tries again by itself: after 3, 10 and 30 seconds, then waits for a tap. */
     static final long[] TILE_RETRY_MS = {3_000, 10_000, 30_000};
     static long tileRetryAfter(int tries) { return tries < 0 || tries >= TILE_RETRY_MS.length ? -1 : TILE_RETRY_MS[tries]; }
