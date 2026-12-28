@@ -2209,6 +2209,7 @@ public class PairedActivity extends Activity {
         boolean paused=SharedQueue.paused(this);
         sheetAction(list,paused?"Resume the queue":"Pause the queue",()->{dialog[0].dismiss();SharedQueue.setPaused(this,!paused);});
         if(SharedQueue.players(this).size()>1)sheetAction(list,"Play in another app ("+player+" now)",()->{dialog[0].dismiss();choosePlayer(this::queueSheet);});
+        sheetAction(list,"Add a song (without texting anyone)",()->{dialog[0].dismiss();addToQueue();});
         sheetAction(list,"Songs waiting per person ("+SharedQueue.limitName(SharedQueue.limit(this)).toLowerCase(java.util.Locale.ROOT)+" now)",()->{dialog[0].dismiss();chooseLimit(this::queueSheet);});
         sheetAction(list,"Turn off the shared queue",()->{dialog[0].dismiss();stopQueue(id);});
         dialog[0]=sheet(list);}
@@ -5386,10 +5387,25 @@ public class PairedActivity extends Activity {
         else {ArrayList<Uri> list=intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM,Uri.class);if(list!=null)uris.addAll(list);}
         int before=uris.size();uris.removeIf(u->!safeIncoming(u));if(uris.size()<before)toast("Skipped a file that can't be shared from there.");
         String shortcut=intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID);String target=shortcut!=null&&shortcut.startsWith("chat-")?shortcut.substring(5):"";
+        // A song shared from a music app while the shared queue's on: add it to the queue (no text to anyone), or share it as usual.
+        String song=incomingText;
+        if(uris.isEmpty()&&target.isEmpty()&&song!=null&&!SharedQueue.chat(this).isEmpty()&&!SharedQueue.songLinks(song).isEmpty()){incomingText=null;incoming.clear();
+            ui.post(()->menuSheet("Shared song",java.util.Arrays.asList("Add to the shared queue","Send it in a conversation"),java.util.Arrays.<Runnable>asList(
+                ()->{int n=SharedQueue.addMine(this,song);toast(n==1?"Added to the queue":"Added "+n+" songs to the queue");},
+                ()->{incomingText=song;folder=1;inbox();})));
+            return true;}
         incoming.clear();
         decoder.execute(()->{List<Outgoing> copied=new ArrayList<>();String problem=null;for(Uri u:uris){try{copied.add(copyIn(u));}catch(Exception e){problem=e.getMessage();}}String p=problem;
             ui.post(()->{incoming.addAll(copied);if(p!=null)toast(p);if(!target.isEmpty()&&store.chat(target)!=null)thread(target);else{folder=1;inbox();}});});
         return true;}
+    /** Your own song for the shared queue, pasted here (the link you copied is filled in): no text to anyone. */
+    private void addToQueue(){EditText link=new EditText(this);link.setHint("Song link (Spotify, Apple Music, YouTube…)");link.setSingleLine(true);link.setInputType(android.text.InputType.TYPE_TEXT_VARIATION_URI|android.text.InputType.TYPE_CLASS_TEXT);
+        try{android.content.ClipboardManager cm=getSystemService(android.content.ClipboardManager.class);android.content.ClipData clip=cm==null?null:cm.getPrimaryClip();
+            CharSequence copied=clip!=null&&clip.getItemCount()>0?clip.getItemAt(0).getText():null;if(copied!=null&&!SharedQueue.songLinks(copied.toString()).isEmpty())link.setText(copied);}catch(Exception ignored){}
+        android.widget.FrameLayout box=new android.widget.FrameLayout(this);box.setPadding(dp(22),dp(8),dp(22),0);box.addView(link);
+        new AlertDialog.Builder(this).setTitle("Add a song").setMessage("It joins the queue as yours. Nobody gets a text.").setView(box)
+            .setPositiveButton("Add",(d,w)->{int n=SharedQueue.addMine(this,link.getText().toString());toast(n==0?"That isn't a song link it knows.":n==1?"Added to the queue":"Added "+n+" songs to the queue");})
+            .setNegativeButton("Cancel",null).show();}
     private boolean hasIncoming(){return !incoming.isEmpty()||(incomingText!=null&&!incomingText.isEmpty());}
     private void applyIncoming(){if(!hasIncoming()||composer==null)return;forwardingNow=false;outgoingChat=chatId;outgoing.addAll(incoming);incoming.clear();
         if(incomingText!=null){String now=composer.getText().toString();composer.setText(now.isEmpty()?incomingText:now+" "+incomingText);composer.setSelection(composer.getText().length());incomingText=null;}

@@ -1,7 +1,5 @@
-# Message Center 1.5.208
+# Message Center 1.5.209
 
-Shared queue, with less noise:
-- **Quiet chat.** While the queue's on, its chat doesn't buzz you for every link, command and reply. Texts that mention you or match your alert words still come through. It's quiet only while the queue's on and goes back to normal when it ends. A switch in the start sheet turns it off for a night.
-- **Reply privately** (on by default). Instead of pinging the whole group, the queue texts each person directly: "🎶 Your song's on", answers to /mine, /queue and the other commands, "couldn't find that song", skip-vote counts, voted off and snoozes. No ❌ in the group either. The opening message and the recap still go to the group.
-- **Private queuing.** Anyone in the queue's group can text you a song link (or a command) directly, and it joins the queue as theirs: same turns, same limit. Its 🎶 and any replies stay in that private chat. Only people in the group count. The opening message now says people can text you their links.
-- **Make the recap a playlist in any app.** The recap ends with a link to a small page listing the night's songs. Pick Spotify, Apple Music, YouTube Music, Amazon Music or another app: the list gets copied and TuneMyMusic (free) opens, where you paste it and sign in, and the playlist shows up in your app. Each song also opens on its own in Spotify, Apple Music or YouTube Music. The songs travel inside the link itself; nothing is stored anywhere.
+Shared queue:
+- **Add your own songs without texting anyone.** Share a song from Spotify, YouTube Music or any music app to Message Center and pick "Add to the shared queue." Or open the queue's sheet and tap "Add a song" (a link you copied is filled in). It joins as yours, like a link you'd send in the chat, but nobody gets a text.
+- **The private "playing" text names the song:** "🎶 Your song is playing now: Mr. Brightside by The Killers." People who texted you their song privately get it as a reply in that chat, instead of a 🎶 reaction.
