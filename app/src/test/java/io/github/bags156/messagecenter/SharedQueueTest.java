@@ -271,6 +271,12 @@ public class SharedQueueTest {
         assertEquals("", SharedQueue.repeatOf(Arrays.asList(home2), new JSONObject().put("key", "x").put("title", "Playlist B"), 0));
     }
 
+    @Test public void tellsYouYourSongIsPlayingByName() throws Exception {
+        assertEquals("\uD83C\uDFB6 Your song is playing now: Mr. Brightside by The Killers", SharedQueue.playingWords(new JSONObject().put("title", "Mr. Brightside").put("artist", "The Killers")));
+        assertEquals("\uD83C\uDFB6 Your song is playing now: Mr. Brightside", SharedQueue.playingWords(new JSONObject().put("title", "Mr. Brightside")));
+        assertEquals("\uD83C\uDFB6 Your song is playing now!", SharedQueue.playingWords(new JSONObject()));
+    }
+
     @Test public void findsTheGroupMemberBehindAPrivateText() throws Exception {
         org.json.JSONArray ps = new org.json.JSONArray()
             .put(new JSONObject().put("isMe", true).put("ID", new JSONObject().put("participantID", "me").put("number", "+15550100000")))

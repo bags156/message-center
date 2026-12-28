@@ -199,9 +199,17 @@ final class SharedQueue {
         mark(c, key, "marked");
         String via = o.optString("via");
         // Sent to you privately: the 🎶 goes on it there. Sent in the group with replies kept private: a text to them.
-        if (!via.isEmpty()) PairedService.reactQuietly(via, o.optString("message"), "\uD83C\uDFB6", "add");
-        else if (privateOn(c) && !o.optString("pid").isEmpty()) textPrivately(c, o.optString("pid"), "\uD83C\uDFB6 Your song's on: " + label(o));
+        if (!via.isEmpty() && privateOn(c)) say(c, via, playingWords(o), o.optString("message"));
+        else if (!via.isEmpty()) PairedService.reactQuietly(via, o.optString("message"), "\uD83C\uDFB6", "add");
+        else if (privateOn(c) && !o.optString("pid").isEmpty()) textPrivately(c, o.optString("pid"), playingWords(o));
         else PairedService.reactQuietly(chat(c), o.optString("message"), "\uD83C\uDFB6", o.optBoolean("thumbed") ? "switch" : "add");
+    }
+
+    /** "🎶 Your song is playing now: Mr. Brightside by The Killers". */
+    static String playingWords(JSONObject o) {
+        String title = o.optString("title"), artist = o.optString("artist");
+        if (title.isEmpty()) return "\uD83C\uDFB6 Your song is playing now!";
+        return "\uD83C\uDFB6 Your song is playing now: " + title + (artist.isEmpty() ? "" : " by " + artist);
     }
 
     /** Whether closing the queue also sends the recap (your last choice; on at first). */
@@ -560,6 +568,35 @@ final class SharedQueue {
         }
         changed(c);
         for (JSONObject o : added) lane.execute(() -> resolve(c, o.optString("key"), o.optString("url"), id, messageId, mine, 1));
+    }
+
+    /**
+     * Your own songs, added without texting anyone (shared to Message Center, or pasted in the queue's sheet):
+     * they join as yours, the same as a link you send in the chat. How many links it found.
+     */
+    static int addMine(Context context, String text) {
+        Context c = context.getApplicationContext();
+        String chat = chat(c);
+        List<String> links = songLinks(text);
+        if (chat.isEmpty() || links.isEmpty()) return 0;
+        List<JSONObject> added = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        synchronized (SharedQueue.class) {
+            List<JSONObject> items = items(c);
+            for (int i = 0; i < links.size(); i++) {
+                try {
+                    JSONObject o = new JSONObject().put("key", "me:" + now + "#" + i).put("message", "").put("url", links.get(i))
+                        .put("by", "You").put("pid", "").put("mine", true).put("at", now).put("state", FINDING);
+                    o.put("turn", turnFor(items, who(o)));
+                    items.add(o); added.add(o);
+                } catch (Exception ignored) {}
+            }
+            save(c, items);
+        }
+        changed(c);
+        Diagnostics.note("Shared queue: you added " + added.size() + (added.size() == 1 ? " song" : " songs") + " without texting");
+        for (JSONObject o : added) lane.execute(() -> resolve(c, o.optString("key"), o.optString("url"), chat, "", true, 1));
+        return added.size();
     }
 
     // Repeats: a song already waiting ("queued") or playing, or the last one played within 20 minutes ("just").
