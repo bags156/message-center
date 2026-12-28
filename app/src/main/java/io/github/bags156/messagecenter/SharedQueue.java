@@ -193,7 +193,9 @@ final class SharedQueue {
      */
     /** As many songs as the night's log keeps (logPlayed), so the playlist has the whole night. */
     static final int LINK_SONGS = 300;
-    static String playlistLink(List<JSONObject> songs, long when) {
+    static String playlistLink(List<JSONObject> songs, long when) { return playlistLink("Tonight's music", songs, when); }
+    /** title: the page's heading ("Songs from Dana", for a chat's Songs tab). */
+    static String playlistLink(String title, List<JSONObject> songs, long when) {
         try {
             JSONArray s = new JSONArray();
             for (JSONObject o : songs) {
@@ -201,7 +203,7 @@ final class SharedQueue {
                 String by = o.optBoolean("mine") ? "me" : o.optString("by");
                 s.put(new JSONArray().put(o.optString("title")).put(o.optString("artist")).put(by).put(o.optString("video")));
             }
-            byte[] raw = new JSONObject().put("t", "Tonight's music").put("d", when).put("s", s).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] raw = new JSONObject().put("t", title).put("d", when).put("s", s).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
             java.util.zip.Deflater deflater = new java.util.zip.Deflater(9, true);
             deflater.setInput(raw); deflater.finish();
             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();

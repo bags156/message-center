@@ -194,6 +194,68 @@ final class MusicApps {
         if (l == null) return;
         MusicLinks.App app = chosen(c, podcast(l));
         if (app != null && app != l.app) find(c, url, app, null);
+        // Its name, too, so its card can say once you've heard it (HeardSongs).
+        if (hearable(l, null)) name(c, url, null);
+    }
+
+    // A link's name: what its own service calls it, for the Songs tab, its playlist and "Heard".
+
+    private static final Map<String, JSONObject> names = new HashMap<>();
+    private static final Map<String, List<Done>> naming = new HashMap<>();
+    private static File nameFile(Context c, String url) { return new File(new File(c.getCacheDir(), "music-v1"), MediaCache.hash("NAME " + url) + ".json"); }
+
+    /** A song or podcast episode (something that plays, so can be heard), or a short link that may be one. name: its found name, if known. */
+    static boolean hearable(MusicLinks.Link l, JSONObject name) {
+        String kind = name == null ? "" : name.optString("kind");
+        if (!kind.isEmpty()) return kind.equals("SONG") || kind.equals("EPISODE");
+        return l != null && (l.kind == null || l.kind == MusicLinks.Kind.SONG || l.kind == MusicLinks.Kind.EPISODE);
+    }
+
+    /** What's known of a link's name ({title, artist, kind, video}), or null if it hasn't been asked yet. */
+    static JSONObject peekName(Context c, String url) {
+        synchronized (names) { JSONObject m = names.get(url); if (m != null) return m; }
+        File f = nameFile(c, url);
+        if (!f.isFile()) return null;
+        try {
+            JSONObject j = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            if (System.currentTimeMillis() - j.optLong("at") > (j.optString("title").isEmpty() ? DAY : 365 * DAY)) return null;
+            synchronized (names) { names.put(url, j); }
+            return j;
+        } catch (Exception e) { return null; }
+    }
+
+    /**
+     * Finds a link's name from its own service, one at a time in the background, and keeps it (names
+     * don't change). done (if any) runs on the main thread; "title" is empty when it couldn't be found.
+     * Only the link is sent (its service's ID for the song), never a message.
+     */
+    static void name(Context context, String url, Done done) {
+        Context c = context.getApplicationContext();
+        JSONObject known = peekName(c, url);
+        if (known != null) { if (done != null) main.post(() -> done.done(known)); return; }
+        synchronized (naming) {
+            List<Done> w = naming.get(url);
+            if (w != null) { if (done != null) w.add(done); return; }
+            w = new ArrayList<>(); if (done != null) w.add(done); naming.put(url, w);
+        }
+        later.execute(() -> {
+            JSONObject out = new JSONObject();
+            boolean keep = true;
+            try {
+                out.put("at", System.currentTimeMillis());
+                MusicLinks.Net net = new MusicLinks.Http("MessageCenter/" + version(c) + " ( https://github.com/bags156/message-center )");
+                MusicLinks.Link link = MusicLinks.expand(MusicLinks.parse(url), net);
+                MusicLinks.Item item = link == null ? null : MusicLinks.identify(link, net);
+                if (item != null) out.put("title", item.title).put("artist", item.artist.isEmpty() ? item.show : item.artist).put("kind", item.kind.name());
+                else if (link != null && link.kind != null) out.put("kind", link.kind.name());
+                if (link != null && link.app == MusicLinks.App.YOUTUBE_MUSIC && link.id.matches("[A-Za-z0-9_-]{11}")) out.put("video", link.id);
+            } catch (Exception e) { keep = false; } // no connection: asked again next time
+            if (keep) try { File f = nameFile(c, url); File dir = f.getParentFile(); if (dir != null && !dir.isDirectory()) dir.mkdirs(); Files.write(f.toPath(), out.toString().getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) {}
+            if (keep) synchronized (names) { names.put(url, out); }
+            List<Done> w;
+            synchronized (naming) { w = naming.remove(url); }
+            if (w != null && !w.isEmpty()) main.post(() -> { for (Done d : w) d.done(out); });
+        });
     }
 
     /** The music service a song link is from, if it's a song, album, or artist link (not a podcast or playlist). */
