@@ -969,7 +969,8 @@ public final class PairedService extends Service {
      */
     private boolean quiet(String id,JSONObject m) {
         // Snoozed "until it's quiet": every new message keeps it snoozed another half hour.
-        ChatSettings s=new ChatSettings(this);s.activity(id);if(!s.muted(id)&&!s.snoozed(id))return false;
+        // The shared queue's chat stays quiet while the queue's on (its links, commands and replies), same exceptions.
+        ChatSettings s=new ChatSettings(this);s.activity(id);if(!s.muted(id)&&!s.snoozed(id)&&!SharedQueue.quiets(this,id)&&!SharedQueue.quietsPrivate(this,store.chat(id),m))return false;
         if(s.snoozedPrivately(id))return true;
         String text=PairedProtocol.text(m);
         if(!SmartText.keyword(text,SmartText.splitList(getSharedPreferences("paired",MODE_PRIVATE).getString("alert_keywords",""))).isEmpty())return false;
@@ -1339,6 +1340,10 @@ public final class PairedService extends Service {
         SharedQueue.close(this,tell,SharedQueue.message(this,false,group),tell&&SharedQueue.recapOn(this),(v,e)->{if(!e.isEmpty())Diagnostics.note("Shared queue: the closing text didn't send");});
     }
     /** Sends now if connected, otherwise saves it for later. The result value is "queued" when saved. */
+    /** A conversation as stored here (null when not connected or not known). */
+    static JSONObject storedChat(String id){PairedService s=current;return s==null||s.store==null||id==null||id.isEmpty()?null:s.store.chat(id);}
+    /** Keeps a conversation Google just made or found (so texts can be sent to it). */
+    static void keepChat(JSONObject chat){PairedService s=current;if(s!=null&&s.store!=null&&chat!=null)s.store.chat(chat);}
     static void sendOrQueue(Context context,String chat,String text,String reply,Result done) {
         PairedService s=current;
         if(s==null||!s.ready){new Outbox(context).add(chat,text,reply);if(s!=null){s.changed("OUTBOX");s.main.post(s::flushOutbox);}done.done("queued","");return;}

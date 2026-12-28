@@ -256,6 +256,19 @@ public class SharedQueueTest {
         assertEquals("", SharedQueue.repeatOf(Arrays.asList(home2), new JSONObject().put("key", "x").put("title", "Playlist B"), 0));
     }
 
+    @Test public void findsTheGroupMemberBehindAPrivateText() throws Exception {
+        org.json.JSONArray ps = new org.json.JSONArray()
+            .put(new JSONObject().put("isMe", true).put("ID", new JSONObject().put("participantID", "me").put("number", "+15550100000")))
+            .put(new JSONObject().put("ID", new JSONObject().put("participantID", "g1").put("number", "+15550101111")))
+            .put(new JSONObject().put("ID", new JSONObject().put("participantID", "g2").put("number", "+1 (555) 010-2222")));
+        JSONObject group = new JSONObject().put("participants", ps);
+        assertEquals("g1", PairedProtocol.participantID(SharedQueue.sameNumberIn(group, "+15550101111")));
+        assertEquals("g2", PairedProtocol.participantID(SharedQueue.sameNumberIn(group, "5550102222"))); // formatting and country code don't matter
+        assertEquals(null, SharedQueue.sameNumberIn(group, "+15550109999")); // not in the group
+        assertEquals(null, SharedQueue.sameNumberIn(group, "+15550100000")); // you
+        assertEquals(null, SharedQueue.sameNumberIn(group, "123")); // too short to be sure
+    }
+
     @Test public void knowsWhenTheQueueWentQuiet() throws Exception {
         long now = 10 * 3_600_000L;
         JSONObject played = new JSONObject().put("state", SharedQueue.PLAYED).put("at", now - 4 * 3_600_000L).put("started", now - 3 * 3_600_000L).put("ms", 200_000);
