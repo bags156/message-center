@@ -1,6 +1,7 @@
-# Message Center 1.5.210
+# Message Center 1.5.211
 
-Shared queue:
-- No more reactions when a song starts: no 🎶, and nobody gets told their song is playing. They'll hear it.
-- "Reply privately" is gone. The queue answers in the chat again: command answers, "couldn't find that song" (with a ❌ on the link), and skip votes. If someone texted you their song privately, those replies stay in that private chat.
-- Friends in the group can still text you songs directly, and "Quiet this chat while it's on" stays.
+Replying from a notification (typed, or by voice through an assistant or earbuds):
+- Your reply is saved the moment it arrives and sent on the same line as your other texts, so it can't get lost if something else is slow or the app is restarted.
+- The notification says how it went: "sending", then just your reply once it's sent. If it couldn't send, the notification comes back and rings with "not sent, open the chat to retry", even if you'd swiped it away.
+- A reply wakes the connection if it was resting with the screen off, instead of waiting for you to turn the screen on.
+- Problem reports now note each notification reply (arrived, sent and how long it took, or why not), never what you said.

@@ -2436,6 +2436,28 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(at==(already==0?due:Math.min(already,due)),"A held send doesn't say when it's due ("+(at-before)+" ms)");
         }finally{box.remove(id);}
         check(box.nextHeldAt()==already,"A removed held send still counts as held");}
+    /**
+     * A reply from a notification (typed, or spoken to an assistant) is kept in the outbox the moment
+     * it arrives, marked so its notification says how it went, rather than living only in memory
+     * until it's sent. The reply goes in the way Android and assistants put it in (RemoteInput).
+     */
+    private void checkNotificationReply()throws Exception{android.content.Context ctx=getTargetContext();Outbox box=new Outbox(ctx);String chat="voice-reply-check";
+        for(JSONObject o:box.forChat(chat))box.remove(o.optString("id"));
+        try{
+            // Without a running connection a reply would start one, which these checks leave alone: then only the outbox side is checked.
+            boolean running=!"Connection stopped".equals(PairedService.status(ctx));
+            if(running){
+                android.content.Intent intent=new android.content.Intent(ctx,NotificationActions.class).setAction(NotificationActions.REPLY).putExtra("chat",chat);
+                android.os.Bundle typed=new android.os.Bundle();typed.putCharSequence(PairedService.KEY_REPLY,"On my way");
+                android.app.RemoteInput.addResultsToIntent(new android.app.RemoteInput[]{new android.app.RemoteInput.Builder(PairedService.KEY_REPLY).build()},intent,typed);
+                ctx.sendBroadcast(intent);
+                check(waitUntil(()->{for(JSONObject o:box.forChat(chat))if("On my way".equals(o.optString("text")))return true;return false;},5000),"A reply from a notification never reached the outbox");
+            }else box.addFromNotification(chat,"On my way");
+            JSONObject kept=null;for(JSONObject o:box.forChat(chat))if("On my way".equals(o.optString("text")))kept=o;
+            check(kept!=null,"A reply from a notification wasn't kept in the outbox");
+            check(kept.optBoolean("notice"),"A reply from a notification isn't marked to report back on its notification");
+            check(ReplyOutcome.note(ReplyOutcome.SENT)==null&&ReplyOutcome.always(ReplyOutcome.FAILED)&&!ReplyOutcome.always(ReplyOutcome.RETRY),"A reply's outcome words are off");
+        }finally{for(JSONObject o:box.forChat(chat))box.remove(o.optString("id"));ctx.getSystemService(android.app.NotificationManager.class).cancel("chat:"+chat,1);}}
 
     private void checkCallButton(PairedActivity a)throws Exception{
         // The chat's Call button: allowed to place calls, it rings them straight away; not allowed (once asked), it opens the phone app with their number in.
@@ -3932,6 +3954,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkEdgePanel((PairedActivity)activity);
         checkCallButton((PairedActivity)activity);
         checkHeldSend();
+        checkNotificationReply();
         probeIdle((PairedActivity)activity);
         result.putString("stream","MESSAGE_CENTER_SMOKE_PASS: hourly unread pill, five-minute expiry, unread-only inbox; SPEED "+openAndBack+" END_SPEED (voice off screen: "+voiceOffScreen+"), sent text stays put, contact as text, contacts listed once, pins and who's this, emoji picker tabs and search, notes, chat menu sheet, inbox menu sheet, dialog look, settings pages, send while loading, lock screen previews, hold a link, gifs keep playing, sent photos kept, snooze until quiet, bubble steps aside in its open chat, notification privacy, "+speed+", JNI, Keystore, history conflict, ID deduplication, activity launch, bubble chat render with attachments, failed retry, outbox, link, voice transcript, search, code chip, starred, scheduled, preview-only media, location, group events, photo fetch state, placeholder previews, screenshots allowed, backup, addresses, chat background, smart taps, scroll anchoring (chat + inbox), message effects and invisible ink, shared photos/links/files, contact search, voice message cards, sending photos (sized to fit), sending videos (compressed, upright, mono for MMS), iPhone stickers and Genmoji (4:4:4 + monochrome, sandboxed)\n");finish(Activity.RESULT_OK,result);
     }catch(Throwable e){StringBuilder where=new StringBuilder();for(StackTraceElement f:e.getStackTrace())if(f.getClassName().contains("OnDeviceSmoke")&&where.length()<200)where.append(" at ").append(f.getMethodName()).append(':').append(f.getLineNumber());

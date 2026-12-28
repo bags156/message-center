@@ -143,6 +143,15 @@ final class Outbox {
     }
 
     /** A text sent again in place of one that failed: once it's accepted, the failed copy is removed (see "replaces"). */
+    /** A reply from a notification (typed, or spoken to an assistant): marked so its notification says how it went. */
+    synchronized JSONObject addFromNotification(String chat, String text) {
+        JSONObject o = add(chat, text, "", 0, WAITING, "");
+        List<JSONObject> list = all();
+        for (JSONObject x : list) if (x.optString("id").equals(o.optString("id"))) { try { x.put("notice", true); o.put("notice", true); } catch (Exception ignored) {} }
+        save(list);
+        return o;
+    }
+
     synchronized JSONObject addReplacing(String chat, String text, String replaces) {
         JSONObject o = add(chat, text, "", 0, WAITING, "");
         List<JSONObject> list = all();
