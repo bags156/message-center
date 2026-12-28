@@ -1,4 +1,4 @@
-# Message Center 1.5.205
+# Message Center 1.5.206
 
 Shared queue:
-- A song you pick yourself in YouTube Music while a queued song plays now keeps playing. The queue picks up after it ends, instead of mistaking your pick for a skip and jumping in. While switching songs, YouTube Music empties its Up Next for a moment, and the queue read that empty list as "no Up Next," which made any song change look like a skip. Now it keeps the list it had for the song that was playing, and reads YouTube Music's Up Next again whenever that list fills in.
+- A song you pick yourself now stays on. 1.5.205 recognized your pick, but YouTube Music updates a picked song a moment later (a new ID, its full name, a new Up Next), and the queue took that update for a skip of your song and jumped in. Now changes in the 2.5 seconds after you pick are checked again once YouTube Music has settled, the same way it already waited after starting its own songs.

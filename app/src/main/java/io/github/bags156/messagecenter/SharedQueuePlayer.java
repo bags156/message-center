@@ -356,6 +356,7 @@ final class SharedQueuePlayer {
                 SharedQueue.set(c, ours.optString("key"), prevDur > 0 && prevPos > prevDur / 2 ? SharedQueue.PLAYED : SharedQueue.SKIPPED);
                 SharedQueue.clearHome(c);
                 Diagnostics.note("Shared queue: you played a song of your own over your playlist; it won't go back to it now");
+                settleOn(now);
                 return;
             }
             if (picked) {
@@ -363,6 +364,7 @@ final class SharedQueuePlayer {
                 boolean halfway = prevDur > 0 && prevPos > prevDur / 2;
                 SharedQueue.set(c, ours.optString("key"), halfway ? SharedQueue.PLAYED : SharedQueue.WAITING);
                 Diagnostics.note("Shared queue: you played a song of your own over a queued one; the queue picks up after it");
+                settleOn(now);
                 return;
             }
             Diagnostics.note("Shared queue: a queued song " + (ended ? "ended" : back ? "was left with the previous button" : "was skipped in the app") + " after " + secs + " s");
@@ -371,11 +373,22 @@ final class SharedQueuePlayer {
         } else if (picked) {
             if (SharedQueue.hasHome(SharedQueue.items(c))) { SharedQueue.clearHome(c); Diagnostics.note("Shared queue: you played a song of your own; it won't go back to your playlist now"); }
             if (SharedQueue.next(c) != null) Diagnostics.note("Shared queue: you played a song of your own; the queue picks up after it");
+            settleOn(now);
         } else if (ended || (changed && !back)) {
             // A song ended, or you skipped ahead in the app: with songs waiting, the queue's next one plays instead of the app's.
             if (!ended && SharedQueue.next(c) != null && !SharedQueue.paused(c)) Diagnostics.note("Shared queue: skipped in the app; playing the next queued song");
             playNext();
         }
+    }
+
+    /**
+     * A song you picked can take a moment to settle in the app too (another ID, its full name, a new Up Next not
+     * shared yet): changes in the next 2.5 s are checked once that's over, so they aren't taken for a skip of your
+     * song (your 20:07 test run: the pick was seen, then its own update right after counted as a skip).
+     */
+    private void settleOn(long now) {
+        settleUntil = now + 2_500; settleId = id; settleTitle = title;
+        main.removeCallbacks(settled); main.postDelayed(settled, 2_600);
     }
 
     /** Starts the next song waiting, unless the queue is paused. */
