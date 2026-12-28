@@ -2441,6 +2441,15 @@ public final class OnDeviceSmoke extends Instrumentation {
      * it arrives, marked so its notification says how it went, rather than living only in memory
      * until it's sent. The reply goes in the way Android and assistants put it in (RemoteInput).
      */
+    /**
+     * A song that played here (30 s or more) counts as heard for a text that came before it, not one
+     * that came after; kept on this phone only. (This writes a made-up play on the test device.)
+     */
+    private void checkHeardSongs()throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
+        HeardSongs.record(ctx,"Smoke Check Song (Official Video)","Rowan Check",now);
+        check(waitUntil(()->HeardSongs.heard(ctx,"Smoke Check Song","Rowan Check",now-60_000),3000),"A song that played isn't counted as heard");
+        check(!HeardSongs.heard(ctx,"Smoke Check Song","Rowan Check",now+HeardSongs.SLACK_MS+60_000),"A song that played before its text came counts as heard");
+        check(!HeardSongs.heard(ctx,"Another Check Song","Rowan Check",now-60_000),"A song that never played counts as heard");}
     private void checkNotificationReply()throws Exception{android.content.Context ctx=getTargetContext();Outbox box=new Outbox(ctx);String chat="voice-reply-check";
         for(JSONObject o:box.forChat(chat))box.remove(o.optString("id"));
         try{
@@ -3955,6 +3964,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkCallButton((PairedActivity)activity);
         checkHeldSend();
         checkNotificationReply();
+        checkHeardSongs();
         probeIdle((PairedActivity)activity);
         result.putString("stream","MESSAGE_CENTER_SMOKE_PASS: hourly unread pill, five-minute expiry, unread-only inbox; SPEED "+openAndBack+" END_SPEED (voice off screen: "+voiceOffScreen+"), sent text stays put, contact as text, contacts listed once, pins and who's this, emoji picker tabs and search, notes, chat menu sheet, inbox menu sheet, dialog look, settings pages, send while loading, lock screen previews, hold a link, gifs keep playing, sent photos kept, snooze until quiet, bubble steps aside in its open chat, notification privacy, "+speed+", JNI, Keystore, history conflict, ID deduplication, activity launch, bubble chat render with attachments, failed retry, outbox, link, voice transcript, search, code chip, starred, scheduled, preview-only media, location, group events, photo fetch state, placeholder previews, screenshots allowed, backup, addresses, chat background, smart taps, scroll anchoring (chat + inbox), message effects and invisible ink, shared photos/links/files, contact search, voice message cards, sending photos (sized to fit), sending videos (compressed, upright, mono for MMS), iPhone stickers and Genmoji (4:4:4 + monochrome, sandboxed)\n");finish(Activity.RESULT_OK,result);
     }catch(Throwable e){StringBuilder where=new StringBuilder();for(StackTraceElement f:e.getStackTrace())if(f.getClassName().contains("OnDeviceSmoke")&&where.length()<200)where.append(" at ").append(f.getMethodName()).append(':').append(f.getLineNumber());

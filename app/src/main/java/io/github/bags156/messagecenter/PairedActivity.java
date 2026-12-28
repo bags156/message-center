@@ -168,7 +168,7 @@ public class PairedActivity extends Activity {
     private static final long REDRAW_BURST_MS=80;private boolean drawnReady;
     private final Runnable refreshScreen=()->{if(screen.equals("inbox"))renderInbox();else if(screen.equals("chat")){renderMessages(false);markReadIfAllowed();updateTyping();}};
     @Override public void onCreate(Bundle state) {
-        super.onCreate(state);Diagnostics.init(this);KeepAlive.schedule(this);HevcSandbox.init(this);GivenNames.init(this);drafts=new Drafts(this);drafts.prefs().registerOnSharedPreferenceChangeListener(draftChanged);store=new PairedStore(this);chatSettings=new ChatSettings(this);outbox=new Outbox(this);starred=new Starred(this);pins=new ChatPins(this);Nicknames.load(this);
+        super.onCreate(state);decoder.execute(()->HeardSongs.warm(this));Diagnostics.init(this);KeepAlive.schedule(this);HevcSandbox.init(this);GivenNames.init(this);drafts=new Drafts(this);drafts.prefs().registerOnSharedPreferenceChangeListener(draftChanged);store=new PairedStore(this);chatSettings=new ChatSettings(this);outbox=new Outbox(this);starred=new Starred(this);pins=new ChatPins(this);Nicknames.load(this);
         if(state!=null){unreadOnly=state.getBoolean("unread_only",false);String shot=state.getString("capture");if(shot!=null)pendingCapture=new File(shot);chatId=state.getString("chat","");replyId=state.getString("reply","");if(drafts.getOrDefault(chatId,"").isEmpty())drafts.put(chatId,state.getString("draft",""));}
         String target=getIntent().getStringExtra("chat");if(target!=null&&!target.isEmpty())chatId=target;
         // Android closed this screen in the background (or the theme changed): reopen the chat where you were reading.
@@ -3843,7 +3843,7 @@ public class PairedActivity extends Activity {
     /** One thing shared in a chat: a photo, video or file (media), or a link (url), and the message it came in. */
     private static final class SharedItem{final JSONObject message,media;final String url;final long time;
         SharedItem(JSONObject message,JSONObject media,String url){this.message=message;this.media=media;this.url=url;this.time=PairedProtocol.time(message);}}
-    private static final class Shared{final List<SharedItem> photos=new ArrayList<>(),links=new ArrayList<>(),files=new ArrayList<>();boolean wrote;}
+    private static final class Shared{final List<SharedItem> photos=new ArrayList<>(),links=new ArrayList<>(),files=new ArrayList<>(),songs=new ArrayList<>();boolean wrote;}
     /** Everything shared in a chat's synced history. A link sent more than once is listed once, at its newest. */
     private Shared sharedIn(String chat){Shared s=new Shared();JSONObject c=store.chat(chat);
         for(JSONObject m:store.mediaMessages(chat,600))for(JSONObject media:PairedProtocol.media(m)){String k=PairedProtocol.mediaKind(media);
@@ -3851,7 +3851,10 @@ public class PairedActivity extends Activity {
         java.util.Set<String> seen=new HashSet<>();
         // A shared location's map link is a place, not a link someone sent.
         for(JSONObject m:store.linkMessages(chat,600)){if(PairedProtocol.location(m)!=null)continue;
-            for(String url:ChatText.urls(PairedProtocol.text(m)))if(seen.add(url.toLowerCase(Locale.ROOT)))s.links.add(new SharedItem(m,null,url));}
+            for(String url:ChatText.urls(PairedProtocol.text(m)))if(seen.add(url.toLowerCase(Locale.ROOT))){SharedItem it=new SharedItem(m,null,url);s.links.add(it);
+                // Songs (and albums, artists, podcasts): in Links, and on their own in Songs.
+                if(MusicApps.link(url)!=null)s.songs.add(it);}}
+        if(!s.songs.isEmpty())HeardSongs.warm(this);
         if(c!=null)for(JSONObject m:store.messages(chat,200))if(PairedProtocol.outgoing(m,c)){s.wrote=true;break;}
         return s;}
     private String sharedChat="";private Shared sharedData;private long sharedAt;private int sharedTab;
@@ -3861,37 +3864,120 @@ public class PairedActivity extends Activity {
         decoder.execute(()->{Shared s=sharedIn(chat);ui.post(()->{sharedChat=chat;sharedData=s;sharedAt=System.currentTimeMillis();then.accept(s);});});}
     /** In Details: the newest photos, then how many photos, links and files, each opening its list. */
     private void fillSharedSummary(LinearLayout box,Shared s){box.removeAllViews();gap(box,20);box.addView(text("Shared",14,muted,true));gap(box,6);
-        if(s.photos.isEmpty()&&s.links.isEmpty()&&s.files.isEmpty()){TextView none=text("Nothing shared in the synced history yet.",15,muted,false);none.setPadding(dp(8),dp(8),dp(8),dp(8));box.addView(none);return;}
+        if(s.photos.isEmpty()&&s.links.isEmpty()&&s.files.isEmpty()&&s.songs.isEmpty()){TextView none=text("Nothing shared in the synced history yet.",15,muted,false);none.setPadding(dp(8),dp(8),dp(8),dp(8));box.addView(none);return;}
         if(!s.photos.isEmpty()){int cols=4,g=dp(4),tile=(getResources().getDisplayMetrics().widthPixels-dp(16)-g*(cols-1))/cols;LinearLayout strip=row();
             for(int i=0;i<Math.min(cols,s.photos.size());i++){LinearLayout.LayoutParams tl=new LinearLayout.LayoutParams(tile,tile);if(i>0)tl.setMarginStart(g);strip.addView(sharedTile(s.photos.get(i),tile),tl);}
             box.addView(strip);gap(box,4);}
-        sharedRow(box,"Photos & videos",s.photos.size(),0);sharedRow(box,"Links",s.links.size(),1);sharedRow(box,"Files",s.files.size(),2);}
+        sharedRow(box,"Photos & videos",s.photos.size(),0);if(!s.songs.isEmpty())sharedRow(box,"Songs",s.songs.size(),3);sharedRow(box,"Links",s.links.size(),1);sharedRow(box,"Files",s.files.size(),2);}
     private void sharedRow(LinearLayout box,String label,int count,int tab){LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(8),dp(14),dp(8),dp(14));
         r.addView(text(label,17,ink,false),new LinearLayout.LayoutParams(0,-2,1));r.addView(text(count==0?"None":count+"  ›",15,muted,false));
         r.setContentDescription(label+", "+count);if(count>0){pressable(r);r.setOnClickListener(v->sharedScreen(tab));}box.addView(r);}
     private void mediaScreen(){sharedScreen(0);}
-    /** Photos & videos, links, and files shared in this chat, in three tabs, newest first under month headings. */
+    /** Photos & videos, songs (when there are any), links, and files shared in this chat, in tabs, newest first under month headings. */
     private void sharedScreen(int tab){JSONObject c=store.chat(chatId);if(c==null)return;String id=chatId;sharedTab=tab;base("media");header("Shared",this::details);
-        LinearLayout tabs=row();tabs.setPadding(dp(12),0,dp(12),dp(8));root.addView(tabs);
+        LinearLayout tabs=row();tabs.setPadding(dp(12),0,dp(12),dp(8));HorizontalScrollView tabScroll=new HorizontalScrollView(this);tabScroll.setHorizontalScrollBarEnabled(false);tabScroll.addView(tabs);root.addView(tabScroll);
         scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);items=vertical();items.setPadding(dp(8),0,dp(8),dp(32));scroll.addView(items);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         TextView wait=text("Loading…",15,muted,false);wait.setGravity(Gravity.CENTER);wait.setPadding(dp(24),dp(48),dp(24),dp(24));items.addView(wait);
         loadShared(id,s->{if(!screen.equals("media")||!chatId.equals(id))return;drawSharedTabs(tabs,s,c);drawShared(s,c);});}
-    private void drawSharedTabs(LinearLayout tabs,Shared s,JSONObject c){tabs.removeAllViews();String[] names={"Photos & videos","Links","Files"};int[] counts={s.photos.size(),s.links.size(),s.files.size()};
-        for(int k=0;k<3;k++){int which=k;boolean on=k==sharedTab;TextView chip=text(names[k]+"  "+counts[k],14,on?onFab:ink,on);chip.setPadding(dp(14),dp(8),dp(14),dp(8));chip.setBackground(shape(on?fab:surface,18));
+    private void drawSharedTabs(LinearLayout tabs,Shared s,JSONObject c){tabs.removeAllViews();String[] names={"Photos & videos","Links","Files","Songs"};int[] counts={s.photos.size(),s.links.size(),s.files.size(),s.songs.size()};
+        for(int k:new int[]{0,3,1,2}){if(k==3&&counts[3]==0&&sharedTab!=3)continue;int which=k;boolean on=k==sharedTab;TextView chip=text(names[k]+"  "+counts[k],14,on?onFab:ink,on);chip.setPadding(dp(14),dp(8),dp(14),dp(8));chip.setBackground(shape(on?fab:surface,18));
             chip.setContentDescription(names[k]+", "+counts[k]+(on?", selected":""));pressable(chip);
             chip.setOnClickListener(v->{if(sharedTab==which)return;sharedTab=which;drawSharedTabs(tabs,s,c);drawShared(s,c);});
             LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(-2,-2);cl.setMarginEnd(dp(8));tabs.addView(chip,cl);}}
-    private void drawShared(Shared s,JSONObject c){items.removeAllViews();scroll.scrollTo(0,0);List<SharedItem> list=sharedTab==0?s.photos:sharedTab==1?s.links:s.files;
-        if(list.isEmpty()){TextView e=text(sharedTab==0?"No photos or videos in the synced history yet.":sharedTab==1?"No links in the synced history yet.":"No files or voice messages in the synced history yet.",15,muted,false);
+    private void drawShared(Shared s,JSONObject c){items.removeAllViews();scroll.scrollTo(0,0);List<SharedItem> list=sharedTab==0?s.photos:sharedTab==1?s.links:sharedTab==3?s.songs:s.files;
+        if(list.isEmpty()){TextView e=text(sharedTab==0?"No photos or videos in the synced history yet.":sharedTab==1?"No links in the synced history yet.":sharedTab==3?"No songs in the synced history yet.":"No files or voice messages in the synced history yet.",15,muted,false);
             e.setGravity(Gravity.CENTER);e.setPadding(dp(24),dp(48),dp(24),dp(24));items.addView(e);return;}
         int cols=3,g=dp(4),tile=(getResources().getDisplayMetrics().widthPixels-dp(16)-g*(cols-1))/cols,previews=0;String month="";LinearLayout line=null;int inRow=0;
         // Link previews fetch the page, which tells its owner you looked: only where they're on and you know the people (as in the chat).
         boolean fetch=linkPreviewsOn()&&c!=null&&(PairedProtocol.allKnown(c)||s.wrote);
+        if(sharedTab==3){drawSongs(s,c,fetch);return;}
         for(SharedItem it:list){String m=monthLabel(it.time);if(!m.equals(month)){month=m;items.addView(sectionLabel(m));line=null;}
             if(sharedTab==0){if(line==null||inRow==cols){line=row();LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=g;items.addView(line,lp);inRow=0;}
                 LinearLayout.LayoutParams tl=new LinearLayout.LayoutParams(tile,tile);if(inRow>0)tl.setMarginStart(g);line.addView(sharedTile(it,tile),tl);inRow++;}
             else if(sharedTab==1)items.addView(linkRow(it,c,fetch&&previews++<30));
             else items.addView(fileRow(it,c));}}
+    /** Songs tab: just the songs you haven't heard yet. */
+    private boolean songsNotHeard;
+    /**
+     * Songs tab: every song, album, artist and podcast link sent here, newest first, named by its own
+     * service, with whether a song someone sent has played on this phone since (HeardSongs). "Not heard
+     * yet" narrows it to those; "Make it a playlist" puts the songs on the playlist page, like the recap.
+     */
+    private void drawSongs(Shared s,JSONObject c,boolean fetch){int unheard=0;for(SharedItem it:s.songs)if(unheardSong(it,c))unheard++;
+        int accent=chatSettings.theme(chatId).accent(dark);
+        LinearLayout bar=row();bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(4),dp(2),dp(4),dp(6));
+        for(int k=0;k<2;k++){boolean only=k==1,on=only==songsNotHeard;String label=only?"Not heard yet  "+unheard:"All";
+            TextView chip=text(label,14,on?onFab:ink,on);chip.setPadding(dp(14),dp(8),dp(14),dp(8));chip.setBackground(shape(on?fab:surface,18));
+            chip.setContentDescription((only?"Not heard yet, "+unheard:"All songs")+(on?", selected":""));pressable(chip);
+            chip.setOnClickListener(v->{if(songsNotHeard==only)return;songsNotHeard=only;drawShared(s,c);});
+            LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(-2,-2);cl.setMarginEnd(dp(8));bar.addView(chip,cl);}
+        bar.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        TextView make=text("Make it a playlist",14,accent,true);make.setPadding(dp(10),dp(8),dp(6),dp(8));pressable(make);
+        make.setContentDescription("Make it a playlist: the songs, on a page that adds them to Spotify, Apple Music, YouTube Music and more");
+        make.setOnClickListener(v->songsPlaylist(s,c,fetch));bar.addView(make);
+        items.addView(bar);
+        String month="";int names=0,shown=0;
+        for(SharedItem it:s.songs){if(songsNotHeard&&!unheardSong(it,c))continue;String m=monthLabel(it.time);if(!m.equals(month)){month=m;items.addView(sectionLabel(m));}
+            items.addView(songRow(it,c,fetch&&names++<80));shown++;}
+        if(shown==0){TextView e=text("You've heard every song sent here.",15,muted,false);e.setGravity(Gravity.CENTER);e.setPadding(dp(24),dp(48),dp(24),dp(24));items.addView(e);}}
+    /** Its name as found, or null. */
+    private JSONObject songName(String url){JSONObject n=MusicApps.peekName(this,url);return n==null||n.optString("title").isEmpty()&&n.optString("kind").isEmpty()?null:n;}
+    /** Someone else sent it, it's a song or episode (as far as is known), and it hasn't played here since. */
+    private boolean unheardSong(SharedItem it,JSONObject c){if(PairedProtocol.outgoing(it.message,c))return false;MusicLinks.Link l=MusicApps.link(it.url);JSONObject n=songName(it.url);
+        if(!MusicApps.hearable(l,n))return false;return n==null||n.optString("title").isEmpty()||!HeardSongs.heard(this,n.optString("title"),n.optString("artist"),it.time);}
+    /** "✓ Heard", "Not heard yet", or "" (yours, not something that plays, or not known yet). */
+    private String heardState(SharedItem it,JSONObject c){if(PairedProtocol.outgoing(it.message,c))return "";JSONObject n=songName(it.url);
+        if(n==null||n.optString("title").isEmpty()||!MusicApps.hearable(MusicApps.link(it.url),n))return "";
+        return HeardSongs.heard(this,n.optString("title"),n.optString("artist"),it.time)?"\u2713 Heard":"Not heard yet";}
+    private View songRow(SharedItem it,JSONObject c,boolean fetch){String url=it.url;MusicLinks.Link link=MusicApps.link(url);LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(8),dp(10),dp(8),dp(10));pressable(r);
+        FrameLayout icon=new FrameLayout(this);icon.setBackground(shape(surface,12));icon.setOutlineProvider(new ViewOutlineProvider(){@Override public void getOutline(View v,Outline o){o.setRoundRect(0,0,v.getWidth(),v.getHeight(),dp(12));}});icon.setClipToOutline(true);
+        TextView note=text(link!=null&&MusicApps.podcast(link)?"\uD83C\uDF99":"\u266A",20,muted,true);note.setGravity(Gravity.CENTER);icon.addView(note,new FrameLayout.LayoutParams(-1,-1));
+        ImageView pic=new ImageView(this);pic.setScaleType(ImageView.ScaleType.CENTER_CROP);pic.setVisibility(View.GONE);icon.addView(pic,new FrameLayout.LayoutParams(-1,-1));r.addView(icon,new LinearLayout.LayoutParams(dp(52),dp(52)));
+        LinearLayout texts=vertical();texts.setPadding(dp(14),0,0,0);TextView title=text(ChatText.shortLink(url),15,ink,false);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);texts.addView(title);
+        TextView sub=text("",13,muted,false);sub.setSingleLine(true);sub.setEllipsize(TextUtils.TruncateAt.END);sub.setVisibility(View.GONE);texts.addView(sub);
+        TextView who=text(sharedBy(it,c),12,muted,false);texts.addView(who);r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
+        Runnable show=()->{JSONObject n=songName(url);JSONObject p=LinkPreviews.peekSaved(this,url);
+            String t=n==null?"":n.optString("title");if(t.isEmpty()&&p!=null)t=p.optString("title");if(!t.isEmpty())title.setText(t);
+            String kind=n!=null&&!n.optString("kind").isEmpty()?n.optString("kind"):link!=null&&link.kind!=null?link.kind.name():"";
+            String what=kind.equals("ALBUM")?"Album":kind.equals("ARTIST")?"Artist":kind.equals("SHOW")?"Podcast":kind.equals("EPISODE")?"Episode":kind.equals("PLAYLIST")?"Playlist":"";
+            String artist=n==null||kind.equals("ARTIST")?"":n.optString("artist"),line=artist.isEmpty()?what:what.isEmpty()?artist:what+" \u00b7 "+artist;
+            sub.setText(line);sub.setVisibility(line.isEmpty()?View.GONE:View.VISIBLE);
+            String state=heardState(it,c);who.setText(sharedBy(it,c)+(state.isEmpty()?"":" \u00b7 "+state));
+            if(songsNotHeard&&!unheardSong(it,c))r.setVisibility(View.GONE);
+            r.setContentDescription(title.getText()+(line.isEmpty()?"":", "+line)+". "+who.getText()+". Tap to play, hold for more.");};
+        show.run();
+        if(fetch&&MusicApps.peekName(this,url)==null)MusicApps.name(this,url,res->show.run());
+        LinkPreviews.Done fill=p->{show.run();String image=p.optString("image");if(image.isEmpty())return;File file=new File(image);Bitmap now=MediaCache.peekCover(file,dp(52),dp(52));
+            if(now!=null){pic.setImageBitmap(now);pic.setVisibility(View.VISIBLE);return;}
+            decoder.execute(()->{Bitmap b=MediaCache.decodeToCover(file,dp(52),dp(52),false);if(b!=null)pic.post(()->{pic.setImageBitmap(b);pic.setVisibility(View.VISIBLE);});});};
+        JSONObject ready=LinkPreviews.peekSaved(this,url);if(ready!=null)fill.done(ready);else if(fetch)LinkPreviews.load(this,url,fill);
+        r.setOnClickListener(v->openSong(url));r.setOnLongClickListener(v->{sharedMenu(it);return true;});return r;}
+    /** Plays a shared song in your music (or podcast) app, found there when it's from another service. */
+    private void openSong(String url){MusicLinks.Link link=MusicApps.link(url);boolean podcast=link!=null&&MusicApps.podcast(link);MusicLinks.App app=MusicApps.chosen(this,podcast);
+        if(link==null||MusicApps.off(this,podcast)||app==link.app){openLink(url);return;}
+        if(app==null){chooseMusicApp(podcast,chosen->{if(chosen==null||chosen==link.app)openLink(url);else MusicApps.find(this,url,chosen,res->openMusic(res,chosen));});return;}
+        JSONObject known=MusicApps.peek(this,url,app);
+        if(known!=null&&!known.optString("how").equals("error")){MusicLinks.App opens=MusicLinks.App.named(known.optString("app"));openMusic(known,opens!=null?opens:app);return;}
+        toast("Finding it in "+app.label+"\u2026");MusicApps.find(this,url,app,res->{MusicLinks.App opens=MusicLinks.App.named(res.optString("app"));openMusic(res,opens!=null?opens:app);});}
+    /** The songs sent here (not albums, artists or podcasts), oldest first, on the playlist page; names not known yet are found first. */
+    private void songsPlaylist(Shared s,JSONObject c,boolean fetch){List<SharedItem> songs=new ArrayList<>(),unknown=new ArrayList<>();
+        for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);JSONObject n=songName(it.url);MusicLinks.Link l=MusicApps.link(it.url);
+            String kind=n!=null&&!n.optString("kind").isEmpty()?n.optString("kind"):l!=null&&l.kind!=null?l.kind.name():"";
+            if(!kind.isEmpty()&&!kind.equals("SONG"))continue;songs.add(it);if(n==null||n.optString("title").isEmpty())unknown.add(it);}
+        if(songs.isEmpty()){toast("No songs here yet, just albums, artists or podcasts.");return;}
+        if(unknown.isEmpty()||!fetch){openSongsPlaylist(songs,c);return;}
+        toast("Getting the names of "+unknown.size()+(unknown.size()==1?" song\u2026":" songs\u2026"));int[] left={unknown.size()};boolean[] opened={false};
+        Runnable go=()->{if(opened[0])return;opened[0]=true;openSongsPlaylist(songs,c);};
+        for(SharedItem it:unknown)MusicApps.name(this,it.url,res->{if(--left[0]==0)go.run();});
+        ui.postDelayed(go,30_000);}
+    private void openSongsPlaylist(List<SharedItem> songs,JSONObject c){List<JSONObject> out=new ArrayList<>();Set<String> seen=new HashSet<>();
+        for(SharedItem it:songs){JSONObject n=songName(it.url);if(n==null||n.optString("title").isEmpty()||!(n.optString("kind").isEmpty()||n.optString("kind").equals("SONG")))continue;
+            if(!seen.add((MusicLinks.core(n.optString("title"),true)+"|"+MusicLinks.norm(MusicLinks.firstArtist(n.optString("artist"))))))continue;
+            boolean mine=PairedProtocol.outgoing(it.message,c);
+            try{out.add(new JSONObject().put("title",n.optString("title")).put("artist",n.optString("artist")).put("video",n.optString("video")).put("mine",mine).put("by",mine?"":senderFirst(it.message,c)));}catch(Exception ignored){}
+            if(out.size()==SharedQueue.LINK_SONGS)break;}
+        if(out.isEmpty()){toast("Couldn't get these songs' names. Check the connection and try again.");return;}
+        openLink(SharedQueue.playlistLink("Songs from "+PairedProtocol.title(c),out,System.currentTimeMillis()));}
     /** "November", or "November 2025" for another year. */
     private static String monthLabel(long time){java.util.Calendar now=java.util.Calendar.getInstance(),at=java.util.Calendar.getInstance();at.setTimeInMillis(time);
         String name=at.getDisplayName(java.util.Calendar.MONTH,java.util.Calendar.LONG,Locale.getDefault());
@@ -5441,6 +5527,10 @@ public class PairedActivity extends Activity {
             LinearLayout texts=vertical();TextView title=text(p.optString("title"),15,ink,true);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);texts.addView(title);
             String desc=p.optString("description");if(!desc.isEmpty()&&!desc.equals(p.optString("title"))){TextView d=text(desc,13,ink,false);d.setAlpha(0.8f);d.setMaxLines(2);d.setEllipsize(TextUtils.TruncateAt.END);d.setPadding(0,dp(2),0,0);texts.addView(d);}
             String site=p.optString("site");TextView sv=text(site.isEmpty()?ChatText.domain(url):site,13,muted,false);sv.setPadding(0,dp(2),0,0);texts.addView(sv);
+            // A song someone sent that has played on this phone since it came.
+            if(!outgoing&&heardHere(url,m))sv.setText(sv.getText()+" \u00b7 \u2713 Heard");
+            else if(!outgoing&&MusicApps.link(url)!=null&&MusicApps.hearable(MusicApps.link(url),null)&&MusicApps.peekName(this,url)==null)
+                MusicApps.name(this,url,res->{if(heardHere(url,m)&&!sv.getText().toString().endsWith("Heard"))sv.setText(sv.getText()+" \u00b7 \u2713 Heard");});
             body.addView(texts,new LinearLayout.LayoutParams(0,-2,1));card.addView(body);card.setContentDescription("Link preview: "+p.optString("title")+". Tap to open, hold to copy or share.");
             View music=musicRow(url,m);if(music!=null)card.addView(music,new LinearLayout.LayoutParams(-1,-2));line.setVisibility(View.VISIBLE);};
         card.setOnClickListener(v->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){toast("No browser is available.");}});
@@ -5448,6 +5538,9 @@ public class PairedActivity extends Activity {
         card.setOnLongClickListener(v->{linkSheet(url,m);return true;});
         JSONObject ready=LinkPreviews.peekSaved(this,url);if(ready!=null){if(!ready.optString("title").isEmpty())fill.done(ready);}else LinkPreviews.load(this,url,fill);
         return line;}
+    /** A song (or episode) link in this message has played on this phone since the message came (HeardSongs). */
+    private boolean heardHere(String url,JSONObject m){MusicLinks.Link l=MusicApps.link(url);if(l==null)return false;JSONObject n=songName(url);
+        return n!=null&&!n.optString("title").isEmpty()&&MusicApps.hearable(l,n)&&HeardSongs.heard(this,n.optString("title"),n.optString("artist"),PairedProtocol.time(m));}
     /**
      * Under a song's (album's, artist's, podcast's) preview: "Open in Spotify", found there even when
      * the link is from Apple Music or YouTube Music. The first tap asks which app you listen with.
