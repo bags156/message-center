@@ -45,6 +45,9 @@ final class SharedQueuePlayer {
     private final MediaController.Callback callback = new MediaController.Callback() {
         @Override public void onMetadataChanged(MediaMetadata metadata) { detail("app: song info" + (metadata == null ? " (none)" : sameId(metadata) ? " (same song)" : " (another song)")); guard("a song change", SharedQueuePlayer.this::seen); }
         @Override public void onPlaybackStateChanged(PlaybackState state) { noteState(state); guard("a play state change", SharedQueuePlayer.this::seen); }
+        // The app's Up Next can fill in after its song info: read it then (the list only, and only for the song already seen,
+        // so a change of song is still judged by seen()).
+        @Override public void onQueueChanged(List<MediaSession.QueueItem> queue) { guard("an Up Next change", () -> { if (yt != null && !id.isEmpty() && songKey(yt.getMetadata()).equals(id)) readList(yt.getPlaybackState()); }); }
         @Override public void onSessionDestroyed() { detail("app: its session ended"); if (yt != null) yt.unregisterCallback(this); yt = null; }
     };
     // What the app last said it was playing.
@@ -75,6 +78,8 @@ final class SharedQueuePlayer {
     // The app's own next song (when it shares its list), and whether it said it was skipping (1 ahead, -1 back) since the last song.
     private boolean nextKnown;
     private String nextId = "", nextTitle = "";
+    /** The song the app's Up Next above was read for: while it's still that song, a read with no list keeps it. */
+    private String listFor = "";
     private int skipping;
     private long skipAt;
     private String skipFrom = "";
@@ -195,7 +200,17 @@ final class SharedQueuePlayer {
             if (st.getState() == PlaybackState.STATE_SKIPPING_TO_NEXT) { if (skipping != 1) { skipping = 1; skipAt = SystemClock.elapsedRealtime(); skipFrom = id; main.removeCallbacks(nothingNext); main.postDelayed(nothingNext, 2_500); } }
             else if (st.getState() == PlaybackState.STATE_SKIPPING_TO_PREVIOUS) skipping = -1;
         }
+        readList(st);
+        scheduleEarly();
+    }
+
+
+    /** What the app has next in its own list (see read()), for the song it's playing now. */
+    private void readList(PlaybackState st) {
         // What the app has next in its own list, when it shares that list: tells a skip (to that song) from a song you picked.
+        // Switching songs, the app empties its list for a moment (stopped, buffering) while still naming the old song: those
+        // reads keep the list it had for that song, or a song you picked would look like a skip (your 18:46 test run).
+        boolean wasKnown = nextKnown; String wasId = nextId, wasTitle = nextTitle;
         nextKnown = false; nextId = ""; nextTitle = "";
         try {
             List<MediaSession.QueueItem> q = yt == null ? null : yt.getQueue();
@@ -203,6 +218,10 @@ final class SharedQueuePlayer {
             if (q != null && !q.isEmpty() && active != MediaSession.QueueItem.UNKNOWN_ID) {
                 for (int i = 0; i < q.size(); i++) {
                     if (q.get(i).getQueueId() != active) continue;
+                    // The list must be for the song the app names now: mid-switch it can already point at the next one,
+                    // and a list read from there would make a Next press look like a song you picked.
+                    CharSequence here = q.get(i).getDescription().getTitle();
+                    if (here != null && !title.isEmpty() && !MusicLinks.sameName(here.toString().trim(), title) && !here.toString().trim().equalsIgnoreCase(title)) break;
                     nextKnown = i + 1 < q.size();
                     StringBuilder names = new StringBuilder();
                     for (int j = i + 1; j < Math.min(q.size(), i + 6); j++) {
@@ -215,7 +234,9 @@ final class SharedQueuePlayer {
                 }
             }
         } catch (RuntimeException ignored) {}
-        scheduleEarly();
+        if (nextKnown) listFor = id;
+        else if (wasKnown && !id.isEmpty() && id.equals(listFor)) { nextKnown = true; nextId = wasId; nextTitle = wasTitle; }
+        else listFor = "";
     }
 
     /**
