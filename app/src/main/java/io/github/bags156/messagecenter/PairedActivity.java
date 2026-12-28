@@ -2255,7 +2255,7 @@ public class PairedActivity extends Activity {
         if(on&&group){gap(content,12);LinearLayout calm=menuGroup(content);
             menuSwitch(calm,R.drawable.ic_volume_off,0xff64748b,"Quiet this chat while it's on",SharedQueue.quietOn(this),v->SharedQueue.setQuiet(this,v));
             menuSwitch(calm,R.drawable.ic_lock,0xff0ea5e9,"Reply to people privately",SharedQueue.privateOn(this),v->SharedQueue.setPrivate(this,v));
-            TextView ch=text("Quiet: no buzz for the chat's links and replies (mentions still come through). Privately: \u201cyour song's on\u201d and answers go to each person, not the whole group, and anyone in it can text you songs directly.",12,muted,false);
+            TextView ch=text("Quiet: no buzz for the chat's links and replies (mentions still come through). Privately: answers go to each person, not the whole group, there's no \uD83C\uDFB6 when a song starts, and anyone in it can text you songs directly.",12,muted,false);
             ch.setPadding(dp(14),0,dp(14),dp(12));calm.addView(ch);}
         // Closing: the recap of what played (one message after the closing text), when anything did.
         if(!on&&!SharedQueue.recapText(this).isEmpty()){gap(content,12);LinearLayout rb=menuGroup(content);

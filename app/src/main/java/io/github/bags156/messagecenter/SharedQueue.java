@@ -110,9 +110,9 @@ final class SharedQueue {
     static boolean quiets(Context c, String chatId) { return quietOn(c) && on(c, chatId); }
 
     /**
-     * Replies go to the one person instead of the whole group: "your song's on", what /mine and the other
-     * commands answer, "couldn't find that song", skip-vote counts and snoozes come as a text to them, and
-     * reactions stay off the group (every one pings everyone). The opening message and the recap still go
+     * Replies go to the one person instead of the whole group: what /mine and the other commands answer,
+     * "couldn't find that song", skip-vote counts and snoozes come as a text to them, and reactions stay off
+     * the group (every one pings everyone). Nobody's told their song's on: they'll hear it. The opening message and the recap still go
      * to the group. On at first.
      */
     static boolean privateOn(Context c) { return prefs(c).getBoolean("private", true); }
@@ -197,19 +197,11 @@ final class SharedQueue {
         JSONObject o = item(c, key);
         if (o == null || o.optBoolean("mine") || o.optBoolean("marked") || !talk(c) || o.optString("message").isEmpty()) return;
         mark(c, key, "marked");
+        // With replies kept private, nobody's told their song's on (no 🎶 in the group, no text): they'll hear it.
+        if (privateOn(c)) return;
         String via = o.optString("via");
-        // Sent to you privately: the 🎶 goes on it there. Sent in the group with replies kept private: a text to them.
-        if (!via.isEmpty() && privateOn(c)) say(c, via, playingWords(o), o.optString("message"));
-        else if (!via.isEmpty()) PairedService.reactQuietly(via, o.optString("message"), "\uD83C\uDFB6", "add");
-        else if (privateOn(c) && !o.optString("pid").isEmpty()) textPrivately(c, o.optString("pid"), playingWords(o));
+        if (!via.isEmpty()) PairedService.reactQuietly(via, o.optString("message"), "\uD83C\uDFB6", "add");
         else PairedService.reactQuietly(chat(c), o.optString("message"), "\uD83C\uDFB6", o.optBoolean("thumbed") ? "switch" : "add");
-    }
-
-    /** "🎶 Your song is playing now: Mr. Brightside by The Killers". */
-    static String playingWords(JSONObject o) {
-        String title = o.optString("title"), artist = o.optString("artist");
-        if (title.isEmpty()) return "\uD83C\uDFB6 Your song is playing now!";
-        return "\uD83C\uDFB6 Your song is playing now: " + title + (artist.isEmpty() ? "" : " by " + artist);
     }
 
     /** Whether closing the queue also sends the recap (your last choice; on at first). */
