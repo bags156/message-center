@@ -222,11 +222,37 @@ final class SharedQueue {
             String by = o.optString("by");
             b.append('\n').append(i + 1).append(". ").append(label(o)).append(by.isEmpty() ? "" : " (" + by + ")");
         }
-        String all = playAll(log);
-        if (!all.isEmpty()) b.append("\n\nPlay them all (save it as a playlist in YouTube or YouTube Music):\n").append(all);
+        b.append("\n\nMake it a playlist in your music app (Spotify, Apple Music, YouTube Music and more):\n").append(playlistLink(log, System.currentTimeMillis()));
         return b.toString();
     }
     static String recapText(Context c) { return recapText(items(c), log(c)); }
+
+    /** The playlist page (the app's GitHub Pages site): it reads the songs from the link itself, after "#". */
+    static final String PLAYLIST_PAGE = "https://bags156.github.io/message-center/#";
+
+    /**
+     * A link to the playlist page with the songs inside it: JSON {t, d, s:[[title, artist, by, video]]},
+     * deflated (raw) and base64url'd after "#z", so nothing is stored anywhere and the page can't be sent
+     * the songs (a link's part after # never leaves the phone that opens it). Up to 150 songs. Plain Java.
+     */
+    static String playlistLink(List<JSONObject> songs, long when) {
+        try {
+            JSONArray s = new JSONArray();
+            for (JSONObject o : songs) {
+                if (s.length() == 150) break;
+                String by = o.optBoolean("mine") ? "me" : o.optString("by");
+                s.put(new JSONArray().put(o.optString("title")).put(o.optString("artist")).put(by).put(o.optString("video")));
+            }
+            byte[] raw = new JSONObject().put("t", "Tonight's music").put("d", when).put("s", s).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            java.util.zip.Deflater deflater = new java.util.zip.Deflater(9, true);
+            deflater.setInput(raw); deflater.finish();
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            while (!deflater.finished()) out.write(buf, 0, deflater.deflate(buf));
+            deflater.end();
+            return PLAYLIST_PAGE + "z" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(out.toByteArray());
+        } catch (Exception e) { return ""; }
+    }
 
     /** The night's log: every song that played (at least 30 s, or to its end), in order. */
     static synchronized List<JSONObject> log(Context c) {
@@ -261,8 +287,7 @@ final class SharedQueue {
             String by = o.optBoolean("mine") ? "me" : o.optString("by");
             b.append('\n').append(i + 1).append(". ").append(label(o)).append(by.isEmpty() ? "" : " (" + by + ")");
         }
-        String all = playAll(played);
-        if (!all.isEmpty()) b.append("\n\nPlay them all (save it as a playlist in YouTube or YouTube Music):\n").append(all);
+        b.append("\n\nMake it a playlist in your music app (Spotify, Apple Music, YouTube Music and more):\n").append(playlistLink(played, System.currentTimeMillis()));
         return b.toString();
     }
 
