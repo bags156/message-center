@@ -1182,25 +1182,43 @@ public final class PairedService extends Service {
     /** "Sent by voice" note on replies from Android Auto (Settings › Messages), like iPhones' "Sent with Siri". */
     static final String VOICE_NOTE="\n\u2014 sent by voice";
     static boolean voiceNoteOn(Context context){return context.getSharedPreferences("paired",MODE_PRIVATE).getBoolean("voice_note",true);}
+    /**
+     * A reply from a notification, typed or spoken (an assistant reading your messages, earbuds,
+     * Android Auto). It goes in the outbox first, so it's kept whatever happens next, then out on the
+     * texts line like any other text (a resting connection wakes for it). The notification says how
+     * it went, and one that didn't go says so even if you'd dismissed it, so a reply never fails silently.
+     */
     static void replyFromNotification(Context context,String chat,String typed,Runnable done) {
         // A reply from Android Auto was dictated (the car only takes spoken replies): say so, so typos make sense.
         String text=CarLink.connected(context)&&voiceNoteOn(context)?typed+VOICE_NOTE:typed;
-        PairedService s=current;
-        if(s==null||!s.ready||s.store.chat(chat)==null){new Outbox(context).add(chat,text,"");if(s!=null){s.changed("OUTBOX");s.showReply(chat,text,"will send when connected");}else{try{start(context);}catch(Exception e){Diagnostics.note("A reply is waiting but the connection couldn't start: "+e.getClass().getSimpleName());}}done.run();return;}
-        JSONObject c=s.store.chat(chat);
-        execute(cl->cl.sendText(s.forSend(c),text,""),(v,e)->{
-            if(e.isEmpty())s.showReply(chat,text,null);
-            else if(e.startsWith("Not sent:")){Outbox box=new Outbox(context);JSONObject o=box.add(chat,text,"");box.retryLater(o.optString("id"),e);s.changed("OUTBOX");s.scheduleRetries();s.showReply(chat,text,"will send when the signal's back");}
-            else {Outbox box=new Outbox(context);JSONObject o=box.add(chat,text,"");box.setState(o.optString("id"),e.startsWith("Send outcome unknown")?Outbox.UNSURE:Outbox.FAILED,e);s.changed("OUTBOX");if(e.startsWith("Send outcome unknown"))s.main.post(()->s.checkUnsure(chat));s.showReply(chat,text,e.startsWith("Send outcome unknown")?"sent to Google, waiting to confirm delivery":"not sent, open the chat to retry");}
-            done.run();});
+        String id=new Outbox(context).addFromNotification(chat,text).optString("id");
+        PairedService s=current;boolean screenOn=context.getSystemService(android.os.PowerManager.class).isInteractive();
+        Diagnostics.note("Reply from a notification: arrived"+(screenOn?"":" with the screen off")+(s==null?"; the connection wasn't running":s.resting?"; the connection was resting":!s.ready?"; not connected yet":""));
+        if(s==null){try{start(context);}catch(Exception e){Diagnostics.note("A reply is waiting but the connection couldn't start: "+e.getClass().getSimpleName());}done.run();return;}
+        s.main.post(()->{s.showReply(chat,text,s.ready?"sending":"will send when connected",id,false);s.changed("OUTBOX");s.flushOutbox();done.run();});
     }
-    /** Adds your reply to the chat's notification (Android expects the notification to update after a reply). */
-    private void showReply(String chat,String text,String note) {
+    /** How a reply from a notification went (ReplyOutcome), on its notification and in the journal (no text). */
+    private void replyOutcome(JSONObject o,String kind,String error){
+        String chat=o.optString("chat"),text=o.optString("text"),id=o.optString("id");long secs=Math.max(0,(System.currentTimeMillis()-o.optLong("created"))/1000);
+        Diagnostics.note("Reply from a notification: "+ReplyOutcome.journal(kind,secs,error));
+        String note=ReplyOutcome.note(kind);
+        // One that didn't go rings, too: you may have spoken it with the phone in a pocket.
+        if(ReplyOutcome.always(kind)||showing(chat))showReply(chat,text,note,id,ReplyOutcome.always(kind));
+    }
+    /** This chat's notification is still up (not opened, read or swiped away). */
+    private boolean showing(String chat){try{for(android.service.notification.StatusBarNotification n:getSystemService(NotificationManager.class).getActiveNotifications())if(("chat:"+chat).equals(n.getTag()))return true;}catch(Exception ignored){}return false;}
+    /**
+     * Adds your reply to the chat's notification (Android expects the notification to update after a
+     * reply); a later word on the same reply (sent, not sent) takes its line rather than adding one.
+     */
+    private void showReply(String chat,String text,String note,String outboxId,boolean alert) {
         JSONObject m=new JSONObject();
-        try{m.put("conversationID",chat).put("timestamp",System.currentTimeMillis()*1000).put("messageStatus",new JSONObject().put("status","OUTGOING_COMPLETE"))
+        try{m.put("conversationID",chat).put("timestamp",System.currentTimeMillis()*1000).put("messageStatus",new JSONObject().put("status","OUTGOING_COMPLETE")).put("outboxID",outboxId)
             .put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",note==null?text:text+" ("+note+")"))));}catch(Exception ignored){}
-        synchronized(notified){List<JSONObject> list=notified.computeIfAbsent(chat,k->new ArrayList<>());list.add(m);while(list.size()>6)list.remove(0);}
-        postConversation(chat,null,true,false);
+        synchronized(notified){List<JSONObject> list=notified.computeIfAbsent(chat,k->new ArrayList<>());int at=-1;
+            for(int i=0;i<list.size();i++)if(!outboxId.isEmpty()&&outboxId.equals(list.get(i).optString("outboxID")))at=i;
+            if(at>=0)list.set(at,m);else list.add(m);while(list.size()>6)list.remove(0);}
+        postConversation(chat,null,!alert,false);
     }
     /** Clears the notification; sends a read receipt only if this chat has receipts turned on. */
     static void markReadFromNotification(Context context,String chat,Runnable done) {
@@ -1275,22 +1293,23 @@ public final class PairedService extends Service {
         if(resting&&outbox.next()!=null){wake("a text to send");return;}
         if(flushing||!ready)return;JSONObject o=outbox.next();if(o==null){scheduleHeld();return;}
         String id=o.optString("id");JSONObject chat=store.chat(o.optString("chat"));
-        if(chat==null){outbox.setState(id,Outbox.FAILED,"This conversation isn't synced yet. Open it, then retry.");changed("OUTBOX");main.post(this::flushOutbox);return;}
+        if(chat==null){outbox.setState(id,Outbox.FAILED,"This conversation isn't synced yet. Open it, then retry.");if(o.optBoolean("notice"))replyOutcome(o,ReplyOutcome.FAILED,"not synced yet");changed("OUTBOX");main.post(this::flushOutbox);return;}
         flushing=true;outbox.setState(id,Outbox.SENDING,"");changed("OUTBOX");
         String chatId=o.optString("chat");
-        executeText(c->c.sendText(forSend(chat),o.optString("text"),o.optString("reply")),(v,e)->{flushing=false;
+        executeText(c->c.sendText(forSend(chat),o.optString("text"),o.optString("reply")),(v,e)->{flushing=false;boolean notice=o.optBoolean("notice");
             // Accepted: it stays drawn until Google's copy is in the chat, so the message never vanishes for a moment.
             // Marked first, then checked, so a copy that arrives at any point in between still clears it.
-            if(e.isEmpty()){if(v==null||v.isEmpty())outbox.remove(id);else{outbox.sent(id,v);JSONObject copy=store.sentCopy(chatId,v);
+            if(e.isEmpty()){if(notice)replyOutcome(o,ReplyOutcome.SENT,"");if(v==null||v.isEmpty())outbox.remove(id);else{outbox.sent(id,v);JSONObject copy=store.sentCopy(chatId,v);
                     // Its copy beat the reply here: watch it now (the copy's arrival couldn't tell it was sent from here).
                     if(copy!=null){outbox.remove(id);autoResend.sentHere(copy.optString("messageID"),System.currentTimeMillis());if(PairedProtocol.failed(copy)&&autoResend.failed(copy,System.currentTimeMillis()))main.postDelayed(autoResendCheck,AutoResend.FALLBACK_MS+1000);}}
                 // Sent again in place of one the phone couldn't send: the failed copy goes.
                 String replaced=o.optString("replaces");
                 if(!replaced.isEmpty())execute(c->{c.deleteMessage(replaced);return "";},(x,err)->{if(err.isEmpty()){store.deleteMessage(replaced);changed("MESSAGE");}});}
-            else if(e.equals("Connect to Google Messages first.")){outbox.setState(id,Outbox.WAITING,"");changed("OUTBOX");return;}
+            else if(e.equals("Connect to Google Messages first.")){outbox.setState(id,Outbox.WAITING,"");if(notice)replyOutcome(o,ReplyOutcome.WAITING,"");changed("OUTBOX");return;}
             // It never reached Google (weak or no connection): it goes again by itself, sooner if the connection improves.
-            else if(e.startsWith("Not sent:")){outbox.retryLater(id,e);scheduleRetries();}
-            else{outbox.setState(id,e.startsWith("Send outcome unknown")?Outbox.UNSURE:Outbox.FAILED,e);if(e.startsWith("Send outcome unknown"))checkUnsure(chatId);}
+            else if(e.startsWith("Not sent:")){long wait=outbox.retryLater(id,e);scheduleRetries();if(notice)replyOutcome(o,wait<0?ReplyOutcome.FAILED:ReplyOutcome.RETRY,wait<0?"no signal, out of tries":"");}
+            else{outbox.setState(id,e.startsWith("Send outcome unknown")?Outbox.UNSURE:Outbox.FAILED,e);if(e.startsWith("Send outcome unknown"))checkUnsure(chatId);
+                if(notice)replyOutcome(o,e.startsWith("Send outcome unknown")?ReplyOutcome.UNSURE:ReplyOutcome.FAILED,e);}
             changed("OUTBOX");flushOutbox();});
     }
     /**

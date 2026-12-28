@@ -18,7 +18,8 @@ public final class NotificationActions extends BroadcastReceiver {
         if (REPLY.equals(intent.getAction())) {
             Bundle input = RemoteInput.getResultsFromIntent(intent);
             CharSequence text = input == null ? null : input.getCharSequence(PairedService.KEY_REPLY);
-            if (text == null || text.toString().trim().isEmpty()) return;
+            // Nothing to send: say so in the journal (which fields came, never what they said), so it isn't a mystery.
+            if (text == null || text.toString().trim().isEmpty()) { Diagnostics.note("Reply from a notification: " + ReplyOutcome.empty(input == null ? null : input.keySet(), PairedService.KEY_REPLY)); return; }
             PendingResult pending = goAsync();
             PairedService.replyFromNotification(context.getApplicationContext(), chat, text.toString().trim(), pending::finish);
         } else if (COPY.equals(intent.getAction())) {
