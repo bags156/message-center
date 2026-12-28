@@ -1,5 +1,6 @@
-# Message Center 1.5.209
+# Message Center 1.5.210
 
 Shared queue:
-- **Add your own songs without texting anyone.** Share a song from Spotify, YouTube Music or any music app to Message Center and pick "Add to the shared queue." Or open the queue's sheet and tap "Add a song" (a link you copied is filled in). It joins as yours, like a link you'd send in the chat, but nobody gets a text.
-- **The private "playing" text names the song:** "🎶 Your song is playing now: Mr. Brightside by The Killers." People who texted you their song privately get it as a reply in that chat, instead of a 🎶 reaction.
+- No more reactions when a song starts: no 🎶, and nobody gets told their song is playing. They'll hear it.
+- "Reply privately" is gone. The queue answers in the chat again: command answers, "couldn't find that song" (with a ❌ on the link), and skip votes. If someone texted you their song privately, those replies stay in that private chat.
+- Friends in the group can still text you songs directly, and "Quiet this chat while it's on" stays.

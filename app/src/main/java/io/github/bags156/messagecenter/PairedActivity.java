@@ -2251,11 +2251,10 @@ public class PairedActivity extends Activity {
         menuSwitch(box,R.drawable.ic_chat,0xff3b82f6,"Text "+who+" that it's "+(on?"on":"off"),tellFirst,v->{tell[0]=v;words.setEnabled(v);words.animate().alpha(v?1f:0.4f).setDuration(150).start();});
         LinearLayout bubbleRow=vertical();bubbleRow.setGravity(Gravity.END);bubbleRow.setPadding(dp(14),0,dp(14),dp(12));bubbleRow.addView(words,new LinearLayout.LayoutParams(-2,-2));
         LinearLayout.LayoutParams hl=new LinearLayout.LayoutParams(-1,-2);hl.topMargin=dp(6);bubbleRow.addView(hint,hl);box.addView(bubbleRow,new LinearLayout.LayoutParams(-1,-2));
-        // Less noise: no buzz for every link and reply, and replies to one person instead of everyone.
+        // Less noise: no buzz for every link and reply while it's on.
         if(on&&group){gap(content,12);LinearLayout calm=menuGroup(content);
             menuSwitch(calm,R.drawable.ic_volume_off,0xff64748b,"Quiet this chat while it's on",SharedQueue.quietOn(this),v->SharedQueue.setQuiet(this,v));
-            menuSwitch(calm,R.drawable.ic_lock,0xff0ea5e9,"Reply to people privately",SharedQueue.privateOn(this),v->SharedQueue.setPrivate(this,v));
-            TextView ch=text("Quiet: no buzz for the chat's links and replies (mentions still come through). Privately: \u201cyour song's on\u201d and answers go to each person, not the whole group, and anyone in it can text you songs directly.",12,muted,false);
+            TextView ch=text("No buzz for the chat's links and replies while the queue's on (mentions still come through). Anyone in it can also text you songs directly.",12,muted,false);
             ch.setPadding(dp(14),0,dp(14),dp(12));calm.addView(ch);}
         // Closing: the recap of what played (one message after the closing text), when anything did.
         if(!on&&!SharedQueue.recapText(this).isEmpty()){gap(content,12);LinearLayout rb=menuGroup(content);
