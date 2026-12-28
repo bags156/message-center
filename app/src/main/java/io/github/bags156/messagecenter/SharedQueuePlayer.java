@@ -78,6 +78,12 @@ final class SharedQueuePlayer {
     // The app's own next song (when it shares its list), and whether it said it was skipping (1 ahead, -1 back) since the last song.
     private boolean nextKnown;
     private String nextId = "", nextTitle = "";
+    /**
+     * When the app last stopped outside a start of the queue's own. Starting a new song (one you picked: it
+     * replaces what's playing) goes stopped → playing; Next doesn't stop (every Next in your test runs went
+     * straight to the next song). So a change right after a stop is your pick, even with no Up Next to go by.
+     */
+    private long stoppedAt;
     /** The song the app's Up Next above was read for: while it's still that song, a read with no list keeps it. */
     private String listFor = "";
     private int skipping;
@@ -195,6 +201,7 @@ final class SharedQueuePlayer {
         if (!id.isEmpty() && !id.equals(freshId)) { freshId = id; idAt = SystemClock.elapsedRealtime(); posFresh = false; }
         if (st != null) {
             pos = st.getPosition(); posAt = st.getLastPositionUpdateTime(); speed = st.getPlaybackSpeed(); playing = st.getState() == PlaybackState.STATE_PLAYING;
+            if (st.getState() == PlaybackState.STATE_STOPPED && startingKey.isEmpty()) stoppedAt = SystemClock.elapsedRealtime();
             // A position counts once it was reported after this song appeared (or just before, near its start).
             if (!posFresh && (posAt >= idAt || (pos < 10_000 && posAt >= idAt - 3_000))) posFresh = true;
             if (st.getState() == PlaybackState.STATE_SKIPPING_TO_NEXT) { if (skipping != 1) { skipping = 1; skipAt = SystemClock.elapsedRealtime(); skipFrom = id; main.removeCallbacks(nothingNext); main.postDelayed(nothingNext, 2_500); } }
@@ -344,12 +351,13 @@ final class SharedQueuePlayer {
         // shares its list; without the list, a change counts as a skip).
         int skipped = skipping; skipping = 0;
         boolean back = changed && (skipped < 0 || id.equals(beforeId));
-        boolean ahead = changed && !back && (skipped > 0 || !prevNextKnown
+        boolean restarted = stoppedAt > 0 && now - stoppedAt < 4_000;
+        boolean ahead = changed && !back && (skipped > 0 || (!prevNextKnown && !restarted)
             || (!prevNextId.isEmpty() && prevNextId.equals(mediaOf(id))) || upcoming(prevNextTitle, title));
         boolean picked = changed && !back && !ahead && !ended;
         if (changed) beforeId = prevId;
         detail("change: queued song " + (ours == null ? "none" : is(ours, prevId, prevTitle) ? "was playing" : "not the one playing") + ", ended " + ended + " (fresh " + prevFresh + ", " + (prevIdAt > 0 ? (now - prevIdAt) / 1000 + " s in" : "start unknown") + ", length " + prevDur / 1000 + " s)"
-            + ", ahead " + ahead + " (skip state " + skipped + ", app list " + (prevNextKnown ? "known" : "unknown") + "), back " + back + ", picked " + picked + (atEnd ? ", paused at end" : ""));
+            + ", ahead " + ahead + " (skip state " + skipped + ", app list " + (prevNextKnown ? "known" : "unknown") + (restarted ? ", it stopped first" : "") + "), back " + back + ", picked " + picked + (atEnd ? ", paused at end" : ""));
         if (ours != null && is(ours, prevId, prevTitle)) {
             if (picked && SharedQueue.home(ours)) {
                 // You played a song of your own over your playlist's: you took over, so it stops going back to it.
