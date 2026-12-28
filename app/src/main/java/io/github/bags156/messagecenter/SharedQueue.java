@@ -159,15 +159,6 @@ final class SharedQueue {
         }
     }
 
-    /** A friend's song just started: a 🎶 on their message (in place of a 👍 from before), once, when you're talking in the chat. */
-    static void playingNow(Context c, String key) {
-        JSONObject o = item(c, key);
-        if (o == null || o.optBoolean("mine") || o.optBoolean("marked") || !talk(c) || o.optString("message").isEmpty()) return;
-        mark(c, key, "marked");
-        String via = o.optString("via"); // texted to you privately: the 🎶 goes on it there
-        if (!via.isEmpty()) PairedService.reactQuietly(via, o.optString("message"), "\uD83C\uDFB6", "add");
-        else PairedService.reactQuietly(chat(c), o.optString("message"), "\uD83C\uDFB6", o.optBoolean("thumbed") ? "switch" : "add");
-    }
 
     /** Whether closing the queue also sends the recap (your last choice; on at first). */
     static boolean recapOn(Context c) { return prefs(c).getBoolean("recap", true); }
