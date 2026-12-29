@@ -3916,10 +3916,100 @@ public class PairedActivity extends Activity {
         make.setContentDescription("Make it a playlist: the songs, on a page that adds them to Spotify, Apple Music, YouTube Music and more");
         make.setOnClickListener(v->songsPlaylist(s,c,fetch));bar.addView(make);
         items.addView(bar);
+        View auto=autoPlaylistRow(s,c);if(auto!=null)items.addView(auto);
         String month="";int names=0,shown=0;
         for(SharedItem it:s.songs){if(songsNotHeard&&!unheardSong(it,c))continue;String m=monthLabel(it.time);if(!m.equals(month)){month=m;items.addView(sectionLabel(m));}
             items.addView(songRow(it,c,fetch&&names++<80));shown++;}
         if(shown==0){TextView e=text("You've heard every song sent here.",15,muted,false);e.setGravity(Gravity.CENTER);e.setPadding(dp(24),dp(48),dp(24),dp(24));items.addView(e);}}
+    /**
+     * Songs tab: whose songs go to a YouTube playlist (YouTubePlaylists): a switch for the other person
+     * in a one-to-one chat; the people to pick in a group. It's per person, so it covers any chat.
+     */
+    private View autoPlaylistRow(Shared s,JSONObject c){JSONObject other=PairedProtocol.other(c);
+        LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(8),dp(2),dp(8),dp(10));LinearLayout texts=vertical();
+        if(other!=null){String number=PairedProtocol.number(other),name=PairedProtocol.title(c);if(number.isEmpty())return null;
+            boolean on=YouTubePlaylists.ready(this)&&YouTubePlaylists.on(this,number);
+            texts.addView(text("Add their songs to YouTube",15,ink,false));
+            texts.addView(text(on?"Into \u201c"+YouTubePlaylists.playlistName(this,number)+"\u201d, from any chat":"A playlist of every song they send, in YouTube Music too",13,muted,false));
+            r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
+            android.widget.Switch sw=new android.widget.Switch(this);sw.setChecked(on);sw.setContentDescription("Add their songs to YouTube");r.addView(sw);
+            sw.setOnCheckedChangeListener((b,now)->{
+                if(now&&!YouTubePlaylists.ready(this)){b.setChecked(false);youtubeSetup(()->drawShared(s,c));return;}
+                YouTubePlaylists.set(this,number,name,now);
+                if(now)offerPastSongs(s,c,java.util.Collections.singletonList(number),()->drawShared(s,c));else drawShared(s,c);});
+            r.setOnClickListener(v->sw.toggle());}
+        else{List<String[]> members=new ArrayList<>();org.json.JSONArray ps=c.optJSONArray("participants");
+            if(ps!=null)for(int i=0;i<ps.length();i++){JSONObject p=ps.optJSONObject(i);if(p==null||p.optBoolean("isMe"))continue;String n=PairedProtocol.number(p);if(!n.isEmpty())members.add(new String[]{n,PairedProtocol.name(p)});}
+            if(members.isEmpty())return null;
+            int count=0;if(YouTubePlaylists.ready(this))for(String[] m:members)if(YouTubePlaylists.on(this,m[0]))count++;
+            texts.addView(text("Add people's songs to YouTube",15,ink,false));
+            texts.addView(text(count==0?"A playlist for each person you pick, from any chat":count+(count==1?" person":" people")+" on",13,muted,false));
+            r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
+            TextView pick=text("Choose",14,chatSettings.theme(chatId).accent(dark),true);pick.setPadding(dp(10),dp(8),dp(6),dp(8));r.addView(pick);
+            r.setOnClickListener(v->{if(!YouTubePlaylists.ready(this)){youtubeSetup(()->drawShared(s,c));return;}
+                String[] names=new String[members.size()];boolean[] picked=new boolean[members.size()];
+                for(int i=0;i<members.size();i++){names[i]=members.get(i)[1];picked[i]=YouTubePlaylists.on(this,members.get(i)[0]);}
+                boolean[] was=picked.clone();
+                new AlertDialog.Builder(this).setTitle("Whose songs go to YouTube").setMultiChoiceItems(names,picked,(d,w,checked)->picked[w]=checked)
+                    .setNegativeButton("Cancel",null).setPositiveButton("Done",(d,w)->{List<String> newly=new ArrayList<>();
+                        for(int i=0;i<members.size();i++){if(picked[i]!=was[i])YouTubePlaylists.set(this,members.get(i)[0],members.get(i)[1],picked[i]);if(picked[i]&&!was[i])newly.add(members.get(i)[0]);}
+                        if(newly.isEmpty())drawShared(s,c);else offerPastSongs(s,c,newly,()->drawShared(s,c));}).show();});}
+        pressable(r);return r;}
+    /** Just turned on for these people: their songs already sent in this chat can go in too (oldest first). */
+    private void offerPastSongs(Shared s,JSONObject c,List<String> numbers,Runnable then){Map<String,List<String>> byPlaylist=new LinkedHashMap<>();int total=0;Set<String> keys=new HashSet<>();for(String n:numbers)keys.add(Nicknames.key(n));
+        for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);if(PairedProtocol.outgoing(it.message,c))continue;
+            String num=PairedProtocol.number(PairedProtocol.participant(c,it.message.optString("participantID")));if(!keys.contains(Nicknames.key(num)))continue;
+            JSONObject n=songName(it.url);MusicLinks.Link l=MusicApps.link(it.url);String kind=n!=null&&!n.optString("kind").isEmpty()?n.optString("kind"):l!=null&&l.kind!=null?l.kind.name():"";
+            if(!kind.isEmpty()&&!kind.equals("SONG"))continue;
+            byPlaylist.computeIfAbsent(YouTubePlaylists.playlistName(this,num),x->new ArrayList<>()).add(it.url);total++;}
+        if(total==0){toast("New songs they send will be added.");then.run();return;}
+        int all=total;
+        new AlertDialog.Builder(this).setTitle("Add the songs already sent?")
+            .setMessage(all+(all==1?" song":" songs")+" sent here before can go in too. New ones are added as they come."+(all>150?" YouTube allows about 200 a day, so this may take a couple of days.":""))
+            .setPositiveButton("Add them",(d,w)->{for(Map.Entry<String,List<String>> e:byPlaylist.entrySet())YouTubePlaylists.add(this,e.getValue(),e.getKey());toast("Adding "+all+(all==1?" song\u2026":" songs\u2026"));then.run();})
+            .setNegativeButton("Just new ones",(d,w)->then.run()).setOnCancelListener(d->then.run()).show();}
+    /** Settings › YouTube playlists: setting it up, or once it's on, who's on, setting it up again, or turning it off. */
+    void youtubePlaylists(Runnable after){
+        if(!YouTubePlaylists.ready(this)){youtubeSetup(after);return;}
+        List<String[]> people=YouTubePlaylists.everyone(this);String channel=YouTubePlaylists.channel(this),problem=YouTubePlaylists.problem(this);int waiting=YouTubePlaylists.waiting(this);
+        StringBuilder msg=new StringBuilder("Adding to "+(channel.isEmpty()?"your YouTube":channel+"\u2019s YouTube")+". ");
+        if(people.isEmpty())msg.append("No one yet: turn it on for someone in a chat\u2019s Songs tab (Details \u203a Shared \u203a Songs).");
+        else{msg.append(people.size()==1?"1 person: ":people.size()+" people: ");for(int i=0;i<people.size();i++)msg.append(i==0?"":", ").append(people.get(i)[1]);msg.append(".");}
+        if(waiting>0)msg.append("\n\n").append(waiting).append(waiting==1?" song is":" songs are").append(" waiting to be added.");
+        if(!problem.isEmpty())msg.append("\n\nLast problem: ").append(problem);
+        AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("YouTube playlists").setMessage(msg.toString())
+            .setNeutralButton("Set up again",(d,w)->youtubeSetup(after))
+            .setNegativeButton("Turn off",(d,w)->{YouTubePlaylists.forget(this);toast("YouTube playlists are off. The playlists stay in your YouTube.");after.run();});
+        if(!people.isEmpty())b.setPositiveButton("People",(d,w)->youtubePeople(after));else b.setPositiveButton("OK",null);
+        b.show();}
+    private void youtubePeople(Runnable after){List<String[]> people=YouTubePlaylists.everyone(this);if(people.isEmpty())return;
+        String[] names=new String[people.size()];boolean[] on=new boolean[people.size()];for(int i=0;i<people.size();i++){names[i]=people.get(i)[1]+" \u2192 "+people.get(i)[2];on[i]=true;}
+        new AlertDialog.Builder(this).setTitle("Whose songs are added").setMultiChoiceItems(names,on,(d,w,checked)->on[w]=checked)
+            .setNegativeButton("Cancel",null).setPositiveButton("Done",(d,w)->{for(int i=0;i<people.size();i++)if(!on[i])YouTubePlaylists.set(this,people.get(i)[0],people.get(i)[1],false);after.run();}).show();}
+    /** Setting it up: the script to copy (with this phone's key), Apps Script to paste it in, then its link. */
+    private void youtubeSetup(Runnable after){
+        String steps="Songs people send go into a YouTube playlist for each person, like Songs from Hannah Kay. YouTube Music shows them too. A small script in your own Google account does the adding, so it runs as you. Set it up once:\n\n"
+            +"1. Tap Copy script, then Open Apps Script, and paste the script over what\u2019s there.\n\n"
+            +"2. In Apps Script: Services (+) \u203a YouTube Data API v3 \u203a Add.\n\n"
+            +"3. Deploy \u203a New deployment \u203a Select type \u203a Web app. Execute as: Me. Who has access: Anyone. Deploy, then allow it. Google warns that it isn\u2019t verified: it\u2019s your own script, so tap Advanced, then Go to it.\n\n"
+            +"4. Copy the Web app URL, come back here, and tap Paste link.\n\n"
+            +"The script has your phone\u2019s private key in it, so only Message Center on your phone can add songs. It gets each song\u2019s YouTube ID and the playlist\u2019s name, nothing else.";
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("YouTube playlists").setMessage(steps)
+            .setNeutralButton("Copy script",null).setNegativeButton("Open Apps Script",null).setPositiveButton("Paste link",null).create();
+        d.setOnShowListener(x->{
+            d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Message Center script",YouTubePlaylists.script(this)));toast("Script copied");});
+            d.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->openLink("https://script.new"));
+            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{d.dismiss();youtubeLink(after);});});
+        d.show();}
+    private void youtubeLink(Runnable after){EditText e=new EditText(this);e.setHint("https://script.google.com/macros/s/\u2026/exec");e.setSingleLine(true);
+        try{ClipData cd=getSystemService(ClipboardManager.class).getPrimaryClip();if(cd!=null&&cd.getItemCount()>0){String t=String.valueOf(cd.getItemAt(0).coerceToText(this)).trim();if(YouTubePlaylists.looksRight(t))e.setText(t);}}catch(Exception ignored){}
+        FrameLayout wrap=new FrameLayout(this);wrap.setPadding(dp(20),dp(8),dp(20),0);wrap.addView(e);
+        new AlertDialog.Builder(this).setTitle("Web app link").setView(wrap).setNegativeButton("Cancel",null).setPositiveButton("Connect",(dd,w)->{String u=e.getText().toString().trim();
+            if(!YouTubePlaylists.looksRight(u)){toast("That isn\u2019t a web app link from Apps Script. It starts with https://script.google.com/macros/s/ and ends with /exec.");return;}
+            toast("Checking the script\u2026");
+            YouTubePlaylists.connect(this,u,(channel,error)->{
+                if(error!=null){new AlertDialog.Builder(this).setTitle("Couldn\u2019t connect").setMessage(error).setPositiveButton("OK",null).show();return;}
+                toast("Connected"+(channel.isEmpty()?"":" to "+channel)+". Turn it on for someone in a chat\u2019s Songs tab.");after.run();});}).show();}
     /** Its name as found, or null. */
     private JSONObject songName(String url){JSONObject n=MusicApps.peekName(this,url);return n==null||n.optString("title").isEmpty()&&n.optString("kind").isEmpty()?null:n;}
     /** Someone else sent it, it's a song or episode (as far as is known), and it hasn't played here since. */
