@@ -233,6 +233,22 @@ final class YouTubePlaylists {
 
     /** Songs waiting to go in (no connection yet, or YouTube's daily limit). */
     static int waiting(Context c) { return queue(c).length(); }
+    /** Where a song stands for a playlist: "added", "aside", "waiting:<tries>", or "" (never sent). */
+    static synchronized String status(Context c, String url, String playlist) {
+        String id = url + "|" + playlist, h = MediaCache.hash(id);
+        if (done(c).has(h)) return "added";
+        if (skipped(c).has(h)) return "aside";
+        JSONArray q = queue(c);
+        for (int i = 0; i < q.length(); i++) { JSONObject o = q.optJSONObject(i); if (o != null && id.equals(o.optString("url") + "|" + o.optString("playlist"))) return "waiting:" + o.optInt("tries"); }
+        return "";
+    }
+    /** One song, tried again now. */
+    static void retryOne(Context c, String url, String playlist) {
+        java.util.Map<String, List<String>> one = new java.util.HashMap<>();
+        one.put(playlist, java.util.Collections.singletonList(url));
+        retry(c, one);
+        tryNow(c);
+    }
     /** This song was set aside: no match on YouTube (or a week of problems). */
     static synchronized boolean setAside(Context c, String url, String playlist) { return skipped(c).has(MediaCache.hash(url + "|" + playlist)); }
     /** Puts this chat's set-aside songs back in line (YouTube may find them now). */

@@ -5720,6 +5720,8 @@ public class PairedActivity extends Activity {
             String site=p.optString("site");TextView sv=text(site.isEmpty()?ChatText.domain(url):site,13,muted,false);sv.setPadding(0,dp(2),0,0);texts.addView(sv);
             // A song someone sent that has played on this phone since it came.
             if(!outgoing&&heardHere(url,m))sv.setText(sv.getText()+" \u00b7 \u2713 Heard");
+            // A song from someone whose songs go to a YouTube playlist that didn't go in: a note only you see, with Try again.
+            if(!outgoing){View yt=playlistNote(url,m);if(yt!=null)texts.addView(yt);}
             else if(!outgoing&&MusicApps.link(url)!=null&&MusicApps.hearable(MusicApps.link(url),null)&&MusicApps.peekName(this,url)==null)
                 MusicApps.name(this,url,res->{if(heardHere(url,m)&&!sv.getText().toString().endsWith("Heard"))sv.setText(sv.getText()+" \u00b7 \u2713 Heard");});
             body.addView(texts,new LinearLayout.LayoutParams(0,-2,1));card.addView(body);card.setContentDescription("Link preview: "+p.optString("title")+". Tap to open, hold to copy or share.");
@@ -5729,6 +5731,19 @@ public class PairedActivity extends Activity {
         card.setOnLongClickListener(v->{linkSheet(url,m);return true;});
         JSONObject ready=LinkPreviews.peekSaved(this,url);if(ready!=null){if(!ready.optString("title").isEmpty())fill.done(ready);}else LinkPreviews.load(this,url,fill);
         return line;}
+    /**
+     * Under a song from someone who's on for YouTube playlists, when it didn't go in their playlist (no match,
+     * or still failing after a couple of tries): says so, here on your phone only, and tapping tries again.
+     * Nothing shows when it went in, or while it's on its way.
+     */
+    private View playlistNote(String url,JSONObject m){if(!YouTubePlaylists.ready(this)||MusicApps.link(url)==null)return null;JSONObject c=store.chat(m.optString("conversationID"));if(c==null)return null;
+        String num=PairedProtocol.number(PairedProtocol.participant(c,m.optString("participantID")));if(num.isEmpty()||!YouTubePlaylists.on(this,num))return null;
+        String pl=YouTubePlaylists.playlistName(this,num),st=YouTubePlaylists.status(this,url,pl);int tries=0;try{if(st.startsWith("waiting:"))tries=Integer.parseInt(st.substring(8));}catch(Exception ignored){}
+        String say=st.equals("aside")?"\u26a0 Couldn\u2019t add this to your YouTube playlist \u00b7 Try again":tries>=2?"\u26a0 Not in your YouTube playlist yet \u00b7 Try now":"";
+        if(say.isEmpty())return null;
+        TextView t=text(say,12,muted,false);t.setPadding(0,dp(4),0,0);t.setContentDescription(say.substring(2)+". Only you see this. Tap to try again.");
+        t.setOnClickListener(v->{YouTubePlaylists.retryOne(this,url,pl);t.setText("Trying again\u2026");t.setOnClickListener(null);});
+        return t;}
     /** A song (or episode) link in this message has played on this phone since the message came (HeardSongs). */
     private boolean heardHere(String url,JSONObject m){MusicLinks.Link l=MusicApps.link(url);if(l==null)return false;JSONObject n=songName(url);
         return n!=null&&!n.optString("title").isEmpty()&&MusicApps.hearable(l,n)&&HeardSongs.heard(this,n.optString("title"),n.optString("artist"),PairedProtocol.time(m));}
