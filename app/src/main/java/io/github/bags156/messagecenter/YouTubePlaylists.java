@@ -249,6 +249,16 @@ final class YouTubePlaylists {
         retry(c, one);
         tryNow(c);
     }
+    /** Stops trying these (not on YouTube, or a link that's gone): counted as done, so they're never shown or tried again. */
+    static synchronized void giveUp(Context c, java.util.Map<String, List<String>> byPlaylist) {
+        JSONObject all = skipped(c), done = done(c);
+        for (java.util.Map.Entry<String, List<String>> e : byPlaylist.entrySet()) for (String url : e.getValue()) {
+            String h = MediaCache.hash(url + "|" + e.getKey());
+            all.remove(h);
+            try { done.put(h, -System.currentTimeMillis()); } catch (Exception ignored) {} // negative: given up, not added
+        }
+        prefs(c).edit().putString("skipped", all.toString()).putString("done", done.toString()).apply();
+    }
     /** Why a song was set aside (see skip), or "". */
     static synchronized String why(Context c, String url, String playlist) { JSONObject o = skipped(c).optJSONObject(MediaCache.hash(url + "|" + playlist)); return o == null ? "" : o.optString("why", "old"); }
     /** This song was set aside: no match on YouTube (or a week of problems). */

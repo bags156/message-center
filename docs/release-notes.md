@@ -1,5 +1,6 @@
-# Message Center 1.5.222
+# Message Center 1.5.223
 
 YouTube playlists:
-- When a song's own service doesn't give its name, the name on its link's page is used for YouTube's search instead (for Spotify, the song and the artist), so fewer songs are set aside.
-- The Songs tab now says why songs had no match: the script is too old to search, their names couldn't be read, or YouTube's search found nothing. Before, it always said to update the script, even when that wasn't the reason.
+- In the Songs tab, a song that couldn't go in the YouTube playlist says "Not added to YouTube" on its row, so you can see which one it is.
+- Hold the "had no match" line to Try again or **Stop trying**. Stop trying is for a song that isn't on YouTube, or whose link is gone; the line goes away for good.
+- When a song's link doesn't say what song it is (it may have been taken off Spotify or Apple Music), the line now says that instead of blaming the connection.

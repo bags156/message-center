@@ -4006,11 +4006,15 @@ public class PairedActivity extends Activity {
             String problem=YouTubePlaylists.problem(this),why;
             // Said as it is: the script's too old to search, there was no name to search by, or YouTube has nothing.
             if(whys.contains("old"))why=problem.contains("still the old one")?problem:"Update the script for YouTube to search for "+(n==1?"it":"them")+": Settings \u203a Music and podcasts \u203a YouTube playlists \u203a Set up again. Then Try again here.";
-            else if(whys.contains("noname"))why="Their names couldn\u2019t be read to search by. Check the connection, then Try again.";
+            else if(whys.contains("noname"))why=(n==1?"Its link doesn\u2019t say what song it is":"Their links don\u2019t say what songs they are")+", so there\u2019s nothing to search by. "+(n==1?"It":"They")+" may have been taken off the service it was shared from. Hold here to stop trying.";
             else if(whys.contains("notfound"))why="YouTube\u2019s search found nothing for "+(n==1?"it":"them")+". "+(n==1?"It":"They")+" may not be on YouTube.";
             else why=problem;
             TextView a=text(n+(n==1?" song":" songs")+" had no match on YouTube Music \u00b7 Try again"+(why.isEmpty()?"":"\n"+why),13,muted,false);
             a.setPadding(dp(8),0,dp(8),dp(10));pressable(a);a.setContentDescription(a.getText()+". Tap to try again.");
+            // Hold: stop trying (not on YouTube, or a link that's gone), so the line goes away for good.
+            a.setOnLongClickListener(v->{menuSheet(n==1?"This song":n+" songs",java.util.Arrays.asList("Try again","Stop trying"),java.util.Arrays.asList(
+                ()->{YouTubePlaylists.retry(this,aside);toast("Trying again\u2026");ui.postDelayed(()->{if(screen.equals("media")&&sharedTab==3)drawShared(s,c);},8000);},
+                ()->{YouTubePlaylists.giveUp(this,aside);toast("Stopped trying "+(n==1?"that song.":"those songs."));drawShared(s,c);}));return true;});
             a.setOnClickListener(v->{YouTubePlaylists.retry(this,aside);toast("Trying again\u2026");ui.postDelayed(()->{if(screen.equals("media")&&sharedTab==3)drawShared(s,c);},8000);});
             box.addView(a);}
         if(waitingHere>0){String problem=YouTubePlaylists.problem(this);
@@ -4031,6 +4035,10 @@ public class PairedActivity extends Activity {
         for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);if(PairedProtocol.outgoing(it.message,c))continue;String num=PairedProtocol.number(PairedProtocol.participant(c,it.message.optString("participantID")));
             if(num.isEmpty()||!YouTubePlaylists.on(this,num))continue;String pl=YouTubePlaylists.playlistName(this,num);if(YouTubePlaylists.setAside(this,it.url,pl))out.computeIfAbsent(pl,x->new ArrayList<>()).add(it.url);}
         return out;}
+    /** The YouTube playlist a song someone sent here goes in, or "" (yours, or they're not on). */
+    private String playlistOf(SharedItem it,JSONObject c){if(PairedProtocol.outgoing(it.message,c)||!YouTubePlaylists.ready(this))return "";
+        String num=PairedProtocol.number(PairedProtocol.participant(c,it.message.optString("participantID")));
+        return num.isEmpty()||!YouTubePlaylists.on(this,num)?"":YouTubePlaylists.playlistName(this,num);}
     /** Songs sent here by people who are on that are waiting to go in their playlist. */
     private int waitingPlaylistSongs(Shared s,JSONObject c){int n=0;if(!YouTubePlaylists.ready(this))return 0;
         for(SharedItem it:s.songs){if(PairedProtocol.outgoing(it.message,c))continue;String num=PairedProtocol.number(PairedProtocol.participant(c,it.message.optString("participantID")));
@@ -4126,7 +4134,10 @@ public class PairedActivity extends Activity {
             String what=kind.equals("ALBUM")?"Album":kind.equals("ARTIST")?"Artist":kind.equals("SHOW")?"Podcast":kind.equals("EPISODE")?"Episode":kind.equals("PLAYLIST")?"Playlist":"";
             String artist=n==null||kind.equals("ARTIST")?"":n.optString("artist"),line=artist.isEmpty()?what:what.isEmpty()?artist:what+" \u00b7 "+artist;
             sub.setText(line);sub.setVisibility(line.isEmpty()?View.GONE:View.VISIBLE);
-            String state=heardState(it,c);who.setText(sharedBy(it,c)+(state.isEmpty()?"":" \u00b7 "+state));
+            String state=heardState(it,c);String pl=playlistOf(it,c);
+            // Which song it is that couldn't go in their YouTube playlist.
+            if(!pl.isEmpty()&&YouTubePlaylists.setAside(this,url,pl))state=state.isEmpty()?"Not added to YouTube":state+" \u00b7 Not added to YouTube";
+            who.setText(sharedBy(it,c)+(state.isEmpty()?"":" \u00b7 "+state));
             if(songsNotHeard&&!unheardSong(it,c))r.setVisibility(View.GONE);
             r.setContentDescription(title.getText()+(line.isEmpty()?"":", "+line)+". "+who.getText()+". Tap to play, hold for more.");};
         show.run();
