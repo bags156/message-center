@@ -1,7 +1,7 @@
-# Message Center 1.5.215
+# Message Center 1.5.216
 
-Home screen widget options:
-- **Widget order:** Pinned first (as before), **Unread first, then pinned** (when nothing's unread, it's the same as pinned first), or Newest first.
-- **Widget message text:** turn off each chat's newest message to show just names, for a home screen others can see.
-- Change them in Settings › Appearance, or by holding the widget and choosing its settings (on launchers that offer it).
-- The widget now updates within a couple of seconds when you read a chat or mark one unread.
+YouTube playlists for the songs people send:
+- Pick people, and every song they send you, in any chat, goes into a YouTube playlist just for them, like "Songs from Hannah Kay". YouTube Music shows these playlists too.
+- One script handles everyone. Message Center gives you a short script to paste into Apps Script in your own Google account. You publish it once, paste its link back, and it adds songs as you. There's no developer setup, and only your phone can use it (the script has your phone's private key).
+- Set up in Settings › Music and podcasts › YouTube playlists. Turn it on for a person in their chat's Songs tab, or pick people in a group's Songs tab. When you turn someone on, you can also add the songs they've already sent.
+- Songs from Spotify, Apple Music and other apps are found on YouTube Music first. A song added once isn't added again. If there's no connection, or YouTube's daily limit is used up, it waits and tries again.
