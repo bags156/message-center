@@ -4003,7 +4003,8 @@ public class PairedActivity extends Activity {
         LinearLayout box=vertical();box.addView(r);
         // Songs set aside (YouTube found no match): say so; a tap tries them again (after updating the script, it searches).
         if(asideCount>0){int n=asideCount;boolean old=YouTubePlaylists.oldScript(this);
-            TextView a=text(n+(n==1?" song":" songs")+" had no match on YouTube Music \u00b7 Try again"+(old?"\nUpdate the script for YouTube to search for "+(n==1?"it":"them")+": Settings \u203a Music and podcasts \u203a YouTube playlists \u203a Set up again.":""),13,muted,false);
+            String problem=YouTubePlaylists.problem(this);
+            TextView a=text(n+(n==1?" song":" songs")+" had no match on YouTube Music \u00b7 Try again"+(old?"\n"+(problem.contains("still the old one")?problem:"Update the script for YouTube to search for "+(n==1?"it":"them")+": Settings \u203a Music and podcasts \u203a YouTube playlists \u203a Set up again. Then Try again here."):""),13,muted,false);
             a.setPadding(dp(8),0,dp(8),dp(10));pressable(a);a.setContentDescription(a.getText()+". Tap to try again.");
             a.setOnClickListener(v->{YouTubePlaylists.retry(this,aside);toast("Trying again\u2026");ui.postDelayed(()->{if(screen.equals("media")&&sharedTab==3)drawShared(s,c);},8000);});
             box.addView(a);}
