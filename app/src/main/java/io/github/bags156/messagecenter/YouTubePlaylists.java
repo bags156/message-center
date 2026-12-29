@@ -225,6 +225,12 @@ final class YouTubePlaylists {
         kick(c);
     }
 
+    /** In the playlist already, waiting to go in, or set aside (tried again when a newer script connects). */
+    static synchronized boolean handled(Context c, String url, String playlist) {
+        String id = url + "|" + playlist, h = MediaCache.hash(id);
+        return done(c).has(h) || skipped(c).has(h) || queued(queue(c), id);
+    }
+
     /** Songs waiting to go in (no connection yet, or YouTube's daily limit). */
     static int waiting(Context c) { return queue(c).length(); }
 

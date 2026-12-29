@@ -3963,7 +3963,25 @@ public class PairedActivity extends Activity {
                     .setNegativeButton("Cancel",null).setPositiveButton("Done",(d,w)->{List<String> newly=new ArrayList<>();
                         for(int i=0;i<members.size();i++){if(picked[i]!=was[i])YouTubePlaylists.set(this,members.get(i)[0],members.get(i)[1],picked[i]);if(picked[i]&&!was[i])newly.add(members.get(i)[0]);}
                         if(newly.isEmpty())drawShared(s,c);else offerPastSongs(s,c,newly,()->drawShared(s,c));}).show();});}
-        pressable(r);return r;}
+        pressable(r);
+        // Songs from someone who's on that aren't in their playlist yet (sent before it was on, or not matched by
+        // an older version): one tap puts them in, without turning it off and on.
+        Map<String,List<String>> missing=missingPlaylistSongs(s,c);int count=0;for(List<String> l:missing.values())count+=l.size();
+        if(count==0)return r;
+        int all=count;LinearLayout box=vertical();box.addView(r);
+        TextView fill=text("Add "+all+(all==1?" missing song":" missing songs")+" to YouTube",14,chatSettings.theme(chatId).accent(dark),true);
+        fill.setPadding(dp(8),0,dp(8),dp(12));pressable(fill);
+        fill.setContentDescription("Add "+all+(all==1?" song":" songs")+" sent here that aren't in the YouTube playlist yet");
+        fill.setOnClickListener(v->{for(Map.Entry<String,List<String>> e:missing.entrySet())YouTubePlaylists.add(this,e.getValue(),e.getKey());
+            toast("Adding "+all+(all==1?" song\u2026":" songs\u2026"));drawShared(s,c);});
+        box.addView(fill);return box;}
+    /** By playlist, oldest first: songs sent here by people who are on that aren't in their playlist, waiting, or set aside. */
+    private Map<String,List<String>> missingPlaylistSongs(Shared s,JSONObject c){Map<String,List<String>> out=new LinkedHashMap<>();if(!YouTubePlaylists.ready(this))return out;
+        for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);if(PairedProtocol.outgoing(it.message,c)||!playlistSong(it))continue;
+            String num=PairedProtocol.number(PairedProtocol.participant(c,it.message.optString("participantID")));if(num.isEmpty()||!YouTubePlaylists.on(this,num))continue;
+            String playlist=YouTubePlaylists.playlistName(this,num);if(YouTubePlaylists.handled(this,it.url,playlist))continue;
+            out.computeIfAbsent(playlist,x->new ArrayList<>()).add(it.url);}
+        return out;}
     /** Just turned on for these people: their songs already sent in this chat can go in too (oldest first). */
     private void offerPastSongs(Shared s,JSONObject c,List<String> numbers,Runnable then){Map<String,List<String>> byPlaylist=new LinkedHashMap<>();int total=0;Set<String> keys=new HashSet<>();for(String n:numbers)keys.add(Nicknames.key(n));
         for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);if(PairedProtocol.outgoing(it.message,c))continue;
