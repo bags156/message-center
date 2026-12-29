@@ -54,6 +54,11 @@ final class YouTubePlaylists {
     static String link(Context c) { return prefs(c).getString("url", ""); }
     static boolean ready(Context c) { return !link(c).isEmpty(); }
     static String channel(Context c) { return prefs(c).getString("channel", ""); }
+    /** The script's version (from connecting): 2 and up searches YouTube for songs with no exact match. */
+    static int version(Context c) { return prefs(c).getInt("version", 1); }
+    /** The script that's pasted is older than the one Message Center gives now. */
+    static boolean oldScript(Context c) { return ready(c) && version(c) < SCRIPT_VERSION; }
+    static final int SCRIPT_VERSION = 2;
     /** The last thing that went wrong (for Settings), or "". */
     static String problem(Context c) { return prefs(c).getString("problem", ""); }
 
@@ -63,7 +68,7 @@ final class YouTubePlaylists {
     }
 
     /** Turns it off: forgets the link (the people chosen and the key stay, for turning it back on). */
-    static void forget(Context c) { prefs(c).edit().remove("url").remove("channel").remove("problem").apply(); }
+    static void forget(Context c) { prefs(c).edit().remove("url").remove("channel").remove("problem").remove("version").apply(); }
 
     /** The script to paste into script.google.com, with this phone's key in it. */
     static String script(Context c) {
@@ -80,16 +85,24 @@ final class YouTubePlaylists {
             + "    if (req.key !== KEY) return reply({ ok: false, error: 'wrong key' });\n"
             + "    if (req.ping) {\n"
             + "      const me = YouTube.Channels.list('snippet', { mine: true });\n"
-            + "      return reply({ ok: true, channel: me.items && me.items.length ? me.items[0].snippet.title : '' });\n"
+            + "      return reply({ ok: true, version: 2, channel: me.items && me.items.length ? me.items[0].snippet.title : '' });\n"
             + "    }\n"
+            + "    let video = req.video;\n"
+            + "    if (!video && req.query) {\n"
+            + "      // No exact match on YouTube Music: YouTube's own search finds the song.\n"
+            + "      const found = YouTube.Search.list('id', { q: req.query, type: 'video', videoCategoryId: '10', maxResults: 1 });\n"
+            + "      if (!found.items || !found.items.length || !found.items[0].id.videoId) return reply({ ok: false, error: 'not found on YouTube' });\n"
+            + "      video = found.items[0].id.videoId;\n"
+            + "    }\n"
+            + "    if (!video) return reply({ ok: false, error: 'no song' });\n"
             + "    const lock = LockService.getScriptLock();\n"
             + "    lock.waitLock(30000);\n"
             + "    try {\n"
             + "      const playlist = playlistFor(String(req.playlist || 'Songs from Message Center'));\n"
-            + "      const have = YouTube.PlaylistItems.list('id', { playlistId: playlist, videoId: req.video, maxResults: 1 });\n"
+            + "      const have = YouTube.PlaylistItems.list('id', { playlistId: playlist, videoId: video, maxResults: 1 });\n"
             + "      if (have.items && have.items.length) return reply({ ok: true, already: true });\n"
-            + "      YouTube.PlaylistItems.insert({ snippet: { playlistId: playlist, resourceId: { kind: 'youtube#video', videoId: req.video } } }, 'snippet');\n"
-            + "      return reply({ ok: true });\n"
+            + "      YouTube.PlaylistItems.insert({ snippet: { playlistId: playlist, resourceId: { kind: 'youtube#video', videoId: video } } }, 'snippet');\n"
+            + "      return reply({ ok: true, video: video, searched: !req.video });\n"
             + "    } finally {\n"
             + "      lock.releaseLock();\n"
             + "    }\n"
@@ -127,14 +140,17 @@ final class YouTubePlaylists {
         String u = url.trim();
         worker.execute(() -> {
             String channel = null, error = null;
+            int version = 1;
             try {
                 JSONObject r = call(u, new JSONObject().put("key", key(c)).put("ping", true));
-                if (r.optBoolean("ok")) channel = r.optString("channel");
+                if (r.optBoolean("ok")) { channel = r.optString("channel"); version = r.optInt("version", 1); }
                 else error = explain(r.optString("error"));
             } catch (Exception e) { error = explain(e.getMessage()); }
             if (channel != null) {
-                prefs(c).edit().putString("url", u).putString("channel", channel).remove("problem").apply();
-                Diagnostics.note("YouTube playlists: connected");
+                prefs(c).edit().putString("url", u).putString("channel", channel).putInt("version", version).remove("problem").apply();
+                Diagnostics.note("YouTube playlists: connected (script " + version + ")");
+                // A newer script can find songs the last one couldn't: try them again.
+                if (version >= SCRIPT_VERSION) retrySkipped(c);
             }
             String ch = channel, er = error;
             Main.h.post(() -> done.done(ch, er));
@@ -211,6 +227,24 @@ final class YouTubePlaylists {
 
     /** Songs waiting to go in (no connection yet, or YouTube's daily limit). */
     static int waiting(Context c) { return queue(c).length(); }
+
+    /** Songs that couldn't be matched (an older script, or YouTube found nothing), kept to try again. */
+    private static JSONObject skipped(Context c) { try { return new JSONObject(prefs(c).getString("skipped", "{}")); } catch (Exception e) { return new JSONObject(); } }
+    static int skippedCount(Context c) { return skipped(c).length(); }
+    private static synchronized void skip(Context c, JSONObject item) {
+        JSONObject all = skipped(c);
+        try { all.put(MediaCache.hash(item.optString("url") + "|" + item.optString("playlist")), new JSONObject().put("url", item.optString("url")).put("playlist", item.optString("playlist"))); } catch (Exception ignored) {}
+        prefs(c).edit().putString("skipped", all.toString()).apply();
+    }
+    /** Puts the skipped songs back in line. */
+    static synchronized void retrySkipped(Context c) {
+        JSONObject all = skipped(c);
+        if (all.length() == 0) return;
+        prefs(c).edit().remove("skipped").apply();
+        java.util.Map<String, List<String>> byPlaylist = new java.util.LinkedHashMap<>();
+        for (Iterator<String> it = all.keys(); it.hasNext(); ) { JSONObject o = all.optJSONObject(it.next()); if (o != null) byPlaylist.computeIfAbsent(o.optString("playlist"), k -> new ArrayList<>()).add(o.optString("url")); }
+        for (java.util.Map.Entry<String, List<String>> e : byPlaylist.entrySet()) add(c, e.getValue(), e.getKey());
+    }
 
     private static boolean queued(JSONArray q, String id) {
         for (int i = 0; i < q.length(); i++) { JSONObject o = q.optJSONObject(i); if (o != null && id.equals(o.optString("url") + "|" + o.optString("playlist"))) return true; }
@@ -293,15 +327,30 @@ final class YouTubePlaylists {
             MusicLinks.Link there = MusicLinks.parse(r.optString("url"));
             if (there != null && there.app == MusicLinks.App.YOUTUBE_MUSIC && there.kind == MusicLinks.Kind.SONG) video = there.id;
         }
-        if (video == null || !video.matches("[A-Za-z0-9_-]{11}")) { Diagnostics.note("YouTube playlists: a song wasn't found on YouTube Music, skipped"); return "skip"; }
+        String query = "";
+        if (video == null || !video.matches("[A-Za-z0-9_-]{11}")) {
+            video = null;
+            // No exact match on YouTube Music: the script (2 and up) has YouTube search for it by name.
+            JSONObject n = nameOf(c, url);
+            if (n != null && !"SONG".equals(n.optString("kind", "SONG"))) return "skip";
+            query = n == null ? "" : (n.optString("title") + " " + n.optString("artist")).trim();
+            if (query.isEmpty() || version(c) < 2) {
+                Diagnostics.note("YouTube playlists: a song had no exact match on YouTube Music" + (query.isEmpty() ? " and no name" : "; the script is too old to search") + ", set aside");
+                skip(c, item);
+                return "skip";
+            }
+        }
         long started = System.currentTimeMillis();
         try {
-            JSONObject r = call(link(c), new JSONObject().put("key", key(c)).put("playlist", playlist).put("video", video));
+            JSONObject body = new JSONObject().put("key", key(c)).put("playlist", playlist);
+            if (video != null) body.put("video", video); else body.put("query", query);
+            JSONObject r = call(link(c), body);
             if (r.optBoolean("ok")) {
-                Diagnostics.note("YouTube playlists: song " + (r.optBoolean("already") ? "was already there" : "added") + " in " + (System.currentTimeMillis() - started) / 100 / 10.0 + "s");
+                Diagnostics.note("YouTube playlists: song " + (r.optBoolean("already") ? "was already there" : "added") + (r.optBoolean("searched") ? " (found by YouTube's search)" : "") + " in " + (System.currentTimeMillis() - started) / 100 / 10.0 + "s");
                 return "added";
             }
             String error = r.optString("error");
+            if (error.contains("not found on YouTube")) { Diagnostics.note("YouTube playlists: YouTube's search found nothing, set aside"); skip(c, item); return "skip"; }
             prefs(c).edit().putString("problem", explain(error)).apply();
             Diagnostics.note("YouTube playlists: the script said no (" + explain(error) + ")");
             if (error.toLowerCase(java.util.Locale.ROOT).contains("quota")) return "quota";
@@ -313,6 +362,17 @@ final class YouTubePlaylists {
             Diagnostics.note("YouTube playlists: couldn't reach the script (" + (why.length() > 60 ? why.substring(0, 60) : why) + ")");
             return "retry";
         }
+    }
+
+    /** A link's name (title, artist, kind), found now if it hasn't been. Background thread. */
+    private static JSONObject nameOf(Context c, String url) {
+        JSONObject known = MusicApps.peekName(c, url);
+        if (known != null && !known.optString("title").isEmpty()) return known;
+        JSONObject[] got = new JSONObject[1];
+        CountDownLatch wait = new CountDownLatch(1);
+        MusicApps.name(c, url, r -> { got[0] = r; wait.countDown(); });
+        try { wait.await(60, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+        return got[0] == null || got[0].optString("title").isEmpty() ? null : got[0];
     }
 
     /** Minutes, then hours, between tries. Plain Java. */

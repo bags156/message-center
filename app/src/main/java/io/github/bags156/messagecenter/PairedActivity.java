@@ -3912,9 +3912,18 @@ public class PairedActivity extends Activity {
             chip.setOnClickListener(v->{if(songsNotHeard==only)return;songsNotHeard=only;drawShared(s,c);});
             LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(-2,-2);cl.setMarginEnd(dp(8));bar.addView(chip,cl);}
         bar.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
-        TextView make=text("Make it a playlist",14,accent,true);make.setPadding(dp(10),dp(8),dp(6),dp(8));pressable(make);
+        Set<String> sent=playlistSent(chatId);int fresh=0,every=0;
+        for(SharedItem it:s.songs)if(playlistSong(it)){every++;if(!sent.contains(MediaCache.hash(it.url)))fresh++;}
+        int freshCount=fresh,everyCount=every;
+        TextView make=text(sent.isEmpty()?"Make it a playlist":fresh==0?"Playlist up to date":"Update playlist \u00b7 "+fresh+" new",14,accent,true);make.setPadding(dp(10),dp(8),dp(6),dp(8));pressable(make);
         make.setContentDescription("Make it a playlist: the songs, on a page that adds them to Spotify, Apple Music, YouTube Music and more");
-        make.setOnClickListener(v->songsPlaylist(s,c,fetch));bar.addView(make);
+        make.setOnClickListener(v->{
+            if(sent.isEmpty()){songsPlaylist(s,c,fetch,false);return;}
+            List<String> labels=new ArrayList<>();List<Runnable> picks=new ArrayList<>();
+            if(freshCount>0){labels.add("Add the "+freshCount+(freshCount==1?" new song":" new songs"));picks.add(()->songsPlaylist(s,c,fetch,true));}
+            labels.add("Every song ("+everyCount+")");picks.add(()->songsPlaylist(s,c,fetch,false));
+            menuSheet(freshCount>0?"Update the playlist":"Every song is in your playlist",labels,picks);});
+        bar.addView(make);
         items.addView(bar);
         View auto=autoPlaylistRow(s,c);if(auto!=null)items.addView(auto);
         String month="";int names=0,shown=0;
@@ -3976,6 +3985,9 @@ public class PairedActivity extends Activity {
         if(people.isEmpty())msg.append("No one yet: turn it on for someone in a chat\u2019s Songs tab (Details \u203a Shared \u203a Songs).");
         else{msg.append(people.size()==1?"1 person: ":people.size()+" people: ");for(int i=0;i<people.size();i++)msg.append(i==0?"":", ").append(people.get(i)[1]);msg.append(".");}
         if(waiting>0)msg.append("\n\n").append(waiting).append(waiting==1?" song is":" songs are").append(" waiting to be added.");
+        int skipped=YouTubePlaylists.skippedCount(this);
+        if(skipped>0)msg.append("\n\n").append(skipped).append(skipped==1?" song":" songs").append(" had no exact match on YouTube Music.").append(YouTubePlaylists.oldScript(this)?" The newer script has YouTube search for them: tap Set up again for how to update it. They\u2019re added once it\u2019s updated.":"");
+        else if(YouTubePlaylists.oldScript(this))msg.append("\n\nA newer script is available: it finds songs with no exact match on YouTube Music. Tap Set up again for how to update it.");
         if(!problem.isEmpty())msg.append("\n\nLast problem: ").append(problem);
         AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("YouTube playlists").setMessage(msg.toString())
             .setNeutralButton("Set up again",(d,w)->youtubeSetup(after))
@@ -3993,6 +4005,7 @@ public class PairedActivity extends Activity {
             +"2. In Apps Script: Services (+) \u203a YouTube Data API v3 \u203a Add.\n\n"
             +"3. Deploy \u203a New deployment \u203a Select type \u203a Web app. Execute as: Me. Who has access: Anyone. Deploy, then allow it. Google warns that it isn\u2019t verified: it\u2019s your own script, so tap Advanced, then Go to it.\n\n"
             +"4. Copy the Web app URL, come back here, and tap Paste link.\n\n"
+            +"Updating the script you already have: paste the new one over it, then Deploy \u203a Manage deployments \u203a Edit (pencil) \u203a Version: New version \u203a Deploy. The link stays the same: tap Paste link and connect again.\n\n"
             +"The script has your phone\u2019s private key in it, so only Message Center on your phone can add songs. It gets each song\u2019s YouTube ID and the playlist\u2019s name, nothing else.";
         AlertDialog d=new AlertDialog.Builder(this).setTitle("YouTube playlists").setMessage(steps)
             .setNeutralButton("Copy script",null).setNegativeButton("Open Apps Script",null).setPositiveButton("Paste link",null).create();
@@ -4003,6 +4016,8 @@ public class PairedActivity extends Activity {
         d.show();}
     private void youtubeLink(Runnable after){EditText e=new EditText(this);e.setHint("https://script.google.com/macros/s/\u2026/exec");e.setSingleLine(true);
         try{ClipData cd=getSystemService(ClipboardManager.class).getPrimaryClip();if(cd!=null&&cd.getItemCount()>0){String t=String.valueOf(cd.getItemAt(0).coerceToText(this)).trim();if(YouTubePlaylists.looksRight(t))e.setText(t);}}catch(Exception ignored){}
+        // Connecting again after updating the script: the link stays the same.
+        if(e.getText().length()==0&&YouTubePlaylists.ready(this))e.setText(YouTubePlaylists.link(this));
         FrameLayout wrap=new FrameLayout(this);wrap.setPadding(dp(20),dp(8),dp(20),0);wrap.addView(e);
         new AlertDialog.Builder(this).setTitle("Web app link").setView(wrap).setNegativeButton("Cancel",null).setPositiveButton("Connect",(dd,w)->{String u=e.getText().toString().trim();
             if(!YouTubePlaylists.looksRight(u)){toast("That isn\u2019t a web app link from Apps Script. It starts with https://script.google.com/macros/s/ and ends with /exec.");return;}
@@ -4050,24 +4065,36 @@ public class PairedActivity extends Activity {
         if(known!=null&&!known.optString("how").equals("error")){MusicLinks.App opens=MusicLinks.App.named(known.optString("app"));openMusic(known,opens!=null?opens:app);return;}
         toast("Finding it in "+app.label+"\u2026");MusicApps.find(this,url,app,res->{MusicLinks.App opens=MusicLinks.App.named(res.optString("app"));openMusic(res,opens!=null?opens:app);});}
     /** The songs sent here (not albums, artists or podcasts), oldest first, on the playlist page; names not known yet are found first. */
-    private void songsPlaylist(Shared s,JSONObject c,boolean fetch){List<SharedItem> songs=new ArrayList<>(),unknown=new ArrayList<>();
-        for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);JSONObject n=songName(it.url);MusicLinks.Link l=MusicApps.link(it.url);
+    /**
+     * Songs sent here that the playlist page has had (by this phone), so Update playlist sends only the
+     * new ones to the playlist you made from it (TuneMyMusic can add to a playlist you already have).
+     */
+    private Set<String> playlistSent(String chat){Set<String> out=new HashSet<>();try{org.json.JSONArray a=new org.json.JSONArray(getSharedPreferences("paired",MODE_PRIVATE).getString("songs_sent:"+chat,"[]"));for(int i=0;i<a.length();i++)out.add(a.optString(i));}catch(Exception ignored){}return out;}
+    private void markPlaylistSent(String chat,List<SharedItem> songs){Set<String> all=playlistSent(chat);for(SharedItem it:songs)all.add(MediaCache.hash(it.url));org.json.JSONArray a=new org.json.JSONArray();for(String h:all)a.put(h);getSharedPreferences("paired",MODE_PRIVATE).edit().putString("songs_sent:"+chat,a.toString()).apply();}
+    /** A song (not an album, artist or podcast), as far as is known. */
+    private boolean playlistSong(SharedItem it){JSONObject n=songName(it.url);MusicLinks.Link l=MusicApps.link(it.url);String kind=n!=null&&!n.optString("kind").isEmpty()?n.optString("kind"):l!=null&&l.kind!=null?l.kind.name():"";return kind.isEmpty()||kind.equals("SONG");}
+    private void songsPlaylist(Shared s,JSONObject c,boolean fetch,boolean onlyNew){List<SharedItem> songs=new ArrayList<>(),unknown=new ArrayList<>();Set<String> sent=onlyNew?playlistSent(chatId):new HashSet<>();
+        for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);if(onlyNew&&sent.contains(MediaCache.hash(it.url)))continue;JSONObject n=songName(it.url);MusicLinks.Link l=MusicApps.link(it.url);
             String kind=n!=null&&!n.optString("kind").isEmpty()?n.optString("kind"):l!=null&&l.kind!=null?l.kind.name():"";
             if(!kind.isEmpty()&&!kind.equals("SONG"))continue;songs.add(it);if(n==null||n.optString("title").isEmpty())unknown.add(it);}
-        if(songs.isEmpty()){toast("No songs here yet, just albums, artists or podcasts.");return;}
-        if(unknown.isEmpty()||!fetch){openSongsPlaylist(songs,c);return;}
+        if(songs.isEmpty()){toast(onlyNew?"No new songs since the last update.":"No songs here yet, just albums, artists or podcasts.");return;}
+        Runnable redraw=()->{if(screen.equals("media")&&sharedTab==3)drawShared(s,c);};
+        if(unknown.isEmpty()||!fetch){openSongsPlaylist(songs,c,redraw);return;}
         toast("Getting the names of "+unknown.size()+(unknown.size()==1?" song\u2026":" songs\u2026"));int[] left={unknown.size()};boolean[] opened={false};
-        Runnable go=()->{if(opened[0])return;opened[0]=true;openSongsPlaylist(songs,c);};
+        Runnable go=()->{if(opened[0])return;opened[0]=true;openSongsPlaylist(songs,c,redraw);};
         for(SharedItem it:unknown)MusicApps.name(this,it.url,res->{if(--left[0]==0)go.run();});
         ui.postDelayed(go,30_000);}
-    private void openSongsPlaylist(List<SharedItem> songs,JSONObject c){List<JSONObject> out=new ArrayList<>();Set<String> seen=new HashSet<>();
+    private void openSongsPlaylist(List<SharedItem> songs,JSONObject c,Runnable after){List<JSONObject> out=new ArrayList<>();Set<String> seen=new HashSet<>();List<SharedItem> included=new ArrayList<>();
         for(SharedItem it:songs){JSONObject n=songName(it.url);if(n==null||n.optString("title").isEmpty()||!(n.optString("kind").isEmpty()||n.optString("kind").equals("SONG")))continue;
             if(!seen.add((MusicLinks.core(n.optString("title"),true)+"|"+MusicLinks.norm(MusicLinks.firstArtist(n.optString("artist"))))))continue;
             boolean mine=PairedProtocol.outgoing(it.message,c);
-            try{out.add(new JSONObject().put("title",n.optString("title")).put("artist",n.optString("artist")).put("video",n.optString("video")).put("mine",mine).put("by",mine?"":senderFirst(it.message,c)));}catch(Exception ignored){}
+            try{out.add(new JSONObject().put("title",n.optString("title")).put("artist",n.optString("artist")).put("video",n.optString("video")).put("mine",mine).put("by",mine?"":senderFirst(it.message,c)));included.add(it);}catch(Exception ignored){}
             if(out.size()==SharedQueue.LINK_SONGS)break;}
         if(out.isEmpty()){toast("Couldn't get these songs' names. Check the connection and try again.");return;}
-        openLink(SharedQueue.playlistLink("Songs from "+PairedProtocol.title(c),out,System.currentTimeMillis()));}
+        // Marked as in the playlist now: the next Update playlist sends only what's come since.
+        markPlaylistSent(chatId,included);
+        openLink(SharedQueue.playlistLink("Songs from "+PairedProtocol.title(c),out,System.currentTimeMillis()));
+        after.run();}
     /** "November", or "November 2025" for another year. */
     private static String monthLabel(long time){java.util.Calendar now=java.util.Calendar.getInstance(),at=java.util.Calendar.getInstance();at.setTimeInMillis(time);
         String name=at.getDisplayName(java.util.Calendar.MONTH,java.util.Calendar.LONG,Locale.getDefault());

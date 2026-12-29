@@ -935,7 +935,10 @@ final class MusicLinks {
             String browseId = browse == null ? "" : browse.optString("browseId");
             switch (item.kind) {
                 case SONG: {
-                    if (!sameName(title, item.title) || !sameArtist(sub, item.artist)) continue;
+                    // A track that's two songs ("Summer Love / Set the Mood (Prelude)") is either of them.
+                    boolean named = sameName(title, item.title);
+                    if (!named) for (String part : title.split("\\s+/\\s+")) if (!part.equals(title) && sameName(part, item.title)) named = true;
+                    if (!named || !sameArtist(sub, item.artist)) continue;
                     JSONObject data = r.optJSONObject("playlistItemData");
                     String v = data != null ? data.optString("videoId") : "";
                     if (v.isEmpty()) v = firstString(r, "videoId");
