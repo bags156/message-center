@@ -1,6 +1,5 @@
-# Message Center 1.5.221
+# Message Center 1.5.222
 
 YouTube playlists:
-- When a song from someone you've turned on can't be added to their playlist, a note under the song in the chat says so: "Couldn't add this to your YouTube playlist · Try again". It's shown on your phone only and never sent. Tap it to try again. Songs that go in show nothing extra.
-- After you paste the newer script into Apps Script, Message Center notices on its own the next time a song needs it, or when you tap Try again. You no longer have to connect again in Settings.
-- If the link still runs the old script, the Songs tab says why. Usually it's because the script went out as a New deployment, which gets a new link, instead of a new version of the existing deployment.
+- When a song's own service doesn't give its name, the name on its link's page is used for YouTube's search instead (for Spotify, the song and the artist), so fewer songs are set aside.
+- The Songs tab now says why songs had no match: the script is too old to search, their names couldn't be read, or YouTube's search found nothing. Before, it always said to update the script, even when that wasn't the reason.

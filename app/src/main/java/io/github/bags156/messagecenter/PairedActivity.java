@@ -4002,9 +4002,14 @@ public class PairedActivity extends Activity {
         if(count==0&&waitingHere==0&&asideCount==0)return r;
         LinearLayout box=vertical();box.addView(r);
         // Songs set aside (YouTube found no match): say so; a tap tries them again (after updating the script, it searches).
-        if(asideCount>0){int n=asideCount;boolean old=YouTubePlaylists.oldScript(this);
-            String problem=YouTubePlaylists.problem(this);
-            TextView a=text(n+(n==1?" song":" songs")+" had no match on YouTube Music \u00b7 Try again"+(old?"\n"+(problem.contains("still the old one")?problem:"Update the script for YouTube to search for "+(n==1?"it":"them")+": Settings \u203a Music and podcasts \u203a YouTube playlists \u203a Set up again. Then Try again here."):""),13,muted,false);
+        if(asideCount>0){int n=asideCount;Set<String> whys=new HashSet<>();for(Map.Entry<String,List<String>> e:aside.entrySet())for(String u:e.getValue())whys.add(YouTubePlaylists.why(this,u,e.getKey()));
+            String problem=YouTubePlaylists.problem(this),why;
+            // Said as it is: the script's too old to search, there was no name to search by, or YouTube has nothing.
+            if(whys.contains("old"))why=problem.contains("still the old one")?problem:"Update the script for YouTube to search for "+(n==1?"it":"them")+": Settings \u203a Music and podcasts \u203a YouTube playlists \u203a Set up again. Then Try again here.";
+            else if(whys.contains("noname"))why="Their names couldn\u2019t be read to search by. Check the connection, then Try again.";
+            else if(whys.contains("notfound"))why="YouTube\u2019s search found nothing for "+(n==1?"it":"them")+". "+(n==1?"It":"They")+" may not be on YouTube.";
+            else why=problem;
+            TextView a=text(n+(n==1?" song":" songs")+" had no match on YouTube Music \u00b7 Try again"+(why.isEmpty()?"":"\n"+why),13,muted,false);
             a.setPadding(dp(8),0,dp(8),dp(10));pressable(a);a.setContentDescription(a.getText()+". Tap to try again.");
             a.setOnClickListener(v->{YouTubePlaylists.retry(this,aside);toast("Trying again\u2026");ui.postDelayed(()->{if(screen.equals("media")&&sharedTab==3)drawShared(s,c);},8000);});
             box.addView(a);}
