@@ -20,6 +20,20 @@ final class InboxOrder {
         return out;
     }
 
+    /**
+     * The home screen widget's order (MessagesWidget.ORDERS): "pinned" (pinned, then newest), "unread"
+     * (unread, newest first, then pinned, then newest: with nothing unread it's the same as pinned), or
+     * "newest" (newest first, pins or not).
+     */
+    static List<JSONObject> widget(List<JSONObject> chats, Predicate<JSONObject> pinned, Predicate<JSONObject> unread, String order) {
+        if (!"unread".equals(order) && !"newest".equals(order)) return sort(chats, pinned);
+        List<JSONObject> out = new ArrayList<>(chats);
+        Comparator<JSONObject> newest = Comparator.comparingLong(PairedProtocol::time).reversed();
+        if ("newest".equals(order)) out.sort(newest);
+        else out.sort(Comparator.<JSONObject>comparingInt(c -> unread.test(c) ? 0 : pinned.test(c) ? 1 : 2).thenComparing(newest));
+        return out;
+    }
+
     enum Stamp { TIME, WEEKDAY, MONTH_DAY, FULL_DATE }
 
     /** Today: time. Last 6 days: weekday. This year: month and day. Older: full date. */
