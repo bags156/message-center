@@ -249,6 +249,8 @@ final class YouTubePlaylists {
         retry(c, one);
         tryNow(c);
     }
+    /** Why a song was set aside (see skip), or "". */
+    static synchronized String why(Context c, String url, String playlist) { JSONObject o = skipped(c).optJSONObject(MediaCache.hash(url + "|" + playlist)); return o == null ? "" : o.optString("why", "old"); }
     /** This song was set aside: no match on YouTube (or a week of problems). */
     static synchronized boolean setAside(Context c, String url, String playlist) { return skipped(c).has(MediaCache.hash(url + "|" + playlist)); }
     /** Puts this chat's set-aside songs back in line (YouTube may find them now). */
@@ -272,9 +274,11 @@ final class YouTubePlaylists {
     /** Songs that couldn't be matched (an older script, or YouTube found nothing), kept to try again. */
     private static JSONObject skipped(Context c) { try { return new JSONObject(prefs(c).getString("skipped", "{}")); } catch (Exception e) { return new JSONObject(); } }
     static int skippedCount(Context c) { return skipped(c).length(); }
-    private static synchronized void skip(Context c, JSONObject item) {
+    private static synchronized void skip(Context c, JSONObject item) { skip(c, item, "failed"); }
+    /** why: "old" (the script can't search yet), "noname" (no name to search by), "notfound" (YouTube found nothing), "failed" (a week of problems). */
+    private static synchronized void skip(Context c, JSONObject item, String why) {
         JSONObject all = skipped(c);
-        try { all.put(MediaCache.hash(item.optString("url") + "|" + item.optString("playlist")), new JSONObject().put("url", item.optString("url")).put("playlist", item.optString("playlist"))); } catch (Exception ignored) {}
+        try { all.put(MediaCache.hash(item.optString("url") + "|" + item.optString("playlist")), new JSONObject().put("url", item.optString("url")).put("playlist", item.optString("playlist")).put("why", why)); } catch (Exception ignored) {}
         prefs(c).edit().putString("skipped", all.toString()).apply();
     }
     /** Puts the skipped songs back in line. */
@@ -381,10 +385,13 @@ final class YouTubePlaylists {
             JSONObject n = nameOf(c, url);
             if (n != null && !"SONG".equals(n.optString("kind", "SONG"))) return "skip";
             query = n == null ? "" : (n.optString("title") + " " + n.optString("artist")).trim();
-            if (query.isEmpty() || freshVersion(c) < 2) {
-                Diagnostics.note("YouTube playlists: a song had no exact match on YouTube Music" + (query.isEmpty() ? " and no name" : "; the script is too old to search") + ", set aside");
-                if (!query.isEmpty()) prefs(c).edit().putString("problem", "The script at your link is still the old one. In Apps Script, edit the existing deployment (Deploy \u203a Manage deployments \u203a pencil) and pick New version. If you made a New deployment instead, its link changed: copy that Web app URL and paste it in Message Center.").apply();
-                skip(c, item);
+            // No name from its own service: the name its link's page gives ("Song", "Artist · Song · 2024").
+            if (query.isEmpty()) query = pageName(c, url);
+            if (query.isEmpty()) { Diagnostics.note("YouTube playlists: a song had no exact match on YouTube Music and no name to search by, set aside"); skip(c, item, "noname"); return "skip"; }
+            if (freshVersion(c) < 2) {
+                Diagnostics.note("YouTube playlists: a song had no exact match on YouTube Music; the script is too old to search, set aside");
+                prefs(c).edit().putString("problem", "The script at your link is still the old one. In Apps Script, edit the existing deployment (Deploy \u203a Manage deployments \u203a pencil) and pick New version. If you made a New deployment instead, its link changed: copy that Web app URL and paste it in Message Center.").apply();
+                skip(c, item, "old");
                 return "skip";
             }
         }
@@ -398,7 +405,7 @@ final class YouTubePlaylists {
                 return "added";
             }
             String error = r.optString("error");
-            if (error.contains("not found on YouTube")) { Diagnostics.note("YouTube playlists: YouTube's search found nothing, set aside"); skip(c, item); return "skip"; }
+            if (error.contains("not found on YouTube")) { Diagnostics.note("YouTube playlists: YouTube's search found nothing, set aside"); skip(c, item, "notfound"); return "skip"; }
             prefs(c).edit().putString("problem", explain(error)).apply();
             Diagnostics.note("YouTube playlists: the script said no (" + explain(error) + ")");
             if (error.toLowerCase(java.util.Locale.ROOT).contains("quota")) return "quota";
@@ -431,6 +438,32 @@ final class YouTubePlaylists {
             }
         } catch (Exception ignored) {}
         return version(c);
+    }
+
+    /**
+     * A song's name from its link's page, for YouTube to search by when its service didn't say: the page's
+     * title, plus the artist where the page puts it first in its description ("Artist · Song · 2024"). Background.
+     */
+    private static String pageName(Context c, String url) {
+        JSONObject p = LinkPreviews.peekSaved(c, url);
+        if (p == null) {
+            JSONObject[] got = new JSONObject[1];
+            CountDownLatch wait = new CountDownLatch(1);
+            LinkPreviews.load(c, url, r -> { got[0] = r; wait.countDown(); });
+            try { wait.await(30, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+            p = got[0];
+        }
+        return p == null ? "" : searchName(p.optString("title"), p.optString("description"));
+    }
+    /** Plain Java: "Breathe" + "Malcolm Todd · Song · 2025" → "Breathe Malcolm Todd"; services' names and "on Apple Music" taken off. */
+    static String searchName(String title, String description) {
+        String t = title == null ? "" : title.replace("\u200e", "").replaceAll("(?i)\\s*[|\u2013\u2014-]\\s*(spotify|apple music|youtube music|youtube|deezer|tidal|amazon music|soundcloud)\\s*$", "")
+            .replaceAll("(?i)\\s+on (apple music|spotify|deezer|tidal|amazon music)$", "").replaceAll("(?i)\\s*-\\s*song and lyrics by\\s*", " ").trim();
+        String d = description == null ? "" : description.trim();
+        String artist = "";
+        if (d.contains("\u00b7")) { String first = d.substring(0, d.indexOf('\u00b7')).trim(); if (!first.isEmpty() && first.length() <= 60) artist = first; }
+        String q = (t + " " + artist).trim().replaceAll("\\s+", " ");
+        return q.length() > 120 ? q.substring(0, 120) : q;
     }
 
     /** A link's name (title, artist, kind), found now if it hasn't been. Background thread. */

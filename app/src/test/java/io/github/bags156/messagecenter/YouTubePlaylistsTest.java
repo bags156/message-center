@@ -29,4 +29,13 @@ public class YouTubePlaylistsTest {
         assertEquals(24 * 3600_000L, YouTubePlaylists.backoff(20));
         assertEquals(60_000, YouTubePlaylists.backoff(0));
     }
+
+    /** A song's name from its link's page, for YouTube to search by. */
+    @Test public void searchNameFromAPage() {
+        assertEquals("Breathe Malcolm Todd", YouTubePlaylists.searchName("Breathe", "Malcolm Todd \u00b7 Song \u00b7 2025"));
+        assertEquals("Breathe Malcolm Todd", YouTubePlaylists.searchName("Breathe - song and lyrics by Malcolm Todd | Spotify", ""));
+        assertEquals("Breathe - Single by Malcolm Todd", YouTubePlaylists.searchName("\u200eBreathe - Single by Malcolm Todd - Apple Music", "Listen to Breathe by Malcolm Todd on Apple Music. 2025."));
+        assertEquals("Girls", YouTubePlaylists.searchName("Girls", "A long description with no dot separators at all"));
+        assertEquals("", YouTubePlaylists.searchName("", ""));
+    }
 }
