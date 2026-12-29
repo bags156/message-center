@@ -3967,14 +3967,40 @@ public class PairedActivity extends Activity {
         // Songs from someone who's on that aren't in their playlist yet (sent before it was on, or not matched by
         // an older version): one tap puts them in, without turning it off and on.
         Map<String,List<String>> missing=missingPlaylistSongs(s,c);int count=0;for(List<String> l:missing.values())count+=l.size();
-        if(count==0)return r;
-        int all=count;LinearLayout box=vertical();box.addView(r);
+        // Songs already in line that haven't gone in yet (a problem along the way): say so, and why, with Try now.
+        int waitingHere=waitingPlaylistSongs(s,c);
+        Map<String,List<String>> aside=asidePlaylistSongs(s,c);int asideCount=0;for(List<String> l:aside.values())asideCount+=l.size();
+        if(count==0&&waitingHere==0&&asideCount==0)return r;
+        LinearLayout box=vertical();box.addView(r);
+        // Songs set aside (YouTube found no match): say so; a tap tries them again (after updating the script, it searches).
+        if(asideCount>0){int n=asideCount;boolean old=YouTubePlaylists.oldScript(this);
+            TextView a=text(n+(n==1?" song":" songs")+" had no match on YouTube Music \u00b7 Try again"+(old?"\nUpdate the script for YouTube to search for "+(n==1?"it":"them")+": Settings \u203a Music and podcasts \u203a YouTube playlists \u203a Set up again.":""),13,muted,false);
+            a.setPadding(dp(8),0,dp(8),dp(10));pressable(a);a.setContentDescription(a.getText()+". Tap to try again.");
+            a.setOnClickListener(v->{YouTubePlaylists.retry(this,aside);toast("Trying again\u2026");ui.postDelayed(()->{if(screen.equals("media")&&sharedTab==3)drawShared(s,c);},8000);});
+            box.addView(a);}
+        if(waitingHere>0){String problem=YouTubePlaylists.problem(this);
+            TextView wait=text(waitingHere+(waitingHere==1?" song is":" songs are")+" waiting to go in \u00b7 Try now"+(problem.isEmpty()?"":"\n"+problem),13,muted,false);
+            wait.setPadding(dp(8),0,dp(8),dp(10));pressable(wait);wait.setContentDescription(wait.getText()+". Tap to try now.");
+            wait.setOnClickListener(v->{YouTubePlaylists.tryNow(this);toast("Trying now\u2026");ui.postDelayed(()->{if(screen.equals("media")&&sharedTab==3)drawShared(s,c);},8000);});
+            box.addView(wait);}
+        if(count==0)return box;
+        int all=count;
         TextView fill=text("Add "+all+(all==1?" missing song":" missing songs")+" to YouTube",14,chatSettings.theme(chatId).accent(dark),true);
         fill.setPadding(dp(8),0,dp(8),dp(12));pressable(fill);
         fill.setContentDescription("Add "+all+(all==1?" song":" songs")+" sent here that aren't in the YouTube playlist yet");
         fill.setOnClickListener(v->{for(Map.Entry<String,List<String>> e:missing.entrySet())YouTubePlaylists.add(this,e.getValue(),e.getKey());
             toast("Adding "+all+(all==1?" song\u2026":" songs\u2026"));drawShared(s,c);});
         box.addView(fill);return box;}
+    /** By playlist: songs sent here by people who are on that were set aside (no match on YouTube). */
+    private Map<String,List<String>> asidePlaylistSongs(Shared s,JSONObject c){Map<String,List<String>> out=new LinkedHashMap<>();if(!YouTubePlaylists.ready(this))return out;
+        for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);if(PairedProtocol.outgoing(it.message,c))continue;String num=PairedProtocol.number(PairedProtocol.participant(c,it.message.optString("participantID")));
+            if(num.isEmpty()||!YouTubePlaylists.on(this,num))continue;String pl=YouTubePlaylists.playlistName(this,num);if(YouTubePlaylists.setAside(this,it.url,pl))out.computeIfAbsent(pl,x->new ArrayList<>()).add(it.url);}
+        return out;}
+    /** Songs sent here by people who are on that are waiting to go in their playlist. */
+    private int waitingPlaylistSongs(Shared s,JSONObject c){int n=0;if(!YouTubePlaylists.ready(this))return 0;
+        for(SharedItem it:s.songs){if(PairedProtocol.outgoing(it.message,c))continue;String num=PairedProtocol.number(PairedProtocol.participant(c,it.message.optString("participantID")));
+            if(num.isEmpty()||!YouTubePlaylists.on(this,num))continue;if(YouTubePlaylists.waiting(this,it.url,YouTubePlaylists.playlistName(this,num)))n++;}
+        return n;}
     /** By playlist, oldest first: songs sent here by people who are on that aren't in their playlist, waiting, or set aside. */
     private Map<String,List<String>> missingPlaylistSongs(Shared s,JSONObject c){Map<String,List<String>> out=new LinkedHashMap<>();if(!YouTubePlaylists.ready(this))return out;
         for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);if(PairedProtocol.outgoing(it.message,c)||!playlistSong(it))continue;

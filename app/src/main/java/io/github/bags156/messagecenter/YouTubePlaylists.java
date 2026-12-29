@@ -233,6 +233,25 @@ final class YouTubePlaylists {
 
     /** Songs waiting to go in (no connection yet, or YouTube's daily limit). */
     static int waiting(Context c) { return queue(c).length(); }
+    /** This song was set aside: no match on YouTube (or a week of problems). */
+    static synchronized boolean setAside(Context c, String url, String playlist) { return skipped(c).has(MediaCache.hash(url + "|" + playlist)); }
+    /** Puts this chat's set-aside songs back in line (YouTube may find them now). */
+    static synchronized void retry(Context c, java.util.Map<String, List<String>> byPlaylist) {
+        JSONObject all = skipped(c);
+        for (java.util.Map.Entry<String, List<String>> e : byPlaylist.entrySet()) for (String url : e.getValue()) all.remove(MediaCache.hash(url + "|" + e.getKey()));
+        prefs(c).edit().putString("skipped", all.toString()).apply();
+        for (java.util.Map.Entry<String, List<String>> e : byPlaylist.entrySet()) add(c, e.getValue(), e.getKey());
+    }
+    /** This song is waiting to go in this playlist. */
+    static synchronized boolean waiting(Context c, String url, String playlist) { return queued(queue(c), url + "|" + playlist); }
+    /** Tries every waiting song now, rather than at its next turn. */
+    static synchronized void tryNow(Context context) {
+        Context c = context.getApplicationContext();
+        JSONArray q = queue(c);
+        for (int i = 0; i < q.length(); i++) { JSONObject o = q.optJSONObject(i); if (o != null) try { o.put("next", 0); } catch (Exception ignored) {} }
+        prefs(c).edit().putString("queue", q.toString()).apply();
+        kick(c);
+    }
 
     /** Songs that couldn't be matched (an older script, or YouTube found nothing), kept to try again. */
     private static JSONObject skipped(Context c) { try { return new JSONObject(prefs(c).getString("skipped", "{}")); } catch (Exception e) { return new JSONObject(); } }
@@ -299,8 +318,11 @@ final class YouTubePlaylists {
                     if (!id.equals(o.optString("url") + "|" + o.optString("playlist"))) { kept.put(o); continue; }
                     if (outcome.equals("added") || outcome.equals("skip")) continue;
                     int tries = o.optInt("tries") + 1;
-                    if (tries > 8 && !outcome.equals("quota")) continue; // a week of trying: give up on it
-                    try { o.put("tries", tries).put("next", System.currentTimeMillis() + (outcome.equals("quota") ? untilTomorrow() : backoff(tries))); } catch (Exception ignored) {}
+                    // A week of trying: set aside (shown, and tried again with a newer script) rather than lost.
+                    if (tries > 8 && !outcome.equals("quota")) { skip(c, o); continue; }
+                    // The script turned down this exact video: next time YouTube searches by name, soon.
+                    boolean byName = outcome.equals("refused") && version(c) >= 2 && !o.optBoolean("search");
+                    try { o.put("tries", tries).put("next", System.currentTimeMillis() + (outcome.equals("quota") ? untilTomorrow() : byName ? 30_000 : backoff(tries))); if (byName) o.put("search", true); } catch (Exception ignored) {}
                     kept.put(o);
                 }
                 SharedPreferences.Editor e = prefs(c).edit().putString("queue", kept.toString());
@@ -320,7 +342,10 @@ final class YouTubePlaylists {
         String url = item.optString("url"), playlist = item.optString("playlist");
         MusicLinks.Link l = MusicApps.link(url);
         String video = null;
-        if (l != null && l.app == MusicLinks.App.YOUTUBE_MUSIC && l.kind == MusicLinks.Kind.SONG) video = l.id;
+        // After the script turned down its exact video (unavailable, or not allowed in playlists), it goes by name.
+        boolean byName = item.optBoolean("search");
+        if (byName) video = null;
+        else if (l != null && l.app == MusicLinks.App.YOUTUBE_MUSIC && l.kind == MusicLinks.Kind.SONG) video = l.id;
         else {
             JSONObject[] found = new JSONObject[1];
             CountDownLatch wait = new CountDownLatch(1);
@@ -361,7 +386,7 @@ final class YouTubePlaylists {
             Diagnostics.note("YouTube playlists: the script said no (" + explain(error) + ")");
             if (error.toLowerCase(java.util.Locale.ROOT).contains("quota")) return "quota";
             if (error.contains("wrong key") || error.contains("YouTube is not defined")) return "stop";
-            return "retry";
+            return "refused";
         } catch (Exception e) {
             String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             if (why.startsWith("HTTP 4") || why.contains("not JSON")) prefs(c).edit().putString("problem", explain(why)).apply();
