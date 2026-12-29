@@ -11,6 +11,20 @@ import static org.junit.Assert.*;
 public class InboxOrderTest {
     private static final TimeZone ZONE = TimeZone.getTimeZone("America/Chicago");
 
+    /** The widget: unread first (newest first), then pinned, then the rest; with nothing unread, pinned first as before. */
+    @Test public void widgetOrders() throws Exception {
+        JSONObject pinnedOld = chat("pinnedOld", 100, true), unreadNew = chat("unreadNew", 400, false), unreadOld = chat("unreadOld", 200, false), plain = chat("plain", 300, false);
+        unreadNew.put("unread", true); unreadOld.put("unread", true);
+        List<JSONObject> chats = Arrays.asList(pinnedOld, unreadOld, plain, unreadNew);
+        java.util.function.Predicate<JSONObject> pin = c -> c.optBoolean("pinned"), unread = c -> c.optBoolean("unread");
+        assertEquals("unreadNew unreadOld pinnedOld plain", ids(InboxOrder.widget(chats, pin, unread, "unread")));
+        assertEquals("pinnedOld unreadNew plain unreadOld", ids(InboxOrder.widget(chats, pin, unread, "pinned")));
+        assertEquals("unreadNew plain unreadOld pinnedOld", ids(InboxOrder.widget(chats, pin, unread, "newest")));
+        assertEquals("pinnedOld unreadNew plain unreadOld", ids(InboxOrder.widget(chats, pin, unread, "something old")));
+        assertEquals("pinnedOld plain", ids(InboxOrder.widget(Arrays.asList(plain, pinnedOld), pin, unread, "unread")));
+    }
+    private static String ids(List<JSONObject> chats) { StringBuilder b = new StringBuilder(); for (JSONObject c : chats) b.append(b.length() == 0 ? "" : " ").append(c.optString("conversationID")); return b.toString(); }
+
     private static JSONObject chat(String id, long time, boolean pinned) throws Exception {
         return new JSONObject().put("conversationID", id).put("lastMessageTimestamp", time * 1000).put("pinned", pinned);
     }

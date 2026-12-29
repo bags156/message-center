@@ -15,9 +15,11 @@ final class ChatSettings {
     void dismissReply(String id,long time){prefs.edit().putLong("reply-done:"+id,time).remove("reply-later:"+id).apply();}
     void snoozeReply(String id,long time){prefs.edit().putLong("reply-later:"+id,time).apply();}
     private final SharedPreferences prefs;
-    ChatSettings(Context context) { prefs = context.getSharedPreferences("chat-settings", Context.MODE_PRIVATE); }
+    /** For redrawing the home screen widget when a chat's read here (none in unit tests). */
+    private final Context app;
+    ChatSettings(Context context) { prefs = context.getSharedPreferences("chat-settings", Context.MODE_PRIVATE); app = context.getApplicationContext(); }
     /** For unit tests: kept in the given storage. */
-    ChatSettings(SharedPreferences prefs) { this.prefs = prefs; }
+    ChatSettings(SharedPreferences prefs) { this.prefs = prefs; app = null; }
 
     boolean pinned(JSONObject chat) {
         String id = chat.optString("conversationID");
@@ -111,7 +113,7 @@ final class ChatSettings {
     void setReceipts(String id, boolean on) { prefs.edit().putBoolean("receipts:" + id, on).apply(); }
 
     long seen(String id) { return prefs.getLong("seen:" + id, 0); }
-    void markSeen(String id, long time) { if (time > seen(id)) prefs.edit().putLong("seen:" + id, time).apply(); }
+    void markSeen(String id, long time) { if (time > seen(id)) { prefs.edit().putLong("seen:" + id, time).apply(); if (app != null) MessagesWidget.refreshSoon(app); } }
     String markedRead(String id) { return prefs.getString("read:" + id, ""); }
     void setMarkedRead(String id, String messageID) { prefs.edit().putString("read:" + id, messageID).apply(); }
 
@@ -123,7 +125,7 @@ final class ChatSettings {
 
     /** "Mark as unread" is kept in this app only; Google's protocol has no way to set it on the phone. */
     boolean markedUnread(String id) { return prefs.getBoolean("unread:" + id, false); }
-    void setMarkedUnread(String id, boolean unread) { prefs.edit().putBoolean("unread:" + id, unread).apply(); }
+    void setMarkedUnread(String id, boolean unread) { prefs.edit().putBoolean("unread:" + id, unread).apply(); if (app != null) MessagesWidget.refreshSoon(app); }
 
     /** Muted chats post no notifications here (Google Messages is told too). */
     boolean muted(String id) { return prefs.getBoolean("muted:" + id, false); }
