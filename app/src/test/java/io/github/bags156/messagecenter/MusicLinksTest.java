@@ -330,4 +330,17 @@ public class MusicLinksTest {
         net = new Fake().on("follow:https://on.soundcloud.com/x", "https://soundcloud.com/theweeknd/blinding-lights");
         assertEquals(MusicLinks.Kind.SONG, MusicLinks.expand(MusicLinks.parse("https://on.soundcloud.com/x"), net).kind);
     }
+
+    /** YouTube Music lists some songs as one track with the next ("Summer Love / Set the Mood (Prelude)"): still the song. */
+    @Test public void youtubeMusicMedleyMatchesItsSong() throws Exception {
+        org.json.JSONObject row = new org.json.JSONObject("{\"musicResponsiveListItemRenderer\":{\"flexColumns\":["
+            + "{\"musicResponsiveListItemFlexColumnRenderer\":{\"text\":{\"runs\":[{\"text\":\"Summer Love / Set the Mood (Prelude)\"}]}}},"
+            + "{\"musicResponsiveListItemFlexColumnRenderer\":{\"text\":{\"runs\":[{\"text\":\"Song\"},{\"text\":\" \u2022 \"},{\"text\":\"Justin Timberlake\"}]}}}],"
+            + "\"playlistItemData\":{\"videoId\":\"abcdefghijk\"}}}");
+        org.json.JSONObject root = new org.json.JSONObject().put("contents", new org.json.JSONArray().put(row));
+        MusicLinks.Item song = new MusicLinks.Item(MusicLinks.Kind.SONG); song.title = "Summer Love"; song.artist = "Justin Timberlake";
+        org.junit.Assert.assertEquals("https://music.youtube.com/watch?v=abcdefghijk", MusicLinks.youtubeResult(root, song));
+        MusicLinks.Item other = new MusicLinks.Item(MusicLinks.Kind.SONG); other.title = "Mirrors"; other.artist = "Justin Timberlake";
+        org.junit.Assert.assertNull(MusicLinks.youtubeResult(root, other));
+    }
 }
