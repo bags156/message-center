@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.appwidget.AppWidgetManager;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -27,15 +28,18 @@ public final class WidgetOptions extends Activity {
         box.setPadding(pad, pad / 2, pad, 0);
         RadioGroup order = new RadioGroup(this);
         String now = MessagesWidget.order(this);
+        RadioButton[] buttons = new RadioButton[MessagesWidget.ORDERS.length];
+        boolean any = false;
         for (int i = 0; i < MessagesWidget.ORDERS.length; i++) {
             RadioButton b = new RadioButton(this);
-            b.setId(i + 1);
+            b.setId(View.generateViewId());
+            buttons[i] = b;
             b.setText(MessagesWidget.ORDER_LABELS[i]);
             b.setTextSize(16);
             order.addView(b);
-            if (MessagesWidget.ORDERS[i].equals(now)) b.setChecked(true);
+            if (MessagesWidget.ORDERS[i].equals(now)) { b.setChecked(true); any = true; }
         }
-        if (order.getCheckedRadioButtonId() == -1) order.check(1);
+        if (!any) buttons[0].setChecked(true);
         box.addView(order);
         Switch previews = new Switch(this);
         previews.setText("Show each chat's newest message");
@@ -47,8 +51,7 @@ public final class WidgetOptions extends Activity {
             .setTitle("Widget")
             .setView(box)
             .setPositiveButton("Done", (d, w) -> {
-                int pick = order.getCheckedRadioButtonId() - 1;
-                if (pick >= 0 && pick < MessagesWidget.ORDERS.length) MessagesWidget.setOrder(this, MessagesWidget.ORDERS[pick]);
+                for (int i = 0; i < buttons.length; i++) if (buttons[i].isChecked()) MessagesWidget.setOrder(this, MessagesWidget.ORDERS[i]);
                 MessagesWidget.setPreviews(this, previews.isChecked());
             })
             .setNegativeButton("Cancel", null)
