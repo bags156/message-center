@@ -4007,6 +4007,7 @@ public class PairedActivity extends Activity {
             // Said as it is: the script's too old to search, there was no name to search by, or YouTube has nothing.
             if(whys.contains("old"))why=problem.contains("still the old one")?problem:"Update the script for YouTube to search for "+(n==1?"it":"them")+": Settings \u203a Music and podcasts \u203a YouTube playlists \u203a Set up again. Then Try again here.";
             else if(whys.contains("noname"))why=(n==1?"Its link doesn\u2019t say what song it is":"Their links don\u2019t say what songs they are")+", so there\u2019s nothing to search by. "+(n==1?"It":"They")+" may have been taken off the service it was shared from. Hold here to stop trying.";
+            else if(whys.contains("noalbum"))why="The album\u2019s songs couldn\u2019t be found in Apple\u2019s catalog, which lists them. Try again later, or hold here to stop trying.";
             else if(whys.contains("notfound"))why="YouTube\u2019s search found nothing for "+(n==1?"it":"them")+". "+(n==1?"It":"They")+" may not be on YouTube.";
             else why=problem;
             TextView a=text(n+(n==1?" song":" songs")+" had no match on YouTube Music \u00b7 Try again"+(why.isEmpty()?"":"\n"+why),13,muted,false);
@@ -4024,7 +4025,8 @@ public class PairedActivity extends Activity {
             box.addView(wait);}
         if(count==0)return box;
         int all=count;
-        TextView fill=text("Add "+all+(all==1?" missing song":" missing songs")+" to YouTube",14,chatSettings.theme(chatId).accent(dark),true);
+        boolean albums=false;for(List<String> l:missing.values())for(String u:l){MusicLinks.Link k=MusicApps.link(u);JSONObject n=songName(u);if(k!=null&&k.kind==MusicLinks.Kind.ALBUM||n!=null&&"ALBUM".equals(n.optString("kind")))albums=true;}
+        TextView fill=text("Add "+all+(albums?(all==1?" missing album":" missing songs and albums"):(all==1?" missing song":" missing songs"))+" to YouTube",14,chatSettings.theme(chatId).accent(dark),true);
         fill.setPadding(dp(8),0,dp(8),dp(12));pressable(fill);
         fill.setContentDescription("Add "+all+(all==1?" song":" songs")+" sent here that aren't in the YouTube playlist yet");
         fill.setOnClickListener(v->{for(Map.Entry<String,List<String>> e:missing.entrySet())YouTubePlaylists.add(this,e.getValue(),e.getKey());
@@ -4046,7 +4048,7 @@ public class PairedActivity extends Activity {
         return n;}
     /** By playlist, oldest first: songs sent here by people who are on that aren't in their playlist, waiting, or set aside. */
     private Map<String,List<String>> missingPlaylistSongs(Shared s,JSONObject c){Map<String,List<String>> out=new LinkedHashMap<>();if(!YouTubePlaylists.ready(this))return out;
-        for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);if(PairedProtocol.outgoing(it.message,c)||!playlistSong(it))continue;
+        for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);if(PairedProtocol.outgoing(it.message,c)||!playlistItem(it))continue;
             String num=PairedProtocol.number(PairedProtocol.participant(c,it.message.optString("participantID")));if(num.isEmpty()||!YouTubePlaylists.on(this,num))continue;
             String playlist=YouTubePlaylists.playlistName(this,num);if(YouTubePlaylists.handled(this,it.url,playlist))continue;
             out.computeIfAbsent(playlist,x->new ArrayList<>()).add(it.url);}
@@ -4055,13 +4057,12 @@ public class PairedActivity extends Activity {
     private void offerPastSongs(Shared s,JSONObject c,List<String> numbers,Runnable then){Map<String,List<String>> byPlaylist=new LinkedHashMap<>();int total=0;Set<String> keys=new HashSet<>();for(String n:numbers)keys.add(Nicknames.key(n));
         for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);if(PairedProtocol.outgoing(it.message,c))continue;
             String num=PairedProtocol.number(PairedProtocol.participant(c,it.message.optString("participantID")));if(!keys.contains(Nicknames.key(num)))continue;
-            JSONObject n=songName(it.url);MusicLinks.Link l=MusicApps.link(it.url);String kind=n!=null&&!n.optString("kind").isEmpty()?n.optString("kind"):l!=null&&l.kind!=null?l.kind.name():"";
-            if(!kind.isEmpty()&&!kind.equals("SONG"))continue;
+            if(!playlistItem(it))continue;
             byPlaylist.computeIfAbsent(YouTubePlaylists.playlistName(this,num),x->new ArrayList<>()).add(it.url);total++;}
         if(total==0){toast("New songs they send will be added.");then.run();return;}
         int all=total;
         new AlertDialog.Builder(this).setTitle("Add the songs already sent?")
-            .setMessage(all+(all==1?" song":" songs")+" sent here before can go in too. New ones are added as they come."+(all>150?" YouTube allows about 200 a day, so this may take a couple of days.":""))
+            .setMessage(all+(all==1?" song or album":" songs and albums")+" sent here before can go in too (an album goes in track by track). New ones are added as they come."+(all>30?" YouTube allows about 200 songs a day, so this may take more than a day.":""))
             .setPositiveButton("Add them",(d,w)->{for(Map.Entry<String,List<String>> e:byPlaylist.entrySet())YouTubePlaylists.add(this,e.getValue(),e.getKey());toast("Adding "+all+(all==1?" song\u2026":" songs\u2026"));then.run();})
             .setNegativeButton("Just new ones",(d,w)->then.run()).setOnCancelListener(d->then.run()).show();}
     /** Settings › YouTube playlists: setting it up, or once it's on, who's on, setting it up again, or turning it off. */
@@ -4161,6 +4162,8 @@ public class PairedActivity extends Activity {
      */
     private Set<String> playlistSent(String chat){Set<String> out=new HashSet<>();try{org.json.JSONArray a=new org.json.JSONArray(getSharedPreferences("paired",MODE_PRIVATE).getString("songs_sent:"+chat,"[]"));for(int i=0;i<a.length();i++)out.add(a.optString(i));}catch(Exception ignored){}return out;}
     private void markPlaylistSent(String chat,List<SharedItem> songs){Set<String> all=playlistSent(chat);for(SharedItem it:songs)all.add(MediaCache.hash(it.url));org.json.JSONArray a=new org.json.JSONArray();for(String h:all)a.put(h);getSharedPreferences("paired",MODE_PRIVATE).edit().putString("songs_sent:"+chat,a.toString()).apply();}
+    /** A song or an album (an album goes in YouTube playlists track by track), as far as is known. */
+    private boolean playlistItem(SharedItem it){JSONObject n=songName(it.url);MusicLinks.Link l=MusicApps.link(it.url);String kind=n!=null&&!n.optString("kind").isEmpty()?n.optString("kind"):l!=null&&l.kind!=null?l.kind.name():"";return kind.isEmpty()||kind.equals("SONG")||kind.equals("ALBUM");}
     /** A song (not an album, artist or podcast), as far as is known. */
     private boolean playlistSong(SharedItem it){JSONObject n=songName(it.url);MusicLinks.Link l=MusicApps.link(it.url);String kind=n!=null&&!n.optString("kind").isEmpty()?n.optString("kind"):l!=null&&l.kind!=null?l.kind.name():"";return kind.isEmpty()||kind.equals("SONG");}
     private void songsPlaylist(Shared s,JSONObject c,boolean fetch,boolean onlyNew){List<SharedItem> songs=new ArrayList<>(),unknown=new ArrayList<>();Set<String> sent=onlyNew?playlistSent(chatId):new HashSet<>();

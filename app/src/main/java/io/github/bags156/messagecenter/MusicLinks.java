@@ -630,6 +630,34 @@ final class MusicLinks {
         }
     }
 
+    /**
+     * An album's songs, in album order, as Apple Music song links (each then found on YouTube Music like any
+     * song). Apple's free catalog lists an album's tracks; an album from another service is found there by
+     * its name and artist first. Empty when it can't be found.
+     */
+    static List<String> albumSongs(Link l, Net net) throws Exception {
+        List<String> out = new ArrayList<>();
+        if (l == null) return out;
+        String cc = l.country.isEmpty() ? "us" : l.country, id = "";
+        if (l.app == App.APPLE_MUSIC && l.kind == Kind.ALBUM) id = l.id;
+        else {
+            Item item = identify(l, net);
+            if (item == null || item.kind != Kind.ALBUM) return out;
+            String url = appleFind(item, net, cc);
+            Link apple = url == null ? null : parse(url);
+            if (apple != null && apple.kind == Kind.ALBUM) id = apple.id;
+        }
+        if (id.isEmpty()) return out;
+        JSONObject j = json(net.get(ITUNES + "lookup?id=" + id + "&entity=song&limit=200&country=" + cc, false));
+        JSONArray r = j == null ? null : j.optJSONArray("results");
+        if (r == null) return out;
+        List<JSONObject> tracks = new ArrayList<>();
+        for (int n = 0; n < r.length(); n++) { JSONObject o = r.optJSONObject(n); if (o != null && "track".equals(o.optString("wrapperType")) && "song".equals(o.optString("kind"))) tracks.add(o); }
+        tracks.sort((a, b) -> a.optInt("discNumber", 1) != b.optInt("discNumber", 1) ? Integer.compare(a.optInt("discNumber", 1), b.optInt("discNumber", 1)) : Integer.compare(a.optInt("trackNumber"), b.optInt("trackNumber")));
+        for (JSONObject t : tracks) { String u = clean(t.optString("trackViewUrl")); if (!u.isEmpty()) out.add(u); }
+        return out;
+    }
+
     private static String appleFind(Item item, Net net, String cc) throws Exception {
         String entity = item.kind == Kind.SONG ? "song" : item.kind == Kind.ALBUM ? "album" : "musicArtist";
         JSONObject j = json(net.get(ITUNES + "search?media=music&limit=15&country=" + cc + "&entity=" + entity + "&term=" + enc(searchWords(item)), false));

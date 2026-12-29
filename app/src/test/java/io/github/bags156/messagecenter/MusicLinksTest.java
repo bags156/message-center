@@ -343,4 +343,20 @@ public class MusicLinksTest {
         MusicLinks.Item other = new MusicLinks.Item(MusicLinks.Kind.SONG); other.title = "Mirrors"; other.artist = "Justin Timberlake";
         org.junit.Assert.assertNull(MusicLinks.youtubeResult(root, other));
     }
+
+    /** An album's songs come from Apple's catalog, in album order (disc, then track), as song links. */
+    @Test public void albumSongsInOrder() throws Exception {
+        Fake net = new Fake().on("https://itunes.apple.com/lookup?id=1499378108&entity=song", o("results", a(
+            o("wrapperType", "collection", "collectionId", 1499378108L),
+            o("wrapperType", "track", "kind", "song", "discNumber", 1, "trackNumber", 2, "trackViewUrl", "https://music.apple.com/gb/album/two/1499378108?i=2&uo=4"),
+            o("wrapperType", "track", "kind", "music-video", "discNumber", 1, "trackNumber", 3, "trackViewUrl", "https://music.apple.com/gb/music-video/x/9"),
+            o("wrapperType", "track", "kind", "song", "discNumber", 2, "trackNumber", 1, "trackViewUrl", "https://music.apple.com/gb/album/three/1499378108?i=3"),
+            o("wrapperType", "track", "kind", "song", "discNumber", 1, "trackNumber", 1, "trackViewUrl", "https://music.apple.com/gb/album/one/1499378108?i=1"))));
+        List<String> songs = MusicLinks.albumSongs(MusicLinks.parse("https://music.apple.com/gb/album/after-hours/1499378108"), net);
+        assertEquals(3, songs.size());
+        assertTrue(songs.get(0).contains("i=1")); assertTrue(songs.get(1).contains("i=2")); assertTrue(songs.get(2).contains("i=3"));
+        assertTrue(net.asked.get(0).contains("country=gb"));
+        for (String s : songs) assertEquals(MusicLinks.Kind.SONG, MusicLinks.parse(s).kind);
+        assertTrue(MusicLinks.albumSongs(MusicLinks.parse("https://music.apple.com/gb/album/gone/123"), new Fake()).isEmpty());
+    }
 }
