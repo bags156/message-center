@@ -205,7 +205,7 @@ final class YouTubePlaylists {
         String number = PairedProtocol.number(p);
         if (number.isEmpty() || !on(c, number)) return;
         List<String> urls = new ArrayList<>();
-        for (String url : ChatText.urls(PairedProtocol.text(message))) { MusicLinks.Link l = MusicApps.link(url); if (l != null && (l.kind == null || l.kind == MusicLinks.Kind.SONG)) urls.add(url); }
+        for (String url : ChatText.urls(PairedProtocol.text(message))) { MusicLinks.Link l = MusicApps.link(url); if (l != null && (l.kind == null || l.kind == MusicLinks.Kind.SONG || l.kind == MusicLinks.Kind.ALBUM)) urls.add(url); }
         if (!urls.isEmpty()) add(c, urls, playlistName(c, number));
     }
 
@@ -372,6 +372,8 @@ final class YouTubePlaylists {
         String url = item.optString("url"), playlist = item.optString("playlist");
         MusicLinks.Link l = MusicApps.link(url);
         String video = null;
+        // An album: its songs go in one by one, each found like any song; the album itself then counts as done.
+        if (l != null && (l.kind == MusicLinks.Kind.ALBUM || l.kind == null && "ALBUM".equals(kindOf(c, url)))) return addAlbum(c, item);
         // After the script turned down its exact video (unavailable, or not allowed in playlists), it goes by name.
         boolean byName = item.optBoolean("search");
         if (byName) video = null;
@@ -485,6 +487,22 @@ final class YouTubePlaylists {
         MusicApps.name(c, url, r -> { got[0] = r; wait.countDown(); });
         try { wait.await(60, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
         return got[0] == null || got[0].optString("title").isEmpty() ? null : got[0];
+    }
+
+    private static String kindOf(Context c, String url) { JSONObject n = MusicApps.peekName(c, url); return n == null ? "" : n.optString("kind"); }
+
+    /** An album's songs (from Apple's catalog), lined up for the same playlist. */
+    private static String addAlbum(Context c, JSONObject item) {
+        String url = item.optString("url"), playlist = item.optString("playlist");
+        List<String> songs;
+        try {
+            MusicLinks.Net net = new MusicLinks.Http("MessageCenter/" + BuildConfig.VERSION_NAME + " ( https://github.com/bags156/message-center )");
+            songs = MusicLinks.albumSongs(MusicLinks.expand(MusicLinks.parse(url), net), net);
+        } catch (Exception e) { return "retry"; }
+        if (songs.isEmpty()) { Diagnostics.note("YouTube playlists: an album's songs couldn't be found, set aside"); skip(c, item, "noalbum"); return "skip"; }
+        Diagnostics.note("YouTube playlists: an album's " + songs.size() + " songs lined up");
+        add(c, songs, playlist);
+        return "added";
     }
 
     /** Minutes, then hours, between tries. Plain Java. */
