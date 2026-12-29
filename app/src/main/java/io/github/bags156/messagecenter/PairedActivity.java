@@ -3876,9 +3876,38 @@ public class PairedActivity extends Activity {
     /** Photos & videos, songs (when there are any), links, and files shared in this chat, in tabs, newest first under month headings. */
     private void sharedScreen(int tab){JSONObject c=store.chat(chatId);if(c==null)return;String id=chatId;sharedTab=tab;base("media");header("Shared",this::details);
         LinearLayout tabs=row();tabs.setPadding(dp(12),0,dp(12),dp(8));HorizontalScrollView tabScroll=new HorizontalScrollView(this);tabScroll.setHorizontalScrollBarEnabled(false);tabScroll.addView(tabs);root.addView(tabScroll);
+        historyLine=text("",13,chatSettings.theme(chatId).accent(dark),false);historyLine.setPadding(dp(20),0,dp(20),dp(10));pressable(historyLine);historyLine.setOnClickListener(v->historyTapped(id));root.addView(historyLine);drawHistoryLine(id);
         scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);items=vertical();items.setPadding(dp(8),0,dp(8),dp(32));scroll.addView(items);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         TextView wait=text("Loading…",15,muted,false);wait.setGravity(Gravity.CENTER);wait.setPadding(dp(24),dp(48),dp(24),dp(24));items.addView(wait);
         loadShared(id,s->{if(!screen.equals("media")||!chatId.equals(id))return;drawSharedTabs(tabs,s,c);drawShared(s,c);});}
+    /**
+     * Shared page: it lists what's loaded, which for a long chat isn't all of it. While there's older history
+     * on your phone, a line here loads the whole conversation, page by page (100 messages each), with Stop.
+     */
+    private TextView historyLine;private boolean historyLoading;private int historyPages;private String historyChat="";
+    private void drawHistoryLine(String id){if(historyLine==null)return;boolean here=historyLoading&&historyChat.equals(id);
+        if(!here&&store.page("messages:"+id,false).isEmpty()){historyLine.setVisibility(View.GONE);return;}
+        historyLine.setVisibility(View.VISIBLE);
+        historyLine.setText(here?"Loading the whole conversation from your phone\u2026 "+(historyPages==0?"":"about "+String.format(Locale.US,"%,d",historyPages*100)+" older messages so far ")+"\u00b7 Stop"
+            :"This shows what\u2019s loaded so far \u00b7 Load the whole conversation");
+        historyLine.setContentDescription(historyLine.getText()+(here?". Tap to stop.":". Tap to load it."));}
+    private void historyTapped(String id){
+        if(historyLoading){if(historyChat.equals(id)){historyLoading=false;historyLine.setText("Stopping\u2026");}else toast("Still loading another conversation.");return;}
+        if(!PairedService.ready()){toast("Connect to Google Messages first.");return;}
+        historyLoading=true;historyChat=id;historyPages=0;drawHistoryLine(id);
+        Diagnostics.note("Loading a whole conversation's history");loadWholeHistory(id);}
+    private void loadWholeHistory(String id){
+        if(!historyLoading){historyDone(id,"");return;}
+        String cursor=store.page("messages:"+id,false);if(cursor.isEmpty()){historyLoading=false;historyDone(id,"");return;}
+        PairedService.loadMessages(id,cursor,(v,e)->{
+            if(!e.isEmpty()){historyLoading=false;historyDone(id,"Couldn\u2019t load more from your phone. Try again in a moment; it carries on from where it stopped.");return;}
+            historyPages++;if(screen.equals("media")&&chatId.equals(id))drawHistoryLine(id);
+            ui.postDelayed(()->loadWholeHistory(id),250);});}
+    private void historyDone(String id,String problem){
+        Diagnostics.note("Whole-conversation history: "+historyPages+" pages"+(problem.isEmpty()?"":", stopped by a problem"));
+        if(!problem.isEmpty())toast(problem);
+        else if(store.page("messages:"+id,false).isEmpty())toast("Loaded the whole conversation, as far back as your phone shares it.");
+        if(screen.equals("media")&&chatId.equals(id))sharedScreen(sharedTab);}
     private void drawSharedTabs(LinearLayout tabs,Shared s,JSONObject c){tabs.removeAllViews();String[] names={"Photos & videos","Links","Files","Songs"};int[] counts={s.photos.size(),s.links.size(),s.files.size(),s.songs.size()};
         for(int k:new int[]{0,3,1,2}){if(k==3&&counts[3]==0&&sharedTab!=3)continue;int which=k;boolean on=k==sharedTab;TextView chip=text(names[k]+"  "+counts[k],14,on?onFab:ink,on);chip.setPadding(dp(14),dp(8),dp(14),dp(8));chip.setBackground(shape(on?fab:surface,18));
             chip.setContentDescription(names[k]+", "+counts[k]+(on?", selected":""));pressable(chip);
