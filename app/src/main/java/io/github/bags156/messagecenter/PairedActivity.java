@@ -3939,7 +3939,7 @@ public class PairedActivity extends Activity {
         if(other!=null){String number=PairedProtocol.number(other),name=PairedProtocol.title(c);if(number.isEmpty())return null;
             boolean on=YouTubePlaylists.ready(this)&&YouTubePlaylists.on(this,number);
             texts.addView(text("Add their songs to YouTube",15,ink,false));
-            texts.addView(text(on?"Into \u201c"+YouTubePlaylists.playlistName(this,number)+"\u201d, from any chat":"A playlist of every song they send, in YouTube Music too",13,muted,false));
+            texts.addView(text(on?"Into \u201c"+YouTubePlaylists.playlistName(this,number)+"\u201d: what they send from any chat, and what you send them":"A playlist of the songs you two send, in YouTube Music too",13,muted,false));
             r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
             android.widget.Switch sw=new android.widget.Switch(this);sw.setChecked(on);sw.setContentDescription("Add their songs to YouTube");r.addView(sw);
             sw.setOnCheckedChangeListener((b,now)->{
@@ -3993,29 +3993,33 @@ public class PairedActivity extends Activity {
         box.addView(fill);return box;}
     /** By playlist: songs sent here by people who are on that were set aside (no match on YouTube). */
     private Map<String,List<String>> asidePlaylistSongs(Shared s,JSONObject c){Map<String,List<String>> out=new LinkedHashMap<>();if(!YouTubePlaylists.ready(this))return out;
-        for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);if(PairedProtocol.outgoing(it.message,c))continue;String num=PairedProtocol.number(PairedProtocol.participant(c,it.message.optString("participantID")));
-            if(num.isEmpty()||!YouTubePlaylists.on(this,num))continue;String pl=YouTubePlaylists.playlistName(this,num);if(YouTubePlaylists.setAside(this,it.url,pl))out.computeIfAbsent(pl,x->new ArrayList<>()).add(it.url);}
+        for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);String pl=playlistOf(it,c);if(!pl.isEmpty()&&YouTubePlaylists.setAside(this,it.url,pl))out.computeIfAbsent(pl,x->new ArrayList<>()).add(it.url);}
         return out;}
+    /**
+     * The YouTube playlist a song sent here goes in, or "": the sender's, if they're on; in a one-to-one chat,
+     * a song you sent goes in theirs too, so their playlist has the whole conversation's songs.
+     */
+    private String playlistOf(SharedItem it,JSONObject c){String num;
+        if(PairedProtocol.outgoing(it.message,c)){JSONObject o=PairedProtocol.other(c);if(o==null)return "";num=PairedProtocol.number(o);}
+        else num=PairedProtocol.number(PairedProtocol.participant(c,it.message.optString("participantID")));
+        return num.isEmpty()||!YouTubePlaylists.on(this,num)?"":YouTubePlaylists.playlistName(this,num);}
     /** Songs sent here by people who are on that are waiting to go in their playlist. */
     private int waitingPlaylistSongs(Shared s,JSONObject c){int n=0;if(!YouTubePlaylists.ready(this))return 0;
-        for(SharedItem it:s.songs){if(PairedProtocol.outgoing(it.message,c))continue;String num=PairedProtocol.number(PairedProtocol.participant(c,it.message.optString("participantID")));
-            if(num.isEmpty()||!YouTubePlaylists.on(this,num))continue;if(YouTubePlaylists.waiting(this,it.url,YouTubePlaylists.playlistName(this,num)))n++;}
+        for(SharedItem it:s.songs){String pl=playlistOf(it,c);if(!pl.isEmpty()&&YouTubePlaylists.waiting(this,it.url,pl))n++;}
         return n;}
     /** By playlist, oldest first: songs sent here by people who are on that aren't in their playlist, waiting, or set aside. */
     private Map<String,List<String>> missingPlaylistSongs(Shared s,JSONObject c){Map<String,List<String>> out=new LinkedHashMap<>();if(!YouTubePlaylists.ready(this))return out;
-        for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);if(PairedProtocol.outgoing(it.message,c)||!playlistSong(it))continue;
-            String num=PairedProtocol.number(PairedProtocol.participant(c,it.message.optString("participantID")));if(num.isEmpty()||!YouTubePlaylists.on(this,num))continue;
-            String playlist=YouTubePlaylists.playlistName(this,num);if(YouTubePlaylists.handled(this,it.url,playlist))continue;
+        for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);if(!playlistSong(it))continue;
+            String playlist=playlistOf(it,c);if(playlist.isEmpty()||YouTubePlaylists.handled(this,it.url,playlist))continue;
             out.computeIfAbsent(playlist,x->new ArrayList<>()).add(it.url);}
         return out;}
     /** Just turned on for these people: their songs already sent in this chat can go in too (oldest first). */
-    private void offerPastSongs(Shared s,JSONObject c,List<String> numbers,Runnable then){Map<String,List<String>> byPlaylist=new LinkedHashMap<>();int total=0;Set<String> keys=new HashSet<>();for(String n:numbers)keys.add(Nicknames.key(n));
-        for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);if(PairedProtocol.outgoing(it.message,c))continue;
-            String num=PairedProtocol.number(PairedProtocol.participant(c,it.message.optString("participantID")));if(!keys.contains(Nicknames.key(num)))continue;
+    private void offerPastSongs(Shared s,JSONObject c,List<String> numbers,Runnable then){Map<String,List<String>> byPlaylist=new LinkedHashMap<>();int total=0;Set<String> lists=new HashSet<>();for(String n:numbers)lists.add(YouTubePlaylists.playlistName(this,n));
+        for(int i=s.songs.size()-1;i>=0;i--){SharedItem it=s.songs.get(i);String pl=playlistOf(it,c);if(pl.isEmpty()||!lists.contains(pl))continue;
             JSONObject n=songName(it.url);MusicLinks.Link l=MusicApps.link(it.url);String kind=n!=null&&!n.optString("kind").isEmpty()?n.optString("kind"):l!=null&&l.kind!=null?l.kind.name():"";
             if(!kind.isEmpty()&&!kind.equals("SONG"))continue;
-            byPlaylist.computeIfAbsent(YouTubePlaylists.playlistName(this,num),x->new ArrayList<>()).add(it.url);total++;}
-        if(total==0){toast("New songs they send will be added.");then.run();return;}
+            byPlaylist.computeIfAbsent(pl,x->new ArrayList<>()).add(it.url);total++;}
+        if(total==0){toast("New songs will be added as they come.");then.run();return;}
         int all=total;
         new AlertDialog.Builder(this).setTitle("Add the songs already sent?")
             .setMessage(all+(all==1?" song":" songs")+" sent here before can go in too. New ones are added as they come."+(all>150?" YouTube allows about 200 a day, so this may take a couple of days.":""))

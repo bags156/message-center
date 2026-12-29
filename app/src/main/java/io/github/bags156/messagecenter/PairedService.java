@@ -679,7 +679,10 @@ public final class PairedService extends Service {
         if(count>0)Diagnostics.note("Catching up on "+count+" photo message(s) that hadn't downloaded ("+why+")");}
     /** A song (or podcast) link just arrived from someone you know: find it in your app now, so it's ready when you open the chat. */
     private void musicArrived(JSONObject message){
-        if(PairedProtocol.outgoing(message))return;
+        if(PairedProtocol.outgoing(message)){
+            // A song you send someone (one-to-one) whose songs go to a YouTube playlist goes in it too.
+            if(System.currentTimeMillis()-message.optLong("timestamp")/1000<2L*24*60*60*1000)try{YouTubePlaylists.arrived(this,store.chat(message.optString("conversationID")),message);}catch(Exception ignored){}
+            return;}
         JSONObject chat=store.chat(message.optString("conversationID"));
         // The service of a song they send is the one they use: songs you send them can go as that.
         if(chat!=null&&PairedProtocol.other(chat)!=null)try{MusicApps.learn(new ChatSettings(this),message.optString("conversationID"),PairedProtocol.text(message));}catch(Exception ignored){}

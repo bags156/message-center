@@ -198,11 +198,12 @@ final class YouTubePlaylists {
 
     // Songs
 
-    /** A new message: songs in it from someone who's on go in their playlist. */
+    /** A new message: songs in it from someone who's on go in their playlist, and so do songs you send them one-to-one. */
     static void arrived(Context c, JSONObject chat, JSONObject message) {
         if (!ready(c) || chat == null) return;
-        JSONObject p = PairedProtocol.participant(chat, message.optString("participantID"));
-        String number = PairedProtocol.number(p);
+        String number;
+        if (PairedProtocol.outgoing(message)) { JSONObject other = PairedProtocol.other(chat); if (other == null) return; number = PairedProtocol.number(other); }
+        else number = PairedProtocol.number(PairedProtocol.participant(chat, message.optString("participantID")));
         if (number.isEmpty() || !on(c, number)) return;
         List<String> urls = new ArrayList<>();
         for (String url : ChatText.urls(PairedProtocol.text(message))) { MusicLinks.Link l = MusicApps.link(url); if (l != null && (l.kind == null || l.kind == MusicLinks.Kind.SONG)) urls.add(url); }
