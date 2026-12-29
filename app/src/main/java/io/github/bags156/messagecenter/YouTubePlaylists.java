@@ -233,6 +233,22 @@ final class YouTubePlaylists {
 
     /** Songs waiting to go in (no connection yet, or YouTube's daily limit). */
     static int waiting(Context c) { return queue(c).length(); }
+    /** Where a song stands for a playlist: "added", "aside", "waiting:<tries>", or "" (never sent). */
+    static synchronized String status(Context c, String url, String playlist) {
+        String id = url + "|" + playlist, h = MediaCache.hash(id);
+        if (done(c).has(h)) return "added";
+        if (skipped(c).has(h)) return "aside";
+        JSONArray q = queue(c);
+        for (int i = 0; i < q.length(); i++) { JSONObject o = q.optJSONObject(i); if (o != null && id.equals(o.optString("url") + "|" + o.optString("playlist"))) return "waiting:" + o.optInt("tries"); }
+        return "";
+    }
+    /** One song, tried again now. */
+    static void retryOne(Context c, String url, String playlist) {
+        java.util.Map<String, List<String>> one = new java.util.HashMap<>();
+        one.put(playlist, java.util.Collections.singletonList(url));
+        retry(c, one);
+        tryNow(c);
+    }
     /** This song was set aside: no match on YouTube (or a week of problems). */
     static synchronized boolean setAside(Context c, String url, String playlist) { return skipped(c).has(MediaCache.hash(url + "|" + playlist)); }
     /** Puts this chat's set-aside songs back in line (YouTube may find them now). */
@@ -365,8 +381,9 @@ final class YouTubePlaylists {
             JSONObject n = nameOf(c, url);
             if (n != null && !"SONG".equals(n.optString("kind", "SONG"))) return "skip";
             query = n == null ? "" : (n.optString("title") + " " + n.optString("artist")).trim();
-            if (query.isEmpty() || version(c) < 2) {
+            if (query.isEmpty() || freshVersion(c) < 2) {
                 Diagnostics.note("YouTube playlists: a song had no exact match on YouTube Music" + (query.isEmpty() ? " and no name" : "; the script is too old to search") + ", set aside");
+                if (!query.isEmpty()) prefs(c).edit().putString("problem", "The script at your link is still the old one. In Apps Script, edit the existing deployment (Deploy \u203a Manage deployments \u203a pencil) and pick New version. If you made a New deployment instead, its link changed: copy that Web app URL and paste it in Message Center.").apply();
                 skip(c, item);
                 return "skip";
             }
@@ -393,6 +410,27 @@ final class YouTubePlaylists {
             Diagnostics.note("YouTube playlists: couldn't reach the script (" + (why.length() > 60 ? why.substring(0, 60) : why) + ")");
             return "retry";
         }
+    }
+
+    private static long versionCheckedAt;
+    /**
+     * The script's version, asked again when it seems old (at most once a minute): you may have pasted the
+     * newer one into Apps Script since connecting, and this way it's used without connecting again. Background.
+     */
+    private static int freshVersion(Context c) {
+        if (version(c) >= SCRIPT_VERSION || System.currentTimeMillis() - versionCheckedAt < 60_000) return version(c);
+        versionCheckedAt = System.currentTimeMillis();
+        try {
+            JSONObject r = call(link(c), new JSONObject().put("key", key(c)).put("ping", true));
+            if (r.optBoolean("ok")) {
+                int v = r.optInt("version", 1);
+                SharedPreferences.Editor e = prefs(c).edit().putInt("version", v).putString("channel", r.optString("channel", channel(c)));
+                if (v >= SCRIPT_VERSION) e.remove("problem");
+                e.apply();
+                Diagnostics.note("YouTube playlists: the script is version " + v);
+            }
+        } catch (Exception ignored) {}
+        return version(c);
     }
 
     /** A link's name (title, artist, kind), found now if it hasn't been. Background thread. */
