@@ -2621,7 +2621,7 @@ public class PairedActivity extends Activity {
         TextView groups=text(WhoIsThis.alsoIn(titles),14,f.groups.isEmpty()?muted:ink,false);card.addView(groups);
         if(!f.groups.isEmpty()){pressable(groups);groups.setOnClickListener(v->{if(f.groups.size()==1){thread(f.groups.get(0).optString("conversationID"));return;}
             List<Runnable> open=new ArrayList<>();for(JSONObject g:f.groups)open.add(()->thread(g.optString("conversationID")));menuSheet("Groups you're both in",titles,open);});}
-        TextView save=text("Save contact",15,fab,true);save.setPadding(0,dp(8),dp(12),0);pressable(save);
+        TextView save=text("Save contact",15,chatSettings.theme(id).accent(dark),true);save.setPadding(0,dp(8),dp(12),0);pressable(save);
         save.setOnClickListener(v->{Intent i=new Intent(android.provider.ContactsContract.Intents.Insert.ACTION).setType(android.provider.ContactsContract.RawContacts.CONTENT_TYPE)
             .putExtra(android.provider.ContactsContract.Intents.Insert.PHONE,number);if(!f.name.isEmpty())i.putExtra(android.provider.ContactsContract.Intents.Insert.NAME,f.name);
             try{startActivity(i);}catch(Exception e){toast("No contacts app is available.");}});
@@ -4088,20 +4088,25 @@ public class PairedActivity extends Activity {
             .setNegativeButton("Cancel",null).setPositiveButton("Done",(d,w)->{for(int i=0;i<people.size();i++)if(!on[i])YouTubePlaylists.set(this,people.get(i)[0],people.get(i)[1],false);after.run();}).show();}
     /** Setting it up: the script to copy (with this phone's key), Apps Script to paste it in, then its link. */
     private void youtubeSetup(Runnable after){
-        String steps="Songs people send go into a YouTube playlist for each person, like Songs from Hannah Kay. YouTube Music shows them too. A small script in your own Google account does the adding, so it runs as you. Set it up once:\n\n"
-            +"1. Tap Copy script, then Open Apps Script, and paste the script over what\u2019s there.\n\n"
-            +"2. In Apps Script: Services (+) \u203a YouTube Data API v3 \u203a Add.\n\n"
-            +"3. Deploy \u203a New deployment \u203a Select type \u203a Web app. Execute as: Me. Who has access: Anyone. Deploy, then allow it. Google warns that it isn\u2019t verified: it\u2019s your own script, so tap Advanced, then Go to it.\n\n"
-            +"4. Copy the Web app URL, come back here, and tap Paste link.\n\n"
-            +"Updating the script you already have: paste the new one over it, then Deploy \u203a Manage deployments \u203a Edit (pencil) \u203a Version: New version \u203a Deploy. The link stays the same: tap Paste link and connect again.\n\n"
-            +"The script has your phone\u2019s private key in it, so only Message Center on your phone can add songs. It gets each song\u2019s YouTube ID and the playlist\u2019s name, nothing else.";
-        AlertDialog d=new AlertDialog.Builder(this).setTitle("YouTube playlists").setMessage(steps)
-            .setNeutralButton("Copy script",null).setNegativeButton("Open Apps Script",null).setPositiveButton("Paste link",null).create();
-        d.setOnShowListener(x->{
-            d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Message Center script",YouTubePlaylists.script(this)));toast("Script copied");});
-            d.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->openLink("https://script.new"));
-            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{d.dismiss();youtubeLink(after);});});
-        d.show();}
+        // Each step's button sits under that step, so none can end up hidden below a stack of dialog buttons.
+        LinearLayout box=vertical();box.setPadding(dp(24),dp(4),dp(24),dp(12));AlertDialog[] d=new AlertDialog[1];
+        java.util.function.BiConsumer<String,Boolean> para=(t,small)->{TextView v=text(t,small?13:15,small?muted:ink,false);v.setPadding(0,dp(small?4:8),0,dp(small?4:6));box.addView(v);};
+        para.accept("Songs people send go into a YouTube playlist for each person, like Songs from Hannah Kay. YouTube Music shows them too. A small script in your own Google account does the adding, so it runs as you. Set it up once:",false);
+        para.accept("1. Copy the script, open Apps Script, and paste it over what\u2019s there.",false);
+        LinearLayout first=row();
+        LinearLayout.LayoutParams half=new LinearLayout.LayoutParams(0,-2,1);half.setMargins(0,dp(2),dp(4),dp(4));
+        first.addView(button("Copy script",false,()->{getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Message Center script",YouTubePlaylists.script(this)));toast("Script copied");}),half);
+        LinearLayout.LayoutParams half2=new LinearLayout.LayoutParams(0,-2,1);half2.setMargins(dp(4),dp(2),0,dp(4));
+        first.addView(button("Open Apps Script",false,()->openLink("https://script.new")),half2);box.addView(first);
+        para.accept("2. In Apps Script: Services (+) \u203a YouTube Data API v3 \u203a Add.",false);
+        para.accept("3. Deploy \u203a New deployment \u203a Select type \u203a Web app. Execute as: Me. Who has access: Anyone. Deploy, then allow it. Google warns that it isn\u2019t verified: it\u2019s your own script, so tap Advanced, then Go to it.",false);
+        para.accept("4. Copy the Web app URL and paste it here.",false);
+        LinearLayout.LayoutParams full=new LinearLayout.LayoutParams(-1,-2);full.setMargins(0,dp(2),0,dp(8));
+        box.addView(button("Paste link",true,()->{if(d[0]!=null)d[0].dismiss();youtubeLink(after);}),full);
+        para.accept("Updating the script you already have: paste the new one over it, then Deploy \u203a Manage deployments \u203a Edit (pencil) \u203a Version: New version \u203a Deploy. The link stays the same: tap Paste link and connect again.",true);
+        para.accept("The script has your phone\u2019s private key in it, so only Message Center on your phone can add songs. It gets each song\u2019s YouTube ID and the playlist\u2019s name, nothing else.",true);
+        ScrollView scroll=new ScrollView(this);scroll.addView(box);
+        d[0]=new AlertDialog.Builder(this).setTitle("YouTube playlists").setView(scroll).setNegativeButton("Close",null).show();}
     private void youtubeLink(Runnable after){EditText e=new EditText(this);e.setHint("https://script.google.com/macros/s/\u2026/exec");e.setSingleLine(true);
         try{ClipData cd=getSystemService(ClipboardManager.class).getPrimaryClip();if(cd!=null&&cd.getItemCount()>0){String t=String.valueOf(cd.getItemAt(0).coerceToText(this)).trim();if(YouTubePlaylists.looksRight(t))e.setText(t);}}catch(Exception ignored){}
         // Connecting again after updating the script: the link stays the same.
