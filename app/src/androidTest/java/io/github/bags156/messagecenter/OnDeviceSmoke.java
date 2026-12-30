@@ -2149,6 +2149,31 @@ public final class OnDeviceSmoke extends Instrumentation {
      * restart, with nothing in memory, the card is in the very first frame at its final height, room
      * kept for its picture; a redraw (a new message, a receipt) puts the picture straight back.
      */
+    /** Tapping an old message in search opens its chat at that message, not at the newest. */
+    private void checkSearchJump(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();String chat="jump-far";int total=2000,target=40;
+        try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'jump-far',name:'Jo Far',type:'RCS',participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'p1',number:'+15557770333'},fullName:'Jo Far'}]}"));
+            for(int i=0;i<total;i++)textMessage(store,chat,i);}
+        JSONObject hit;try(PairedStore store=new PairedStore(ctx)){hit=store.message(chat+target);}
+        check(hit!=null,"The search test's message wasn't saved");
+        runOnMainSync(()->{try{method("inbox").invoke(a);}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();
+        long t0=android.os.SystemClock.uptimeMillis();
+        runOnMainSync(()->{try{method("openMessage",JSONObject.class).invoke(a,hit);}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();
+        long took=android.os.SystemClock.uptimeMillis()-t0;Thread.sleep(1500);waitForIdleSync();
+        String first=searchJumpSpot(a,chat+target);shoot("shot-search-jump");note("PROBE search jump: open took "+took+" ms; "+first);
+        check(first.startsWith("shown"),"Tapping an old message in search didn't show it: "+first);
+        // Google's refresh of the chat, arriving a moment later, doesn't move away from it.
+        runOnMainSync(()->{try{method("messagesLoaded",boolean.class).invoke(a,false);}catch(Exception e){throw new RuntimeException(e);}});Thread.sleep(800);waitForIdleSync();
+        String after=searchJumpSpot(a,chat+target);check(after.startsWith("shown"),"After the chat refreshed, the message found in search went off screen: "+after);
+        // Drawn as a window around it, so it opens quickly even far back in a long chat (it took about 6 seconds here when it drew everything since).
+        check(took<3000,"Opening an old search result took "+took+" ms");
+        // Scrolling down reaches newer messages; ↓ goes straight back to the newest.
+        runOnMainSync(()->{try{android.widget.ScrollView sv=(android.widget.ScrollView)field("scroll").get(a);sv.scrollTo(0,sv.getChildAt(0).getHeight());}catch(Exception e){throw new RuntimeException(e);}});Thread.sleep(800);waitForIdleSync();
+        check(Long.valueOf(0).equals(field("drawnUntil").get(a))||((Integer)field("limit").get(a))>120,"Scrolling down after a search result didn't draw newer messages");
+        runOnMainSync(()->{try{method("jumpToLatest").invoke(a);}catch(Exception e){throw new RuntimeException(e);}});Thread.sleep(800);waitForIdleSync();
+        String newest=searchJumpSpot(a,chat+(total-1));check(newest.startsWith("shown"),"\u2193 after a search result didn't go back to the newest message: "+newest);}
+    private String searchJumpSpot(PairedActivity a,String id){String[] out={""};runOnMainSync(()->{try{java.util.Map<?,?> views=(java.util.Map<?,?>)field("messageViews").get(a);android.view.View v=(android.view.View)views.get(id);
+            android.widget.ScrollView sv=(android.widget.ScrollView)field("scroll").get(a);android.graphics.Rect r=new android.graphics.Rect();boolean shown=v!=null&&v.isShown()&&v.getGlobalVisibleRect(r)&&r.height()>0;
+            out[0]=(shown?"shown":"not shown")+" (drawn "+(v!=null)+", top "+(v==null?-1:v.getTop())+", scrolled to "+sv.getScrollY()+" of "+(sv.getChildAt(0)==null?0:sv.getChildAt(0).getHeight())+", screen "+sv.getHeight()+", window "+field("limit").get(a)+")";}catch(Exception e){out[0]="error "+e;}});return out[0];}
     private void checkLinkPreviewSteady(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();String url="https://example.com/steady-preview";
         java.io.File pic=photo(new java.io.File(ctx.getCacheDir(),"link-test"),"steady.jpg",1280,720,0xff4466cc);java.io.File dir=new java.io.File(ctx.getCacheDir(),"links-v2");dir.mkdirs();
         java.io.File saved=new java.io.File(dir,MediaCache.hash(url)+".json");
@@ -4011,6 +4036,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkTimeSwipe((PairedActivity)activity);
         checkPhotoMechanics((PairedActivity)activity);
         checkLinkPreviewSteady((PairedActivity)activity);
+        checkSearchJump((PairedActivity)activity);
         checkCustomTheme((PairedActivity)activity);
         checkUnreadCount((PairedActivity)activity);
         checkCallLines((PairedActivity)activity);

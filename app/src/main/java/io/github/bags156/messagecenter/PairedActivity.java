@@ -101,6 +101,12 @@ public class PairedActivity extends Activity {
      * Every redraw lays out each drawn message, so drawing fewer saves battery.
      */
     private static final int WINDOW=120;private boolean moreSaved;
+    /**
+     * A chat opened at an older message (from search) draws a window around it: messages up to this time,
+     * not everything since, which in a long chat took seconds. 0 = drawn up to the newest. Scrolling down
+     * draws newer ones (showNewerSaved); ↓, sending or "Show newer messages" goes back to the newest.
+     */
+    private long drawnUntil;
     boolean dark;
     private PairedStore store;ChatSettings chatSettings;
     FrameLayout frame;LinearLayout root,items,replyPanel,typingRow;private LinearLayout statusRow;private TextView reconnectButton,receiptsMark;private TextView statusView,replyLabel,replyQuote,typingLabel;private ObjectAnimator typingPulse;
@@ -875,7 +881,7 @@ public class PairedActivity extends Activity {
         Spot back=(screen.equals("details")||screen.equals("notes")||screen.equals("note")||backFromSaved)&&id.equals(backChat)?backSpot:null;backChat="";backSpot=null;backFromSaved=false;
         // Opening a chat with unread messages: remember where they start, for the "New messages" line.
         if(!id.equals(chatId)||!screen.equals("chat")){JSONObject before=store.chat(id);unreadSince=before!=null&&chatSettings.unread(before)?chatSettings.seen(id):-1;unreadJump=unreadSince>0;}
-        remember();chatId=id;if(back==null)limit=firstWindow(id);replyId="";base("chat");JSONObject c=store.chat(id);ChatTheme theme=chatSettings.theme(id);loadCalls(id);
+        remember();chatId=id;if(back==null){limit=firstWindow(id);drawnUntil=0;}replyId="";base("chat");JSONObject c=store.chat(id);ChatTheme theme=chatSettings.theme(id);loadCalls(id);
         root.setPadding(dp(4),dp(4),dp(4),dp(8));
         LinearLayout bar=row();Fonts.area(bar,"titles");if(!bubble())bar.addView(icon(R.drawable.ic_back,ink,"Back",this::inbox));else bar.setPadding(dp(12),0,0,0);
         LinearLayout who=row();View face=avatar(c,40);who.addView(face);
@@ -920,8 +926,8 @@ public class PairedActivity extends Activity {
         // Chats never animate on their own; only an explicit jump (search, reply quote) scrolls smoothly.
         scroll.setSmoothScrollingEnabled(false);pinnedBottom=true;keepSpot=null;
         if(!keeperAdded){keeperAdded=true;getWindow().getDecorView().getViewTreeObserver().addOnPreDrawListener(this::keepPlace);}
-        scroll.setOnScrollChangeListener((v,x,y,ox,oy)->{View ch=scroll.getChildAt(0);pinnedBottom=ch!=null&&ch.getHeight()-scroll.getHeight()-y<dp(80);
-            translationScrollAt=android.os.SystemClock.uptimeMillis();queueAutoTranslation();if(placing==null)keepSpot=pinnedBottom?null:spotAt(y);updateJumpButton();if(y<oy&&moreSaved&&y<scroll.getHeight())showOlderSaved();else if(y==0&&oy>0)loadOlderMessages();});
+        scroll.setOnScrollChangeListener((v,x,y,ox,oy)->{View ch=scroll.getChildAt(0);pinnedBottom=drawnUntil==0&&ch!=null&&ch.getHeight()-scroll.getHeight()-y<dp(80);
+            translationScrollAt=android.os.SystemClock.uptimeMillis();queueAutoTranslation();if(placing==null)keepSpot=pinnedBottom?null:spotAt(y);updateJumpButton();if(y<oy&&moreSaved&&y<scroll.getHeight())showOlderSaved();else if(drawnUntil>0&&y>oy&&ch!=null&&ch.getHeight()-scroll.getHeight()-y<scroll.getHeight())showNewerSaved();else if(y==0&&oy>0)loadOlderMessages();});
         ScrollView chatScroll=scroll;View.OnLayoutChangeListener keepBottom=(v,l,t,r,b,ol,ot,or,ob)->{if(pinnedBottom&&scroll==chatScroll&&(b-t)!=(ob-ot))chatScroll.scrollTo(0,items.getHeight());};
         items.addOnLayoutChangeListener(keepBottom);scroll.addOnLayoutChangeListener(keepBottom);
         typingRow=row();typingRow.setPadding(dp(14),dp(2),dp(14),dp(6));typingRow.setVisibility(View.GONE);
@@ -1194,6 +1200,8 @@ public class PairedActivity extends Activity {
         if(placing!=null&&placingIn==sv){sv.getViewTreeObserver().removeOnPreDrawListener(placing);placing=null;y=placeY;before=placeBefore;atBottom=bottom||placeBottom;spot=atBottom?null:placeSpot;}
         else{y=sv.getScrollY();before=content.getHeight();atBottom=bottom||before-sv.getHeight()-y<dp(80);spot=atBottom?null:spotAt(y);}
         boolean restoring=restoreSpot!=null&&!bottom;if(restoreSpot!=null){if(!bottom){spot=restoreSpot;atBottom=false;}restoreSpot=null;}
+        // Drawn up to an older message: never "at the bottom" (newer ones aren't drawn), unless asked to go there.
+        if(bottom&&drawnUntil>0){drawnUntil=0;limit=WINDOW;}if(drawnUntil>0){atBottom=false;if(spot==null)spot=spotAt(y);}
         placeY=y;placeBefore=before;placeBottom=atBottom;placeSpot=spot;
         boolean toBottom=atBottom;String keepId=spot==null?null:spot.id;int keepOffset=spot==null?0:spot.offset;
         items.removeAllViews();unreadDivider=null;inlineSeen=false;Perf.end("messages: clear",perf);perf=Perf.start();
@@ -1202,8 +1210,8 @@ public class PairedActivity extends Activity {
         List<JSONObject> queued=outbox.forChat(chatId);
         JSONObject c=store.chat(chatId);ChatTheme theme=chatSettings.theme(chatId);boolean group=c!=null&&PairedProtocol.other(c)==null;
         // Scrolled up reading: new messages don't push the oldest ones drawn out of the window (only at the bottom does it slide).
-        if(!atBottom&&chatId.equals(oldestChat)&&oldestTime>0){int keep=store.countSince(chatId,oldestTime);if(keep>limit)limit=keep;}
-        List<JSONObject> saved=store.messages(chatId,limit);if(!saved.isEmpty()){oldestChat=chatId;oldestTime=PairedProtocol.time(saved.get(0));}
+        if(!atBottom&&chatId.equals(oldestChat)&&oldestTime>0){int keep=drawnUntil>0?store.countBetween(chatId,oldestTime,drawnUntil):store.countSince(chatId,oldestTime);if(keep>limit)limit=keep;}
+        List<JSONObject> saved=drawnUntil>0?store.messagesUpTo(chatId,limit,drawnUntil):store.messages(chatId,limit);if(!saved.isEmpty()){oldestChat=chatId;oldestTime=PairedProtocol.time(saved.get(0));}
         // Google's notices show as a centered line, or not at all; never as a message bubble.
         List<JSONObject> messages=new ArrayList<>();for(JSONObject m:saved)if(PairedProtocol.notice(m)?!PairedProtocol.event(m,c).isEmpty():!PairedProtocol.body(m).isEmpty()||!PairedProtocol.effect(m).isEmpty())messages.add(m);
         moreSaved=messages.size()>=limit-5;if(moreSaved)items.addView(button("Show more saved messages",false,()->{limit+=WINDOW;renderMessages(false);}));
@@ -1278,7 +1286,9 @@ public class PairedActivity extends Activity {
             if(i==lastOut||keepsRead[i]||(out[i]&&PairedProtocol.failed(m)))items.addView(statusRow(m,theme));Perf.end("bubble: extras",perfB);
         }
         Perf.end("messages: bubbles",perf);perf=Perf.start();
-        renderOutbox(theme,OutboxEcho.toDraw(queued,messages,System.currentTimeMillis()));renderPendingMedia(theme);renderScheduled(theme);renderArrivals(theme);if(inline!=null&&!inlineSeen)stopInline();
+        // Texts on their way, scheduled ones and the like go after the newest message, so not under an older window.
+        if(drawnUntil>0){gap(items,8);items.addView(button("Show newer messages",false,this::showNewerSaved));}
+        else{renderOutbox(theme,OutboxEcho.toDraw(queued,messages,System.currentTimeMillis()));renderPendingMedia(theme);renderScheduled(theme);renderArrivals(theme);}if(inline!=null&&!inlineSeen)stopInline();
         int pendingHere=0;for(PendingMedia p:pendingMedia)if(p.chat.equals(chatId))pendingHere++;motionOutboxBefore=outbox.forChat(chatId).size()+pendingHere;
         watchSending(unjoined,c);
         // Played once the chat is laid out, so it can find the message on screen.
@@ -1296,7 +1306,7 @@ public class PairedActivity extends Activity {
             else if(toBottom){sv.scrollTo(0,sv.getChildAt(0).getHeight());pinnedBottom=true;if(n>0)unreadJump=false;}
             else{View again=keepId==null?null:messageViews.get(keepId);boolean found=again!=null&&again.getParent()==items;
                 // Going back to a message that isn't loaded any more: the newest is a better guess than the top.
-                if(!found&&restoring){sv.scrollTo(0,sv.getChildAt(0).getHeight());pinnedBottom=true;}else{moveTo(sv,found?Math.max(0,again.getTop()-keepOffset):y);pinnedBottom=sv.getChildAt(0).getHeight()-sv.getHeight()-sv.getScrollY()<dp(80);updateJumpButton();}}
+                if(!found&&restoring){sv.scrollTo(0,sv.getChildAt(0).getHeight());pinnedBottom=true;}else{moveTo(sv,found?Math.max(0,again.getTop()-keepOffset):y);pinnedBottom=drawnUntil==0&&sv.getChildAt(0).getHeight()-sv.getHeight()-sv.getScrollY()<dp(80);updateJumpButton();}}
             keepSpot=pinnedBottom?null:spotAt(sv.getScrollY());return true;};
         placing=once[0];placingIn=sv;sv.getViewTreeObserver().addOnPreDrawListener(once[0]);Perf.end("messages: rest",perf);Perf.end("messages: total",perfAll);
     }
@@ -1559,7 +1569,7 @@ public class PairedActivity extends Activity {
         try{return String.valueOf(getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg,0)));}catch(Exception e){return "Ask the first time";}}
     private void jumpTo(String id){View v=messageViews.get(id);
         // Saved but older than what's drawn: draw back to it, then jump.
-        if(v==null&&scroll!=null){JSONObject saved=store.message(id);if(saved!=null&&chatId.equals(saved.optString("conversationID"))&&store.countSince(chatId,PairedProtocol.time(saved))>limit){showMessage(saved);return;}}
+        if(v==null&&scroll!=null){JSONObject saved=store.message(id);if(saved!=null&&chatId.equals(saved.optString("conversationID"))&&(drawnUntil>0||store.countSince(chatId,PairedProtocol.time(saved))>limit)){showMessage(saved);return;}}
         if(v==null||scroll==null){toast("That message isn't loaded here. Scroll up to load older messages.");return;}
         scroll.smoothScrollTo(0,Math.max(0,v.getTop()-dp(96)));
         v.animate().alpha(0.35f).setDuration(180).withEndAction(()->v.animate().alpha(1f).setDuration(420).start()).start();}
@@ -1701,6 +1711,9 @@ public class PairedActivity extends Activity {
     private int firstWindow(String id){if(unreadSince<=0)return FIRST_WINDOW;return Math.min(WINDOW,Math.max(FIRST_WINDOW,store.countSince(id,unreadSince)+12));}
     /** Scrolling up within a screen of the oldest message drawn: adds the next older saved ones, keeping your place. */
     private void showOlderSaved(){if(!moreSaved||!screen.equals("chat")||placing!=null)return;limit+=WINDOW;renderMessages(false);}
+    /** Scrolling down in a chat opened at an older message: the next newer ones, until it reaches the newest. */
+    private void showNewerSaved(){if(drawnUntil==0||!screen.equals("chat")||placing!=null)return;long next=store.timeAfter(chatId,drawnUntil,WINDOW);
+        limit+=next==0?store.countSince(chatId,drawnUntil+1):WINDOW;drawnUntil=next;renderMessages(false);}
     /**
      * Viewing a chat here records it as seen. If read receipts are on for this
      * chat, it is also marked read on the phone, and Google Messages sends RCS
@@ -3850,7 +3863,7 @@ public class PairedActivity extends Activity {
     /** The ↓ button over a chat: shown when scrolled up, with how many new messages arrived meanwhile. */
     private void updateJumpButton(){if(jumpButton==null)return;if(pinnedBottom){jumpButton.setVisibility(View.GONE);newWhileAway=0;return;}
         jumpButton.setText(newWhileAway>0?"↓  "+newWhileAway+" new":"↓");jumpButton.setContentDescription(newWhileAway>0?newWhileAway+" new messages. Jump to latest.":"Jump to latest");jumpButton.setVisibility(View.VISIBLE);}
-    private void jumpToLatest(){if(scroll==null)return;View ch=scroll.getChildAt(0);if(ch!=null)scroll.smoothScrollTo(0,ch.getHeight());pinnedBottom=true;newWhileAway=0;updateJumpButton();}
+    private void jumpToLatest(){if(scroll==null)return;if(drawnUntil>0){drawnUntil=0;limit=WINDOW;renderMessages(true);return;}View ch=scroll.getChildAt(0);if(ch!=null)scroll.smoothScrollTo(0,ch.getHeight());pinnedBottom=true;newWhileAway=0;updateJumpButton();}
 
     /** GIFs and stickers inserted from the keyboard become attachments. */
     private final android.view.OnReceiveContentListener keyboardContent=(view,payload)->{
@@ -5480,8 +5493,17 @@ public class PairedActivity extends Activity {
                         TextView t=text(m.has("_photoText")?"Text in picture: "+m.optString("_photoText"):m.has("_transcript")?"Voice message: "+m.optString("_transcript"):PairedProtocol.text(m),15,ink,false);t.setMaxLines(3);t.setEllipsize(TextUtils.TruncateAt.END);r.addView(t);
                         r.setOnClickListener(v->{d.dismiss();showMessage(m);});results.addView(r);}});});}});
         q.requestFocus();}
-    private void showMessage(JSONObject m){if(!screen.equals("chat"))return;int needed=store.countSince(chatId,PairedProtocol.time(m));if(needed>limit)limit=needed+20;
-        renderMessages(false);String mid=m.optString("messageID");scroll.postDelayed(()->jumpTo(mid),150);}
+    private void showMessage(JSONObject m){if(!screen.equals("chat"))return;long when=PairedProtocol.time(m);
+        boolean drawn=drawnUntil>0?when<=drawnUntil&&store.countBetween(chatId,when,drawnUntil)<=limit:store.countSince(chatId,when)<=limit;
+        // Far back: a window around it (40 newer messages below it, older ones above), not everything since.
+        if(!drawn){long until=store.timeAfter(chatId,when,40);if(until==0){drawnUntil=0;limit=store.countSince(chatId,when)+20;}else{drawnUntil=until;limit=WINDOW;}}
+        // Placed by the redraw itself, once it's laid out (as when coming back to a chat). A timer could
+        // fire before a long chat was laid out, jump to nothing, and leave the chat at its newest message.
+        String mid=m.optString("messageID");anchorOlder=false;restoreSpot=new Spot(mid,dp(96));renderMessages(false);
+        flashWhenPlaced(mid,0);}
+    /** The message just jumped to dims and brightens once, after the chat has been placed there. */
+    private void flashWhenPlaced(String id,int tries){if(scroll==null)return;scroll.postDelayed(()->{if(placing!=null&&tries<20){flashWhenPlaced(id,tries+1);return;}
+        View v=messageViews.get(id);if(v==null||!v.isShown())return;v.animate().alpha(0.35f).setDuration(180).withEndAction(()->v.animate().alpha(1f).setDuration(420).start()).start();},150);}
 
     // Voice messages
     private List<JSONObject> withPictureHits(List<JSONObject> messages,String words,String chat,int max){
