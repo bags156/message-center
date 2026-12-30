@@ -395,6 +395,7 @@ jobs:
           adb shell settings put global hide_error_dialogs 1 || true
           adb install apks/debug/app-debug.apk
           adb install apks/androidTest/debug/app-debug-androidTest.apk
+          python3 -m pip install --quiet --user pillow || true
           adb shell cmd uimode night no || true
           adb shell am instrument -w -e quality tour io.github.bags156.messagecenter.test/io.github.bags156.messagecenter.OnDeviceSmoke | tee tour.txt
           adb shell am force-stop io.github.bags156.messagecenter
