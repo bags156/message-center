@@ -397,11 +397,15 @@ jobs:
           adb install apks/androidTest/debug/app-debug-androidTest.apk
           python3 -m pip install --quiet --user pillow || true
           adb shell cmd uimode night no || true
+          adb logcat -c || true
           adb shell am instrument -w -e quality tour io.github.bags156.messagecenter.test/io.github.bags156.messagecenter.OnDeviceSmoke | tee tour.txt
+          adb logcat -d -b crash | tail -80 | sed 's/^/CRASH /' || true
           adb shell am force-stop io.github.bags156.messagecenter
           adb shell cmd uimode night yes || true
           sleep 3
+          adb logcat -c || true
           adb shell am instrument -w -e quality tour-dark io.github.bags156.messagecenter.test/io.github.bags156.messagecenter.OnDeviceSmoke | tee -a tour.txt
+          adb logcat -d -b crash | tail -80 | sed 's/^/CRASH /' || true
           set +e
           adb exec-out run-as io.github.bags156.messagecenter cat cache/probe.txt | grep '^TOUR' | sed 's/^/PROBE /'
           for shot in $(adb exec-out run-as io.github.bags156.messagecenter cat cache/shots.txt | tr -d '\r' | grep '^shot-tour-' | sort -u); do
