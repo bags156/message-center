@@ -3496,11 +3496,14 @@ public final class OnDeviceSmoke extends Instrumentation {
             store.message(new JSONObject().put("messageID","tour-p0").put("conversationID","tour-parker").put("participantID","me").put("timestamp",String.valueOf((now-3*86_400_000L)*1000))
                 .put("messageStatus",new JSONObject().put("status","OUTGOING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","Thanks again for the ride!")))),0,true);}
         new ChatSettings(ctx).setPinned("tour-reese",true);
+        // A made-up sign-in so the inbox shows its chats (the connection stays off: nothing tries to use it).
+        ctx.getSharedPreferences("paired",0).edit().putBoolean("enabled",false).apply();new SessionVault(ctx).save("synthetic session for the UI tour only");
         PairedActivity a=(PairedActivity)startActivitySync(new Intent(ctx,PairedActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));waitForIdleSync();Thread.sleep(1500);
         java.lang.reflect.Method inbox=method("inbox"),thread=method("thread",String.class);
         PairedStore store=(PairedStore)field("store").get(a);
         java.util.function.Supplier<JSONObject> danaMsg=()->store.message("tour-d3"),groupChat=()->store.chat("tour-group");
         tour(a,"inbox",()->null);
+        tour(a,"chat-options",()->method("chatOptions",JSONObject.class).invoke(a,store.chat("tour-dana")));
         tour(a,"inbox-menu",()->method("inboxMenu",android.view.View.class).invoke(a,(android.view.View)null));
         tour(a,"new-chat",()->method("newChat").invoke(a));
         tour(a,"starred",()->method("starredScreen").invoke(a));
@@ -3528,6 +3531,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         tour(a,"login",()->method("login").invoke(a));
         // The widget's options, as holding the widget opens them.
         try{android.app.Activity w=startActivitySync(new Intent(ctx,WidgetOptions.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));waitForIdleSync();Thread.sleep(800);shoot(String.format(java.util.Locale.US,"shot-tour-%02d-widget-options%s",++tourShots,tourSuffix));runOnMainSync(w::finish);}catch(Throwable x){note("TOUR widget-options didn't open: "+x);}
+        new SessionVault(ctx).clear();
         result.putString("stream","UI_TOUR_DONE "+tourShots+"\n");finish(Activity.RESULT_OK,result);
     }catch(Throwable x){result.putString("stream","UI_TOUR_FAILED "+x+"\n");finish(Activity.RESULT_OK,result);}}
     /** One stop: back to the inbox (closing what's open), open the place, picture it. */
