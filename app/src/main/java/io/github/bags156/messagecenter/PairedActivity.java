@@ -542,7 +542,7 @@ public class PairedActivity extends Activity {
         if(snippet.isEmpty()){JSONObject last=latestStored(id);if(last!=null)snippet=previewOf(last,c,mine);}
         // Google's preview of an iPhone reaction is its raw text ("❤️ to “…”"); show it as "Michael reacted ❤️ to “…”".
         else if(ChatText.tapback(snippet)!=null){String line=ChatText.reactionLine(mine[0]?"You":latestSenderFirst(c),snippet);if(line!=null){snippet=line;mine[0]=false;}}
-        snippet=linkSnippet(snippet);
+        {String named=linkSnippet(snippet);if(named.equals(snippet))lookUpLinkName(c,snippet);snippet=named;}
         boolean placeholder=snippet.isEmpty()&&draft.isEmpty();if(placeholder){snippet="Open to load messages";mine[0]=false;}
         if(!draft.isEmpty())snippet="You: "+draft;else if(mine[0]&&!snippet.isEmpty())snippet="You: "+snippet;
         TextView preview=text(snippet,14,unread?ink:muted,unread);preview.setTextSize(14*textScale);if(unreadOnly)preview.setSingleLine(true);else preview.setMaxLines(2);preview.setEllipsize(TextUtils.TruncateAt.END);
@@ -1959,12 +1959,27 @@ public class PairedActivity extends Activity {
     private TextView sheetAction(LinearLayout parent,String label,Runnable action){TextView t=text(label,17,ink,false);t.setPadding(dp(8),dp(14),dp(8),dp(14));
         pressable(t);t.setOnClickListener(v->action.run());parent.addView(t,new LinearLayout.LayoutParams(-1,-2));return t;}
     /** Choices in a panel from the bottom of the screen, in place of Android's plain list dialog. Delete and block are shown in red. */
-    void menuSheet(String title,List<String> labels,List<Runnable> actions){LinearLayout content=vertical();Dialog[] d=new Dialog[1];
-        if(title!=null&&!title.isEmpty()){TextView t=text(title,18,ink,true);t.setPadding(dp(8),0,dp(8),dp(6));t.setSingleLine(true);t.setEllipsize(TextUtils.TruncateAt.END);content.addView(t);}
-        LinearLayout list=vertical();ScrollView sc=new ScrollView(this);sc.setVerticalScrollBarEnabled(false);sc.addView(list);content.addView(sc,new LinearLayout.LayoutParams(-1,-2));
-        for(int i=0;i<labels.size();i++){Runnable a=actions.get(i);String label=labels.get(i);TextView row=sheetAction(list,label,()->{d[0].dismiss();a.run();});
-            if(label.startsWith("Delete")||label.startsWith("Block"))row.setTextColor(danger);}
+    void menuSheet(String title,List<String> labels,List<Runnable> actions){menuSheet(title,labels,null,actions);}
+    /**
+     * The same, with a colored icon chip on each row ({drawable, color}, or null for none), like the chat
+     * menu. Either way the choices sit in one rounded card, the way the app's other menus do.
+     */
+    void menuSheet(String title,List<String> labels,List<int[]> icons,List<Runnable> actions){LinearLayout content=vertical();Dialog[] d=new Dialog[1];
+        if(title!=null&&!title.isEmpty()){TextView t=text(title,18,ink,true);t.setPadding(dp(8),0,dp(8),dp(10));t.setSingleLine(true);t.setEllipsize(TextUtils.TruncateAt.END);content.addView(t);}
+        LinearLayout list=vertical();list.setPadding(dp(2),0,dp(2),dp(6));ScrollView sc=new ScrollView(this);sc.setVerticalScrollBarEnabled(false);sc.addView(list);content.addView(sc,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout group=menuGroup(list);
+        for(int i=0;i<labels.size();i++){Runnable a=actions.get(i);String label=labels.get(i);boolean red=label.startsWith("Delete")||label.startsWith("Block");
+            int[] icon=icons==null||i>=icons.size()?null:icons.get(i);LinearLayout r;
+            if(icon!=null)r=menuLine(icon[0],icon[1],label,red);
+            else{r=row();r.setPadding(dp(18),dp(10),dp(14),dp(10));r.setMinimumHeight(dp(54));TextView name=text(label,16,red?danger:ink,false);r.addView(name,new LinearLayout.LayoutParams(0,-2,1));r.setContentDescription(label);}
+            r.setGravity(Gravity.CENTER_VERTICAL);pressable(r);r.setOnClickListener(v->{d[0].dismiss();a.run();});addSettingRow(group,r);}
         d[0]=sheet(content);}
+    /** A menu row with a line under its name ("Add a song" / "Without texting anyone"), in a menu card. */
+    private LinearLayout menuDetailRow(LinearLayout group,int icon,int color,String label,String sub,boolean red,Runnable action){LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(14),dp(10),dp(14),dp(10));r.setMinimumHeight(dp(58));
+        r.addView(menuChip(icon,color),new LinearLayout.LayoutParams(dp(32),dp(32)));LinearLayout texts=vertical();texts.setPadding(dp(14),0,dp(8),0);
+        texts.addView(text(label,16,red?danger:ink,false));if(sub!=null&&!sub.isEmpty())texts.addView(text(sub,13,muted,false));r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
+        r.setContentDescription(label+(sub==null||sub.isEmpty()?"":". "+sub));pressable(r);r.setOnClickListener(v->action.run());addSettingRow(group,r);return r;}
+    private static int[] ic(int drawable,int color){return new int[]{drawable,color};}
     /** Your own reaction on a message, or "" — including one just sent that Google hasn't echoed back yet. */
     private String myReaction(JSONObject m,JSONObject c){String id=m.optString("messageID");Long at=sentReactionAt.get(id);
         if(at!=null&&android.os.SystemClock.uptimeMillis()-at<20_000)return sentReactions.get(id);
@@ -2114,7 +2129,13 @@ public class PairedActivity extends Activity {
         content.addView(top,new LinearLayout.LayoutParams(-1,-2));gap(content,20);
         content.addView(text(group?"Members":"Contact",14,muted,true));gap(content,4);
         boolean editable=group&&PairedProtocol.rcs(c);
-        for(JSONObject p:people){String name=PairedProtocol.name(p),number=p.optString("formattedNumber",PairedProtocol.number(p));
+        // One-to-one: their name is already the big heading, so this row is their number and what it does.
+        boolean single=!group&&people.size()==1;
+        if(single){JSONObject p=people.get(0);String number=p.optString("formattedNumber",PairedProtocol.number(p));boolean shown=number.isEmpty()||number.equals(PairedProtocol.title(c));
+            LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(4),dp(10),dp(4),dp(10));pressable(r);r.addView(roundIcon(R.drawable.ic_call,surface,ink,44));
+            LinearLayout texts=vertical();texts.setPadding(dp(16),0,dp(8),0);texts.addView(text(shown?"Phone":number,17,ink,false));texts.addView(text("Call, copy the number, set a nickname",14,muted,false));
+            r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));r.setContentDescription((shown?"Phone":number)+". Call, copy the number, or set a nickname.");r.setOnClickListener(v->memberActions(p));content.addView(r);}
+        for(JSONObject p:single?java.util.Collections.<JSONObject>emptyList():people){String name=PairedProtocol.name(p),number=p.optString("formattedNumber",PairedProtocol.number(p));
             LinearLayout r=row();r.setPadding(dp(4),dp(10),dp(4),dp(10));pressable(r);r.addView(personAvatar(p,name,44));
             LinearLayout texts=vertical();texts.setPadding(dp(16),0,dp(8),0);texts.addView(text(name,17,ink,false));if(!number.isEmpty()&&!number.equals(name))texts.addView(text(number,14,muted,false));
             r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
@@ -2196,7 +2217,7 @@ public class PairedActivity extends Activity {
                 +"A \uD83D\uDC4E from half the chat skips a song, and two songs skipped that way snooze that person for 30 minutes.\n\n"
                 +"Friends with Message Center can turn it on here too (quietly) to play the same songs on their phone.")
             .setPositiveButton("OK",null).show());
-        if(!queueReady())sheetAction(list,"Finish setting up (needed to play songs by itself)",()->{dialog[0].dismiss();askQueueAccess();});
+        if(!queueReady()){LinearLayout setup=menuGroup(list);menuDetailRow(setup,R.drawable.ic_settings,0xfff97316,"Finish setting up","Needed to play songs by itself",false,()->{dialog[0].dismiss();askQueueAccess();});gap(list,6);}
         List<JSONObject> items=SharedQueue.items(this);
         if(items.isEmpty()){TextView none=text("Nothing yet. Send a song link, or wait for someone to.",15,muted,false);none.setPadding(dp(8),dp(10),dp(8),dp(10));list.addView(none);}
         // Playing, then up next in order, then the ones done (newest first).
@@ -2213,21 +2234,23 @@ public class PairedActivity extends Activity {
             LinearLayout r=vertical();r.setPadding(dp(8),dp(10),dp(8),dp(10));pressable(r);TextView t=text(label,16,SharedQueue.PLAYED.equals(st)||SharedQueue.SKIPPED.equals(st)||SharedQueue.MISSING.equals(st)?muted:ink,SharedQueue.PLAYING.equals(st));r.addView(t);
             r.addView(text(state+(by.isEmpty()?"":" \u00b7 from "+by),13,SharedQueue.PLAYING.equals(st)?chatSettings.theme(id).accent(dark):muted,false));r.setContentDescription(label+", "+state+(by.isEmpty()?"":", from "+by));
             boolean playable=!o.optString("video").isEmpty()||!o.optString("title").isEmpty();
-            r.setOnClickListener(v->{dialog[0].dismiss();List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
-                if(playable&&!SharedQueue.PLAYING.equals(st)){labels.add("Play now");actions.add(()->{SharedQueue.setPaused(this,false);if(!PairedService.queuePlay(key))toast("Connecting… try again in a moment.");});}
-                labels.add("Remove from the queue");actions.add(()->SharedQueue.remove(this,key));
+            r.setOnClickListener(v->{dialog[0].dismiss();List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();List<int[]> icons=new ArrayList<>();
+                if(playable&&!SharedQueue.PLAYING.equals(st)){labels.add("Play now");actions.add(()->{SharedQueue.setPaused(this,false);if(!PairedService.queuePlay(key))toast("Connecting… try again in a moment.");});icons.add(ic(R.drawable.ic_play,0xff3b82f6));}
+                labels.add("Remove from the queue");actions.add(()->SharedQueue.remove(this,key));icons.add(ic(R.drawable.ic_delete,0xffef4444));
                 String pid=o.optString("pid");
                 if(!pid.isEmpty()&&!by.isEmpty()){boolean snoozed=SharedQueue.snoozedUntil(this,pid)>System.currentTimeMillis();
-                    labels.add(snoozed?"Let "+by+" add songs again":"Snooze "+by+" for 30 minutes");actions.add(()->SharedQueue.snooze(this,pid,snoozed?0:System.currentTimeMillis()+SharedQueue.SNOOZE_MS));}
-                menuSheet(label,labels,actions);});
+                    labels.add(snoozed?"Let "+by+" add songs again":"Snooze "+by+" for 30 minutes");actions.add(()->SharedQueue.snooze(this,pid,snoozed?0:System.currentTimeMillis()+SharedQueue.SNOOZE_MS));icons.add(ic(snoozed?R.drawable.ic_volume_on:R.drawable.ic_volume_off,0xff8b5cf6));}
+                menuSheet(label,labels,icons,actions);});
             list.addView(r);}
         gap(list,8);
-        boolean paused=SharedQueue.paused(this);
-        sheetAction(list,paused?"Resume the queue":"Pause the queue",()->{dialog[0].dismiss();SharedQueue.setPaused(this,!paused);});
-        if(SharedQueue.players(this).size()>1)sheetAction(list,"Play in another app ("+player+" now)",()->{dialog[0].dismiss();choosePlayer(this::queueSheet);});
-        sheetAction(list,"Add a song (without texting anyone)",()->{dialog[0].dismiss();addToQueue();});
-        sheetAction(list,"Songs waiting per person ("+SharedQueue.limitName(SharedQueue.limit(this)).toLowerCase(java.util.Locale.ROOT)+" now)",()->{dialog[0].dismiss();chooseLimit(this::queueSheet);});
-        sheetAction(list,"Turn off the shared queue",()->{dialog[0].dismiss();stopQueue(id);});
+        // The queue's own options: a name, and a line under it for what it means or how it's set now.
+        boolean paused=SharedQueue.paused(this);LinearLayout options=menuGroup(list);
+        menuDetailRow(options,paused?R.drawable.ic_play:R.drawable.ic_pause,0xff3b82f6,paused?"Resume the queue":"Pause the queue",null,false,()->{dialog[0].dismiss();SharedQueue.setPaused(this,!paused);});
+        if(SharedQueue.players(this).size()>1)menuDetailRow(options,R.drawable.ic_apps,0xff14b8a6,"Play in another app",player+" now",false,()->{dialog[0].dismiss();choosePlayer(this::queueSheet);});
+        menuDetailRow(options,R.drawable.ic_add,0xff10b981,"Add a song","Without texting anyone",false,()->{dialog[0].dismiss();addToQueue();});
+        menuDetailRow(options,R.drawable.ic_people,0xff8b5cf6,"Songs waiting per person",SharedQueue.limit(this)==0?"No limit":SharedQueue.limitName(SharedQueue.limit(this))+" each",false,()->{dialog[0].dismiss();chooseLimit(this::queueSheet);});
+        gap(list,8);LinearLayout off=menuGroup(list);
+        menuDetailRow(off,R.drawable.ic_stop,0xffef4444,"Turn off the shared queue",null,true,()->{dialog[0].dismiss();stopQueue(id);});
         dialog[0]=sheet(list);}
     /**
      * Turning the queue on (here, or moving it here): a sheet like the chat menu, with the text it can
@@ -3801,6 +3824,16 @@ public class PairedActivity extends Activity {
      * A newest message that's only a link, as its song or page title when that's known on this phone
      * ("🎵 Blinding Lights · The Weeknd"), instead of the address. Anything else comes back as it was.
      */
+    private final Set<String> linkLookups=new HashSet<>();
+    private final Runnable linkNamesArrived=()->{if(screen.equals("inbox"))renderInbox();};
+    /**
+     * A song or link that's newest in a chat, not looked up yet: looked up now, so the list can show its
+     * name without opening the chat first. Only where the chat would show its preview anyway (people you
+     * know, or a link you sent), so a stranger's link isn't opened just by seeing the list.
+     */
+    private void lookUpLinkName(JSONObject c,String snippet){if(!linkPreviewsOn())return;String url=ChatText.firstUrl(snippet);if(url.isEmpty()||!ChatText.justUrl(snippet,url))return;
+        if(!PairedProtocol.allKnown(c)&&!PairedProtocol.latestFromMe(c))return;if(!linkLookups.add(url))return;
+        LinkPreviews.load(this,url,p->{ui.removeCallbacks(linkNamesArrived);ui.postDelayed(linkNamesArrived,400);});}
     private String linkSnippet(String snippet){String url=ChatText.firstUrl(snippet);if(url.isEmpty()||!ChatText.justUrl(snippet,url))return snippet;
         boolean music=MusicApps.link(url)!=null;JSONObject song=music?MusicApps.peekName(this,url):null;
         if(song!=null&&!song.optString("title").isEmpty()){String artist=song.optString("artist");return "\uD83C\uDFB5 "+song.optString("title")+(artist.isEmpty()?"":" \u00b7 "+artist);}
@@ -4332,20 +4365,20 @@ public class PairedActivity extends Activity {
     /** What you typed, sent as written: no translation, and no check (there's nothing to check). */
     private void sendAsWritten(){if(composer==null||translatingOutgoing||sendingText)return;cancelOutgoingTranslation();sendBody(composer.getText().toString());}
     private void scheduleBody(String text){if(text.isEmpty()){toast("Type a message first, then hold send to schedule it.");return;}
-        java.util.Calendar now=java.util.Calendar.getInstance();List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+        java.util.Calendar now=java.util.Calendar.getInstance();List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();List<int[]> icons=new ArrayList<>();
         java.util.Calendar evening=(java.util.Calendar)now.clone();evening.set(java.util.Calendar.HOUR_OF_DAY,18);evening.set(java.util.Calendar.MINUTE,0);evening.set(java.util.Calendar.SECOND,0);
-        if(evening.after(now)){long at=evening.getTimeInMillis();labels.add("Later today, "+timeOnly(at));actions.add(()->schedule(text,at));}
+        if(evening.after(now)){long at=evening.getTimeInMillis();labels.add("Later today, "+timeOnly(at));actions.add(()->schedule(text,at));icons.add(ic(R.drawable.ic_clock,0xfff97316));}
         java.util.Calendar morning=(java.util.Calendar)now.clone();morning.add(java.util.Calendar.DAY_OF_YEAR,1);morning.set(java.util.Calendar.HOUR_OF_DAY,8);morning.set(java.util.Calendar.MINUTE,0);morning.set(java.util.Calendar.SECOND,0);
-        long tomorrow=morning.getTimeInMillis();labels.add("Tomorrow, "+timeOnly(tomorrow));actions.add(()->schedule(text,tomorrow));
-        labels.add("Pick date & time…");actions.add(()->pickWhen(text));
-        labels.add("Repeat…");actions.add(()->repeatMenu(text));menuSheet("Schedule message",labels,actions);}
+        long tomorrow=morning.getTimeInMillis();labels.add("Tomorrow, "+timeOnly(tomorrow));actions.add(()->schedule(text,tomorrow));icons.add(ic(R.drawable.ic_clock,0xfff59e0b));
+        labels.add("Pick date & time…");actions.add(()->pickWhen(text));icons.add(ic(R.drawable.ic_event,0xff3b82f6));
+        labels.add("Repeat…");actions.add(()->repeatMenu(text));icons.add(ic(R.drawable.ic_refresh,0xff10b981));menuSheet("Schedule message",labels,icons,actions);}
     /** Every day, weekday, week or month: then the date and time of the first one (its time of day is kept). */
     private void repeatMenu(String text){List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
         labels.add("Every day");actions.add(()->repeatTime(text,RepeatPlan.DAILY,0,0));
         labels.add("Every weekday (Monday to Friday)");actions.add(()->repeatTime(text,RepeatPlan.WEEKDAYS,0,0));
         labels.add("Every week…");actions.add(()->repeatWeekday(text));
         labels.add("Every month…");actions.add(()->repeatMonthDay(text));
-        menuSheet("Repeat",labels,actions);}
+        menuSheet("Repeat",labels,java.util.Arrays.asList(ic(R.drawable.ic_refresh,0xff10b981),ic(R.drawable.ic_event,0xff3b82f6),ic(R.drawable.ic_event,0xff8b5cf6),ic(R.drawable.ic_event,0xffec4899)),actions);}
     /** Which day of the week, starting from the phone's first day of the week. */
     private void repeatWeekday(String text){java.util.Calendar cal=java.util.Calendar.getInstance();int start=cal.getFirstDayOfWeek();List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
         for(int i=0;i<7;i++){int wd=(start-1+i)%7+1;cal.set(java.util.Calendar.DAY_OF_WEEK,wd);labels.add(cal.getDisplayName(java.util.Calendar.DAY_OF_WEEK,java.util.Calendar.LONG,java.util.Locale.getDefault()));actions.add(()->repeatTime(text,RepeatPlan.WEEKLY,wd,0));}
@@ -4868,15 +4901,15 @@ public class PairedActivity extends Activity {
     /** A reminder notification opens the chat at its message. */
     private void showFromIntent(Intent intent){String mid=intent==null?null:intent.getStringExtra("message");if(mid==null||mid.isEmpty())return;intent.removeExtra("message");
         ui.postDelayed(()->{JSONObject m=store.message(mid);if(m!=null&&screen.equals("chat"))showMessage(m);},250);}
-    private void remindMenu(JSONObject m){java.util.Calendar now=java.util.Calendar.getInstance();List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
-        long hour=now.getTimeInMillis()+3_600_000L;labels.add("In 1 hour");actions.add(()->remind(m,hour));
+    private void remindMenu(JSONObject m){java.util.Calendar now=java.util.Calendar.getInstance();List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();List<int[]> icons=new ArrayList<>();
+        long hour=now.getTimeInMillis()+3_600_000L;labels.add("In 1 hour");actions.add(()->remind(m,hour));icons.add(ic(R.drawable.ic_clock,0xfff97316));
         java.util.Calendar tonight=(java.util.Calendar)now.clone();tonight.set(java.util.Calendar.HOUR_OF_DAY,20);tonight.set(java.util.Calendar.MINUTE,0);tonight.set(java.util.Calendar.SECOND,0);
-        if(tonight.getTimeInMillis()>now.getTimeInMillis()+30*60_000L){long t=tonight.getTimeInMillis();labels.add("Tonight, "+timeOnly(t));actions.add(()->remind(m,t));}
+        if(tonight.getTimeInMillis()>now.getTimeInMillis()+30*60_000L){long t=tonight.getTimeInMillis();labels.add("Tonight, "+timeOnly(t));actions.add(()->remind(m,t));icons.add(ic(R.drawable.ic_clock,0xff6366f1));}
         java.util.Calendar morning=(java.util.Calendar)now.clone();morning.add(java.util.Calendar.DAY_OF_YEAR,1);morning.set(java.util.Calendar.HOUR_OF_DAY,8);morning.set(java.util.Calendar.MINUTE,0);morning.set(java.util.Calendar.SECOND,0);
-        long t2=morning.getTimeInMillis();labels.add("Tomorrow, "+timeOnly(t2));actions.add(()->remind(m,t2));
-        labels.add("Pick date & time…");actions.add(()->pickDateTime(at->remind(m,at)));
-        JSONObject existing=Reminders.forMessage(this,m.optString("messageID"));if(existing!=null){labels.add("Remove reminder");actions.add(()->{Reminders.remove(this,existing.optString("id"));toast("Reminder removed");renderMessages(false);});}
-        menuSheet("Remind me about this message",labels,actions);}
+        long t2=morning.getTimeInMillis();labels.add("Tomorrow, "+timeOnly(t2));actions.add(()->remind(m,t2));icons.add(ic(R.drawable.ic_clock,0xfff59e0b));
+        labels.add("Pick date & time…");actions.add(()->pickDateTime(at->remind(m,at)));icons.add(ic(R.drawable.ic_event,0xff3b82f6));
+        JSONObject existing=Reminders.forMessage(this,m.optString("messageID"));if(existing!=null){labels.add("Remove reminder");actions.add(()->{Reminders.remove(this,existing.optString("id"));toast("Reminder removed");renderMessages(false);});icons.add(ic(R.drawable.ic_delete,0xffef4444));}
+        menuSheet("Remind me about this message",labels,icons,actions);}
     private void remind(JSONObject m,long at){JSONObject c=store.chat(chatId);String who=PairedProtocol.outgoing(m,c)?"You":senderName(m,c);
         String title=c==null?who:(PairedProtocol.other(c)==null?PairedProtocol.title(c)+" • "+who:PairedProtocol.title(c));String text=displayBody(m);
         Reminders.add(this,chatId,m.optString("messageID"),title,text.isEmpty()?"Message":text,at);renderMessages(false);
