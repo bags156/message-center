@@ -3,6 +3,7 @@ package io.github.bags156.messagecenter;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.appwidget.AppWidgetManager;
+import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
@@ -23,15 +24,18 @@ public final class WidgetOptions extends Activity {
         // The widget stays whatever's chosen (or not): adding one never needs this screen.
         setResult(RESULT_OK, new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id));
         int pad = Math.round(20 * getResources().getDisplayMetrics().density);
-        LinearLayout box = new LinearLayout(this);
+        // Built with the dialog's theme, not this see-through activity's (whose text is white, even on a light dialog).
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this, R.style.AppDialog);
+        Context ui = dialog.getContext();
+        LinearLayout box = new LinearLayout(ui);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(pad, pad / 2, pad, 0);
-        RadioGroup order = new RadioGroup(this);
+        RadioGroup order = new RadioGroup(ui);
         String now = MessagesWidget.order(this);
         RadioButton[] buttons = new RadioButton[MessagesWidget.ORDERS.length];
         boolean any = false;
         for (int i = 0; i < MessagesWidget.ORDERS.length; i++) {
-            RadioButton b = new RadioButton(this);
+            RadioButton b = new RadioButton(ui);
             b.setId(View.generateViewId());
             buttons[i] = b;
             b.setText(MessagesWidget.ORDER_LABELS[i]);
@@ -41,13 +45,13 @@ public final class WidgetOptions extends Activity {
         }
         if (!any) buttons[0].setChecked(true);
         box.addView(order);
-        Switch previews = new Switch(this);
+        Switch previews = new Switch(ui);
         previews.setText("Show each chat's newest message");
         previews.setTextSize(16);
         previews.setChecked(MessagesWidget.previews(this));
         previews.setPadding(0, pad / 2, 0, 0);
         box.addView(previews);
-        new AlertDialog.Builder(this, R.style.AppDialog)
+        dialog
             .setTitle("Widget")
             .setView(box)
             .setPositiveButton("Done", (d, w) -> {

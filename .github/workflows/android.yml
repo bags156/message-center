@@ -10,6 +10,10 @@ on:
         description: Publish a signed APK release for Obtainium
         type: boolean
         default: true
+      tour:
+        description: Picture every screen, menu and pop-up (light and dark) for a design review
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -362,6 +366,64 @@ jobs:
             summary-crash.txt
             summary-runtime.txt
             summary-emulator.log
+          retention-days: 14
+
+  # Pictures of every screen, menu and pop-up, light and dark, printed in the log for a design review.
+  # Only when asked for (Run workflow › tour); never holds a release.
+  ui-tour:
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.tour }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: device-smoke-apks
+          path: apks
+      - name: Picture every screen
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/message-center-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          sudo chmod 666 /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force --name message-center-test --path "$ANDROID_AVD_HOME/message-center-test.avd" --package "system-images;android-35;google_apis;x86_64" --device pixel_6
+          "$ANDROID_HOME/emulator/emulator" -avd message-center-test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          timeout 180 adb wait-for-device
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | tr -d "\r" | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          adb shell settings put global hide_error_dialogs 1 || true
+          adb install apks/debug/app-debug.apk
+          adb install apks/androidTest/debug/app-debug-androidTest.apk
+          python3 -m pip install --quiet --user pillow || true
+          adb shell cmd uimode night no || true
+          # Let the mode change settle first: arriving mid-tour, it restarts the screen under the tour.
+          sleep 3
+          adb logcat -c || true
+          adb shell am instrument -w -e quality tour io.github.bags156.messagecenter.test/io.github.bags156.messagecenter.OnDeviceSmoke | tee tour.txt
+          adb logcat -d -b crash | tail -80 | sed 's/^/CRASH /' || true
+          adb shell am force-stop io.github.bags156.messagecenter
+          adb shell cmd uimode night yes || true
+          sleep 3
+          adb logcat -c || true
+          adb shell am instrument -w -e quality tour-dark io.github.bags156.messagecenter.test/io.github.bags156.messagecenter.OnDeviceSmoke | tee -a tour.txt
+          adb logcat -d -b crash | tail -80 | sed 's/^/CRASH /' || true
+          set +e
+          adb exec-out run-as io.github.bags156.messagecenter cat cache/probe.txt | grep '^TOUR' | sed 's/^/PROBE /'
+          for shot in $(adb exec-out run-as io.github.bags156.messagecenter cat cache/shots.txt | tr -d '\r' | grep '^shot-tour-' | sort -u); do
+            adb exec-out run-as io.github.bags156.messagecenter cat "cache/$shot.png" > "$shot.png"
+            python3 -c "import sys; from PIL import Image; im=Image.open(sys.argv[1]).convert('RGB'); im.thumbnail((540,1200)); im.save(sys.argv[2],quality=72)" "$shot.png" "$shot.jpg" 2>/dev/null || cp "$shot.png" "$shot.jpg"
+            echo "SHOT_BEGIN $shot"; base64 -w 120 "$shot.jpg" | sed 's/^/SHOT /'; echo "SHOT_END"
+          done
+          set -e
+          grep -q UI_TOUR_DONE tour.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: ui-tour
+          path: |
+            tour.txt
+            shot-tour-*.png
           retention-days: 14
 
   release:

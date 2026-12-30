@@ -3463,6 +3463,86 @@ public final class OnDeviceSmoke extends Instrumentation {
      * summary-prepare): a small group chat summarized directly and through the chat's sheet. The words are
      * a made-up chat, printed so a person can read what the model wrote.
      */
+    /**
+     * A picture of every screen, menu and pop-up, for reviewing the design (not a pass/fail check):
+     * made-up chats, then each place opened in turn and pictured ("tour" light, "tour-dark" with the
+     * phone in dark mode). Something that won't open is noted and the tour goes on.
+     */
+    private int tourShots;private String tourSuffix="";
+    private void uiTour(){Bundle result=new Bundle();android.content.Context ctx=getTargetContext();tourSuffix=qualityMode.equals("tour-dark")?"-dark":"";try{
+        watchForSystemDialogs();
+        long now=System.currentTimeMillis();
+        try(PairedStore store=new PairedStore(ctx)){store.clear();
+            String me="{ID:{participantID:'me',number:'+15550000000'},isMe:true}";
+            store.chat(new JSONObject("{conversationID:'tour-dana',name:'Dana Check',type:'RCS',participants:["+me+",{ID:{participantID:'dc',number:'+15550101010'},fullName:'Dana Check'}]}"));
+            store.chat(new JSONObject("{conversationID:'tour-group',name:'Weekend crew',type:'RCS',participants:["+me+",{ID:{participantID:'rc',number:'+15550102020'},fullName:'Riley Check'},{ID:{participantID:'ro',number:'+15550103030'},fullName:'Rowan Check'}]}"));
+            store.chat(new JSONObject("{conversationID:'tour-reese',name:'Reese Check',type:'RCS',participants:["+me+",{ID:{participantID:'re',number:'+15550104040'},fullName:'Reese Check'}]}"));
+            store.chat(new JSONObject("{conversationID:'tour-parker',name:'Parker Check',type:'SMS',participants:["+me+",{ID:{participantID:'pc',number:'+15550105050'},fullName:'Parker Check'}]}"));
+            String[][] dana={{"dc","Hey! Are you free for dinner Friday at 6?"},{"me","Yes! Where do you want to go?"},{"dc","https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b"},
+                {"dc","That new taco place on Main St. I heard the al pastor is amazing and they have a patio, so if the weather is nice we can sit outside. Bea said it gets busy after 7 so earlier is better."},
+                {"me","Sounds great \uD83C\uDF2E"},{"dc","\uD83D\uDE02"},{"me","See you then!"}};
+            for(int i=0;i<dana.length;i++){boolean mine=dana[i][0].equals("me");JSONObject m=new JSONObject().put("messageID","tour-d"+i).put("conversationID","tour-dana").put("participantID",dana[i][0])
+                .put("timestamp",String.valueOf((now-(dana.length-i)*7*60_000L)*1000)).put("messageStatus",new JSONObject().put("status",mine?"OUTGOING_COMPLETE":"INCOMING_COMPLETE"))
+                .put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",dana[i][1]))));
+                if(i==1)m.put("reactions",new org.json.JSONArray().put(new JSONObject("{data:{unicode:'\u2764\uFE0F'},participantIDs:['dc']}")));
+                if(i==3)m.put("reactions",new org.json.JSONArray().put(new JSONObject("{data:{type:'LIKE'},participantIDs:['me']}")));
+                store.message(m,0,true);}
+            String[][] group={{"rc","Who's in for Saturday?"},{"ro","Me! What time?"},{"me","Noon works for me"},{"rc","Noon it is. I'll bring snacks"},{"ro","https://music.youtube.com/watch?v=dQw4w9WgXcQ"}};
+            for(int i=0;i<group.length;i++){boolean mine=group[i][0].equals("me");store.message(new JSONObject().put("messageID","tour-g"+i).put("conversationID","tour-group").put("participantID",group[i][0])
+                .put("timestamp",String.valueOf((now-(group.length-i)*11*60_000L-3_600_000L)*1000)).put("messageStatus",new JSONObject().put("status",mine?"OUTGOING_COMPLETE":"INCOMING_COMPLETE"))
+                .put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",group[i][1])))),0,true);}
+            store.message(new JSONObject().put("messageID","tour-r0").put("conversationID","tour-reese").put("participantID","re").put("timestamp",String.valueOf((now-120_000L)*1000))
+                .put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","Can you call me when you get a sec?")))),0,true);
+            store.message(new JSONObject().put("messageID","tour-p0").put("conversationID","tour-parker").put("participantID","me").put("timestamp",String.valueOf((now-3*86_400_000L)*1000))
+                .put("messageStatus",new JSONObject().put("status","OUTGOING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","Thanks again for the ride!")))),0,true);}
+        new ChatSettings(ctx).setPinned("tour-reese",true);
+        // A made-up sign-in so the inbox shows its chats (the connection stays off: nothing tries to use it).
+        ctx.getSharedPreferences("paired",0).edit().putBoolean("enabled",false).apply();new SessionVault(ctx).save("synthetic session for the UI tour only");
+        PairedActivity a=(PairedActivity)startActivitySync(new Intent(ctx,PairedActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));waitForIdleSync();Thread.sleep(1500);
+        java.lang.reflect.Method inbox=method("inbox"),thread=method("thread",String.class);
+        PairedStore store=(PairedStore)field("store").get(a);
+        java.util.function.Supplier<JSONObject> danaMsg=()->store.message("tour-d3"),groupChat=()->store.chat("tour-group");
+        tour(a,"inbox",()->null);
+        tour(a,"chat-options",()->method("chatOptions",JSONObject.class).invoke(a,store.chat("tour-dana")));
+        tour(a,"inbox-menu",()->method("inboxMenu",android.view.View.class).invoke(a,(android.view.View)null));
+        tour(a,"new-chat",()->method("newChat").invoke(a));
+        tour(a,"starred",()->method("starredScreen").invoke(a));
+        tour(a,"chat",()->thread.invoke(a,"tour-dana"));
+        tour(a,"chat-menu",()->{thread.invoke(a,"tour-dana");return method("chatMenu",android.view.View.class).invoke(a,(android.view.View)null);});
+        tour(a,"message-sheet",()->{thread.invoke(a,"tour-dana");return method("messageSheet",JSONObject.class).invoke(a,danaMsg.get());});
+        tour(a,"reactions",()->{thread.invoke(a,"tour-dana");return method("reactionSheet",JSONObject.class,JSONObject.class).invoke(a,store.message("tour-d1"),store.chat("tour-dana"));});
+        tour(a,"remind-menu",()->{thread.invoke(a,"tour-dana");return method("remindMenu",JSONObject.class).invoke(a,danaMsg.get());});
+        tour(a,"attach",()->{thread.invoke(a,"tour-dana");return method("attach").invoke(a);});
+        tour(a,"schedule-menu",()->{thread.invoke(a,"tour-dana");return method("scheduleBody",String.class).invoke(a,"See you Friday!");});
+        tour(a,"repeat-menu",()->{thread.invoke(a,"tour-dana");return method("repeatMenu",String.class).invoke(a,"See you Friday!");});
+        tour(a,"repeat-month-day",()->{thread.invoke(a,"tour-dana");return method("repeatMonthDay",String.class).invoke(a,"See you Friday!");});
+        tour(a,"search-chat",()->{thread.invoke(a,"tour-dana");return method("searchChat").invoke(a);});
+        tour(a,"theme",()->{thread.invoke(a,"tour-dana");return method("chooseTheme",String.class).invoke(a,"tour-dana");});
+        tour(a,"details",()->{thread.invoke(a,"tour-dana");return method("details").invoke(a);});
+        tour(a,"shared-photos",()->{thread.invoke(a,"tour-dana");return method("sharedScreen",int.class).invoke(a,0);});
+        tour(a,"shared-songs",()->{thread.invoke(a,"tour-dana");return method("sharedScreen",int.class).invoke(a,3);});
+        tour(a,"shared-links",()->{thread.invoke(a,"tour-dana");return method("sharedScreen",int.class).invoke(a,1);});
+        tour(a,"group-chat",()->thread.invoke(a,"tour-group"));
+        tour(a,"group-details",()->{thread.invoke(a,"tour-group");return method("details").invoke(a);});
+        tour(a,"queue-sheet",()->{thread.invoke(a,"tour-group");return method("queueSheet").invoke(a);});
+        tour(a,"youtube-setup",()->{thread.invoke(a,"tour-dana");return method("youtubeSetup",Runnable.class).invoke(a,(Runnable)()->{});});
+        String[] pages={"","messages","translation","media","notifications","automation","appearance","apps","connection","data"};
+        for(String p:pages)tour(a,"settings"+(p.isEmpty()?"":"-"+p),()->{a.settingsScreen.settingsPage=p;a.settingsScreen.settingsQuery="";a.settingsScreen.keepSettingsPage=true;a.settingsScreen.settings();return null;});
+        tour(a,"login",()->method("login").invoke(a));
+        // The widget's options, as holding the widget opens them.
+        try{android.app.Activity w=startActivitySync(new Intent(ctx,WidgetOptions.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));waitForIdleSync();Thread.sleep(800);shoot(String.format(java.util.Locale.US,"shot-tour-%02d-widget-options%s",++tourShots,tourSuffix));runOnMainSync(w::finish);}catch(Throwable x){note("TOUR widget-options didn't open: "+x);}
+        new SessionVault(ctx).clear();
+        result.putString("stream","UI_TOUR_DONE "+tourShots+"\n");finish(Activity.RESULT_OK,result);
+    }catch(Throwable x){result.putString("stream","UI_TOUR_FAILED "+x+"\n");finish(Activity.RESULT_OK,result);}}
+    /** One stop: back to the inbox (closing what's open), open the place, picture it. */
+    private void tour(PairedActivity a,String name,java.util.concurrent.Callable<?> open){
+        try{closeTourDialogs(a);onMainCall(()->{method("inbox").invoke(a);return null;});waitForIdleSync();
+            onMainCall(open);waitForIdleSync();Thread.sleep(900);shoot(String.format(java.util.Locale.US,"shot-tour-%02d-%s%s",++tourShots,name,tourSuffix));}
+        catch(Throwable x){Throwable why=x instanceof RuntimeException&&x.getCause()!=null?x.getCause():x;if(why instanceof java.lang.reflect.InvocationTargetException&&why.getCause()!=null)why=why.getCause();note("TOUR "+name+" didn't open: "+why);}
+        finally{closeTourDialogs(a);}}
+    /** A dialog takes the window's focus: Back closes it (only then, so Back never leaves the app). */
+    private void closeTourDialogs(PairedActivity a){for(int i=0;i<4;i++){boolean[] focused={true};runOnMainSync(()->focused[0]=a.hasWindowFocus());if(focused[0])return;
+        getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);waitForIdleSync();try{Thread.sleep(400);}catch(InterruptedException ignored){}}}
     private void summarySmoke(){Bundle result=new Bundle();android.content.Context ctx=getTargetContext();try{
         watchForSystemDialogs();
         java.io.File model=SummaryModel.file(ctx);check(model!=null,"Model storage is unavailable");model.getParentFile().mkdirs();
@@ -3603,7 +3683,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         result.putString("stream","QUALITY_TRANSLATION_SMOKE_PASS: pinned Q8 weights, colloquial English/Spanish, casual wording for what you send, warm-up on opening a chat, drafts translated ahead, sent at once and translated in the background (even after leaving the chat, undo while translating), literal preservation, native cancellation and one-tap offline outbox send\n");finish(Activity.RESULT_OK,result);
     }catch(Throwable e){StringBuilder where=new StringBuilder();for(StackTraceElement frame:e.getStackTrace())if(frame.getClassName().contains("OnDeviceSmoke")&&where.length()<250)where.append(" at ").append(frame.getMethodName()).append(':').append(frame.getLineNumber());
         result.putString("stream","QUALITY_TRANSLATION_SMOKE_FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+where+"\n");finish(Activity.RESULT_CANCELED,result);}}
-    @Override public void onStart(){if(qualityMode.startsWith("summary")){summarySmoke();return;}if(!qualityMode.isEmpty()){qualitySmoke();return;}Bundle result=new Bundle();try {
+    @Override public void onStart(){if(qualityMode.startsWith("tour")){uiTour();return;}if(qualityMode.startsWith("summary")){summarySmoke();return;}if(!qualityMode.isEmpty()){qualitySmoke();return;}Bundle result=new Bundle();try {
         watchForSystemDialogs();
         // Real JNI load on Android, not a mocked Java bridge.
         new MediaOutbox(getTargetContext()).clear();PhotoText.clear(getTargetContext());

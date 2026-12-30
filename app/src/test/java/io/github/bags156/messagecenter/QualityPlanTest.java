@@ -32,6 +32,18 @@ public class QualityPlanTest {
         assertTrue(QualityPlan.prefix("es","en",true).contains("casual text message"));
         assertTrue(casual.startsWith("<start_of_turn>user\n")&&casual.endsWith(":\n\n\n"));
     }
+    @Test public void changedNumbersArePutBack() {
+        assertEquals("¿Un cohete en 20?",QualityPlan.keepNumbers("rocket in 20?","¿Un cohete en 2020?"));
+        assertEquals("Llego en 15 minutos, somos 4",QualityPlan.keepNumbers("Be there in 15 minutes, there are 4 of us","Llego en 50 minutos, somos 4"));
+        // Left alone: right already, another way of writing it, moved around, spelled out, or a time.
+        assertEquals("Cuesta 3,5 dólares",QualityPlan.keepNumbers("It costs 3.5 dollars","Cuesta 3,5 dólares"));
+        assertEquals("El 25/12",QualityPlan.keepNumbers("On 12/25","El 25/12"));
+        assertEquals("Tengo dos",QualityPlan.keepNumbers("I have 2","Tengo dos"));
+        assertEquals("Cena a las 19 h",QualityPlan.keepNumbers("Dinner at 7pm","Cena a las 19 h"));
+        assertEquals("Nos vemos a las 19:00",QualityPlan.keepNumbers("See you at 7","Nos vemos a las 19:00"));
+        assertEquals("¡Hola!",QualityPlan.keepNumbers("Hi!","¡Hola!"));
+        assertEquals("Juego Win10 en 20",QualityPlan.keepNumbers("Playing Win10 in 20","Juego Win10 en 2020"));
+    }
     @Test public void alteredLinksCodesTimesAndMissingEmojiAreRejected() {
         String source="Sam: 7:30 🙂 https://example.com/a?x=1&y=2 code 123456";
         assertTrue(QualityPlan.preserves(source,"Sam: 7:30 🙂 https://example.com/a?x=1&y=2 código 123456"));

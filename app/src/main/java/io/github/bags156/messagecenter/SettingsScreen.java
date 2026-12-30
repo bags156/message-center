@@ -171,8 +171,8 @@ final class SettingsScreen {
         case "messages":{LinearLayout g=settingsGroup(content,"While you chat");
             settingSwitch(g,R.drawable.ic_keyboard,0xff3b82f6,"Typing indicators","Let others see when you're typing",prefs.getBoolean("send_typing",true),on->prefs.edit().putBoolean("send_typing",on).apply());
             int phone=host.chatSettings.phoneReceipts();
-            settingRow(g,R.drawable.ic_eye,0xff6366f1,"Read receipts","Chosen per chat: long-press a chat to turn them on",null,()->new AlertDialog.Builder(host).setTitle("Read receipts")
-                .setMessage("Off for every chat unless you turn them on for that chat (long-press it in the list, or tap its name at the top of the chat). When on, opening the chat here marks it read on your phone and Google Messages sends a receipt. When off, the chat isn't marked read, so it stays unread in Google Messages.\n\nGoogle Messages' own \"Send read receipts\" setting: "+(phone==1?"on.":phone==0?"off, so no receipts are sent for any chat.":"not reported yet.")+"\n\nPins and chat themes are kept in this app only; pinning here doesn't change Google Messages.").setPositiveButton("OK",null).show());
+            settingRow(g,R.drawable.ic_eye,0xff6366f1,"Read receipts","Chosen per chat: ⋮ in the chat, or its Details",null,()->new AlertDialog.Builder(host).setTitle("Read receipts")
+                .setMessage("Off for every chat unless you turn them on for that chat (⋮ in the chat, or tap its name at the top for Details). When on, opening the chat here marks it read on your phone and Google Messages sends a receipt. When off, the chat isn't marked read, so it stays unread in Google Messages.\n\nGoogle Messages' own \"Send read receipts\" setting: "+(phone==1?"on.":phone==0?"off, so no receipts are sent for any chat.":"not reported yet.")+"\n\nPins and chat themes are kept in this app only; pinning here doesn't change Google Messages.").setPositiveButton("OK",null).show());
             List<String> receiptPlaces=QuietPlaces.names(host,QuietPlaces.RECEIPTS);
             settingRow(g,R.drawable.ic_place,0xff6366f1,"Pause read receipts here","Choose saved places where Message Center skips read receipts",
                 receiptPlaces.isEmpty()?"Off":QuietPlaces.receiptsBlind(host)?"Paused everywhere: location is off or not allowed all the time":String.join(", ",receiptPlaces),()->host.receiptPlaces(this::settings));
@@ -181,7 +181,7 @@ final class SettingsScreen {
             settingRow(g,R.drawable.ic_sparkle,0xffa855f7,"Catch-me-up summaries","A few lines on what was said in a chat, written on this phone",SummaryModel.ready(host)?"Ready":SummaryModel.pending(host)?"Downloading":"Not downloaded",host::summarySettings);
             settingRow(g,R.drawable.ic_send,0xff0ea5e9,"Quick replies","Saved phrases above the message box",host.quickRepliesOn()?host.quickReplies().size()+" saved":"Off",host::editQuickReplies);
             TaskApps.App taskApp=TaskApps.chosen(host);
-            settingRow(g,R.drawable.ic_task,0xff10b981,"Tasks","Where “Create task” sends a message (long-press it)",taskApp==null?"Not chosen":taskApp.label,()->host.chooseTaskApp(null));
+            settingRow(g,R.drawable.ic_task,0xff10b981,"Tasks","Where a message goes when you tap Task (long-press the message)",taskApp==null?"Not chosen":taskApp.label,()->host.chooseTaskApp(null));
             settingSwitch(g,R.drawable.ic_car,0xff64748b,"Say when a reply was spoken","Replies you dictate in Android Auto end with “— sent by voice”, so typos make sense",PairedService.voiceNoteOn(host),on->prefs.edit().putBoolean("voice_note",on).apply());
             LinearLayout show=settingsGroup(content,"What chats show");
             settingSwitch(show,R.drawable.ic_sparkle,0xffa855f7,"Message effects","Balloons, Slam, invisible ink and other effects iPhones send, and phrases like “Happy birthday”",host.effectsOn(),on->prefs.edit().putBoolean("message_effects",on).apply());

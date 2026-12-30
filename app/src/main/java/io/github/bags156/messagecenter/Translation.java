@@ -131,6 +131,7 @@ final class Translation {
             try{byte[] answer=TranslationNative.translate(utf8(said),utf8(codes[0]),utf8(codes[1]),utf8(file(c,files.getJSONObject("model")).getPath()),utf8(file(c,files.getJSONObject("vocab")).getPath()),utf8(file(c,files.getJSONObject("lex")).getPath()));
                 said=string(answer);if(said.trim().isEmpty())throw new Problem("Couldn't translate that on this phone. Your original is unchanged.");}
             catch(LinkageError e){throw new Problem("The offline translation engine couldn't start. Your original is unchanged.");}}
+        said=QualityPlan.keepNumbers(words,said);
         check(cancelled);Result result=new Result(said,from,to,false);cache.put(key,result);lastStep="offline translated "+from+" to "+to;
         idle.removeCallbacks(unloadCompact);idle.postDelayed(unloadCompact,30_000);return result;
     }

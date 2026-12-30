@@ -95,5 +95,32 @@ final class QualityPlan {
         }return found;}
     private static boolean emoji(int cp){return cp>=0x1f000&&cp<=0x1faff||cp>=0x2600&&cp<=0x27bf;}
     private static int emojiModifiers(String text,int at){while(at<text.length()){int cp=text.codePointAt(at);if(cp==0xfe0e||cp==0xfe0f||cp>=0x1f3fb&&cp<=0x1f3ff||cp>=0xe0020&&cp<=0xe007f)at+=Character.charCount(cp);else break;}return at;}
+    private static final Pattern NUMBER=Pattern.compile("(?<![\\p{L}0-9])(?<![0-9][.,])[0-9]+(?:[.,][0-9]+)*");
+    private static final Pattern TIME_THERE=Pattern.compile("(?i)[0-9]\\s?[ap]\\.?\\s?m\\.?(?![\\p{L}])|[0-9]:[0-9]{2}|[0-9]\\s?h(?![\\p{L}])");
+    /**
+     * Numbers the translator changed, put back: "rocket in 20?" came back as "en 2020". When the
+     * translation has as many numbers as the original but some aren't the original's, each one that
+     * isn't is swapped for the original's missing one, in order. Left alone when a time is involved
+     * (7pm can rightly become 19:00 or 19 h), when the counts differ (2 written as dos), or when the
+     * same numbers just moved (12/25 as 25/12). 3.5 and 3,5 count as the same number.
+     */
+    static String keepNumbers(String original,String translated){
+        if(TIME_THERE.matcher(original).find()||TIME_THERE.matcher(translated).find())return translated;
+        List<String> mine=numbers(original);if(mine.isEmpty())return translated;
+        Matcher m=NUMBER.matcher(translated);List<int[]> spots=new ArrayList<>();List<String> theirs=new ArrayList<>();
+        while(m.find()){spots.add(new int[]{m.start(),m.end()});theirs.add(m.group());}
+        if(theirs.size()!=mine.size())return translated;
+        List<String> missing=new ArrayList<>();Map<String,Integer> left=new HashMap<>();for(String t:theirs)left.merge(digits(t),1,Integer::sum);
+        for(String n:mine){Integer k=left.get(digits(n));if(k!=null&&k>0)left.put(digits(n),k-1);else missing.add(n);}
+        if(missing.isEmpty())return translated;
+        Map<String,Integer> wanted=new HashMap<>();for(String n:mine)wanted.merge(digits(n),1,Integer::sum);
+        StringBuilder out=new StringBuilder(translated);
+        // Which of theirs are extra (not among the original's), in order.
+        List<Integer> extra=new ArrayList<>();for(int i=0;i<theirs.size();i++){String d=digits(theirs.get(i));Integer k=wanted.get(d);if(k!=null&&k>0)wanted.put(d,k-1);else extra.add(i);}
+        if(extra.size()!=missing.size())return translated;
+        for(int j=extra.size()-1;j>=0;j--){int[] s=spots.get(extra.get(j));out.replace(s[0],s[1],missing.get(j));}
+        return out.toString();}
+    private static List<String> numbers(String words){List<String> found=new ArrayList<>();Matcher m=NUMBER.matcher(words);while(m.find())found.add(m.group());return found;}
+    private static String digits(String number){return number.replaceAll("[.,]","");}
     private QualityPlan() {}
 }
