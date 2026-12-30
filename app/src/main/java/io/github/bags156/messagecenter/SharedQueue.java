@@ -614,7 +614,7 @@ final class SharedQueue {
     /** Songs each person can have waiting (0 = no limit). Yours never count. */
     static int limit(Context c) { return prefs(c).getInt("limit", DEFAULT_LIMIT); }
     static void setLimit(Context c, int n) { prefs(c).edit().putInt("limit", n).apply(); changed(c); }
-    static String limitName(int n) { return n == 0 ? "No limit" : n + " songs"; }
+    static String limitName(int n) { return n == 0 ? "No limit" : n == 1 ? "1 song" : n + " songs"; }
     static final long SNOOZE_MS = 30 * 60_000L, STRIKES_MS = 60 * 60_000L, QUIET_MS = 10 * 60_000L;
 
     static int waitingFrom(List<JSONObject> items, String pid) {
