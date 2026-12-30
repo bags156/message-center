@@ -2137,9 +2137,9 @@ public final class OnDeviceSmoke extends Instrumentation {
             check("forest".equals(settings.theme("smoke").key)&&!settings.ownTheme("smoke"),"Change all didn't switch the chat that had its own colors");
             // One chat can still be changed after, and go back.
             onMainCall(()->method("thread",String.class).invoke(a,"swipe-check"));waitForIdleSync();
-            onMainCall(()->method("chooseTheme",String.class).invoke(a,"swipe-check"));check(waitForText("Same as all chats · Forest",3000,true),"A chat's theme doesn't offer following all chats");
+            onMainCall(()->method("chooseTheme",String.class).invoke(a,"swipe-check"));check(waitForText("Same as all chats",3000,true)&&waitForText("Now Forest",1000,true),"A chat's theme doesn't offer following all chats");
             pressText("Rose");waitForIdleSync();check("rose".equals(settings.theme("swipe-check").key)&&"forest".equals(settings.theme("smoke").key),"Changing one chat after didn't change just that chat");
-            onMainCall(()->method("chooseTheme",String.class).invoke(a,"swipe-check"));pressText("Same as all chats · Forest");waitForIdleSync();
+            onMainCall(()->method("chooseTheme",String.class).invoke(a,"swipe-check"));pressText("Same as all chats");waitForIdleSync();
             check(!settings.ownTheme("swipe-check")&&"forest".equals(settings.theme("swipe-check").key),"Same as all chats didn't take the chat back to the all-chats colors");}
         finally{settings.themeAll("default",true);getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);Thread.sleep(300);onMainCall(()->method("inbox").invoke(a));waitForIdleSync();}}
     private android.view.View linkCardIn(PairedActivity a){java.util.ArrayList<android.view.View> found=new java.util.ArrayList<>();
@@ -2156,7 +2156,10 @@ public final class OnDeviceSmoke extends Instrumentation {
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'link-steady',name:'Lee Steady',type:'RCS',participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'ls',number:'+15557770199'},fullName:'Lee Steady'}]}"));
             for(int i=0;i<10;i++)textMessage(store,"link-steady",i);
             store.message(new JSONObject().put("messageID","steady-link").put("conversationID","link-steady").put("participantID","me").put("timestamp",System.currentTimeMillis()*1000)
-                .put("messageStatus",new JSONObject().put("status","OUTGOING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","Look at this "+url)))),0,true);}
+                .put("messageStatus",new JSONObject().put("status","OUTGOING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content","Look at this "+url)))),0,true);
+            // And one that's only the link: its preview stands in for the bubble.
+            store.message(new JSONObject().put("messageID","steady-only").put("conversationID","link-steady").put("participantID","me").put("timestamp",System.currentTimeMillis()*1000+1000)
+                .put("messageStatus",new JSONObject().put("status","OUTGOING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",url)))),0,true);}
         // As after a restart: neither the link's details nor its picture are in memory.
         runOnMainSync(()->{try{((java.util.Map<?,?>)field(LinkPreviews.class,"memory").get(null)).clear();((android.util.LruCache<?,?>)field(MediaCache.class,"memory").get(null)).evictAll();}catch(Exception e){throw new RuntimeException(e);}});
         java.util.List<Integer> frames=java.util.Collections.synchronizedList(new java.util.ArrayList<>());
@@ -2169,6 +2172,9 @@ public final class OnDeviceSmoke extends Instrumentation {
             android.widget.ImageView[] hero=new android.widget.ImageView[1];
             runOnMainSync(()->{android.view.View card=linkCardIn(a);if(card!=null)for(android.widget.ImageView i:viewsOf(card,android.widget.ImageView.class)){hero[0]=i;break;}});
             check(hero[0]!=null&&hero[0].getDrawable()!=null,"The link preview's picture didn't load");
+            boolean[] bare={false};runOnMainSync(()->{java.util.ArrayList<android.view.View> f=new java.util.ArrayList<>();a.getWindow().getDecorView().findViewsWithText(f,url,android.view.View.FIND_VIEWS_WITH_TEXT);
+                for(android.view.View v:f)if(v.isShown()&&v instanceof android.widget.TextView&&((android.widget.TextView)v).getText().toString().trim().equals(url))bare[0]=true;});
+            check(!bare[0],"A message that's only a link still showed its address in a bubble above the preview");
             // A redraw: the new card has its picture in the same moment, nothing to blink.
             boolean[] kept={false};runOnMainSync(()->{try{method("renderMessages",boolean.class).invoke(a,false);}catch(Exception e){throw new RuntimeException(e);}
                 android.view.View card=linkCardIn(a);if(card!=null)for(android.widget.ImageView i:viewsOf(card,android.widget.ImageView.class)){kept[0]=i!=hero[0]&&i.getDrawable()!=null;break;}});
