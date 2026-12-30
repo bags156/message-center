@@ -397,6 +397,8 @@ jobs:
           adb install apks/androidTest/debug/app-debug-androidTest.apk
           python3 -m pip install --quiet --user pillow || true
           adb shell cmd uimode night no || true
+          # Let the mode change settle first: arriving mid-tour, it restarts the screen under the tour.
+          sleep 3
           adb logcat -c || true
           adb shell am instrument -w -e quality tour io.github.bags156.messagecenter.test/io.github.bags156.messagecenter.OnDeviceSmoke | tee tour.txt
           adb logcat -d -b crash | tail -80 | sed 's/^/CRASH /' || true
