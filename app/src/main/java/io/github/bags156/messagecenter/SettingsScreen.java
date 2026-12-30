@@ -313,7 +313,7 @@ final class SettingsScreen {
             boolean restricted=host.batteryRestricted();
             settingRow(link,R.drawable.ic_battery,0xfff59e0b,"Background activity",restricted?"Battery optimization is on. Allow background activity so messages keep arriving.":"Battery optimization is off. On ColorOS, also allow auto-launch for Message Center and Google Messages.",restricted?"Fix":"OK",restricted?host::allowBackground:host::openAppSettings);
             boolean rest=Rest.on(host);
-            settingSwitch(link,R.drawable.ic_battery,0xff22c55e,"Rest while the screen's off","Saves battery: disconnects 5 minutes after the screen goes off, and a new text reconnects it, so texts can show a few seconds late. Not in the car, or with the shared queue or busy auto-reply on.",rest,on->{Rest.set(host,on);settings();});
+            settingSwitch(link,R.drawable.ic_battery,0xff22c55e,"Rest while the screen's off","Saves battery: disconnects 5 minutes after the screen goes off, and a new text reconnects it, a few seconds late. Stays on in the car.",rest,on->{Rest.set(host,on);settings();});
             if(rest)settingRow(link,R.drawable.ic_bell,0xff22c55e,"Wake-up signal",Rest.state(host),!NowPlaying.allowed(host)?"Allow":"Notifications",()->{
                 if(!NowPlaying.allowed(host)){try{host.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,NowPlaying.access(host).flattenToString()));}
                     catch(Exception e){try{host.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(Exception ignored){host.toast("Open Android's settings → Notifications → Device & app notifications.");}}}
