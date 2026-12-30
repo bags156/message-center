@@ -406,7 +406,7 @@ public class PairedActivity extends Activity {
             LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(-2,-2);cl.setMarginEnd(dp(8));searchChips.addView(chip,cl);
             chip.setOnClickListener(v->{if(f[1].equals("from:")){pickFromFilter(search);return;}String t=search.getText().toString();
                 String next=t.contains(f[1])?t.replace(f[1],"").replaceAll("\\s+"," ").trim():(t.replaceAll("last:\\d+d","").trim()+" "+f[1]).trim();search.setText(next);search.setSelection(next.length());});}
-        search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){query=s.toString();renderInbox();}public void afterTextChanged(Editable e){}});
+        search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){query=s.toString();ui.removeCallbacks(searchTyped);ui.postDelayed(searchTyped,query.isEmpty()?0:120);}public void afterTextChanged(Editable e){}});
         scroll=new InboxScrollView(this);scroll.setVerticalScrollBarEnabled(false);items=vertical();items.setPadding(0,dp(4),0,dp(96));scroll.addView(items);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         scroll.setOnScrollChangeListener((v,x,y,ox,oy)->{View child=scroll.getChildAt(0);if(child!=null&&y+scroll.getHeight()>=child.getHeight()-dp(200))loadOlderChats();});
         TextView start=new TextView(this);start.setText("Start chat");start.setTextSize(16);start.setTextColor(onFab);start.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
@@ -3791,7 +3791,7 @@ public class PairedActivity extends Activity {
     private final Set<String> motionPending=new HashSet<>();
     // ---- 0.7: swipes, jump to latest, codes, jumbo emoji, details, starred, media, search, scheduling ----
     private Starred starred;private TextView jumpButton;private int newWhileAway;private long newestSeenTime;
-    String searchedFor="";private List<JSONObject> searchHits=new ArrayList<>();private int searchGeneration;
+    String searchedFor="";private List<JSONObject> searchHits=new ArrayList<>();private volatile int searchGeneration;
     /** How many of the search hits have everything typed (the rest are the closest matches); whether no chat names matched either. */
     private int searchFull;private boolean noChatHits;
 
@@ -4308,9 +4308,14 @@ public class PairedActivity extends Activity {
     private void openLink(String url){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){toast("No browser is installed.");}}
 
     /** Inbox search also finds messages (not just chat names), searched in the background as you type. */
+    /** The list redrawn once typing pauses briefly, not on every letter. */
+    private final Runnable searchTyped=()->renderInbox();
     private void renderMessageHits(){if(items==null)return;SmartText.Search f=SmartText.parseSearch(query);boolean filters=SmartText.hasFilters(f);
         if(f.text.trim().length()<2&&!filters){searchedFor="";searchHits.clear();return;}String q=query;
-        if(!q.equals(searchedFor)){int g=++searchGeneration;decoder.execute(()->{int[] full={0};List<JSONObject> hits=searchMessages(f,60,full);ui.post(()->{if(g!=searchGeneration)return;searchedFor=q;searchHits=hits;searchFull=full[0];if(screen.equals("inbox")&&query.equals(q))renderInbox();});});return;}
+        // A newer search makes an older one stop (or never start), and the last results stay up until the new ones land.
+        if(!q.equals(searchedFor)){int g=++searchGeneration;decoder.execute(()->{if(g!=searchGeneration)return;int[] full={0};List<JSONObject> hits;try{hits=searchMessages(f,60,full,()->g!=searchGeneration);}catch(RuntimeException e){return;}if(hits==null)return;
+                ui.post(()->{if(g!=searchGeneration)return;searchedFor=q;searchHits=hits;searchFull=full[0];if(screen.equals("inbox")&&query.equals(q))renderInbox();});});
+            if(searchedFor.isEmpty()||searchHits.isEmpty())return;}
         if(searchHits.isEmpty()){if(filters||noChatHits){TextView none=text(filters?"No messages match.":"Nothing matches \u201c"+f.text.trim()+"\u201d.",15,muted,false);none.setGravity(Gravity.CENTER);none.setPadding(dp(24),dp(32),dp(24),dp(24));items.addView(none);}return;}
         // Everything typed first; then the closest (one word short), so a near miss still turns something up.
         if(searchFull>0)items.addView(sectionLabel("Messages"));
@@ -4321,20 +4326,23 @@ public class PairedActivity extends Activity {
      * its translation, the chat's name or who sent it). Best first: everything typed, then one word short.
      * full[0] is set to how many have everything.
      */
-    private List<JSONObject> searchMessages(SmartText.Search f,int max,int[] full){long since=f.days>0?System.currentTimeMillis()-f.days*86_400_000L:0;
+    /* Gives up (null) once {@code stale} says a newer search has started. */
+    private List<JSONObject> searchMessages(SmartText.Search f,int max,int[] full,java.util.function.BooleanSupplier stale){long since=f.days>0?System.currentTimeMillis()-f.days*86_400_000L:0;
         SearchMatch words=SearchMatch.of(f.text);int terms=words.terms();List<String> fragments=words.fragments();
         // Words in photos and voice messages (as typed) first: those copies carry what was read or heard.
         List<JSONObject> candidates=new ArrayList<>();Set<String> have=new HashSet<>(),inPictures=new HashSet<>();
         if(f.text.trim().length()>=2)for(JSONObject m:withPictureHits(new ArrayList<>(),f.text,"",200)){String id=m.optString("messageID");if(have.add(id)){inPictures.add(id);candidates.add(m);}}
+        if(stale.getAsBoolean())return null;
         for(JSONObject m:terms==0||words.onlyKinds()?store.recent(4000,since):store.searchAny(fragments,3000))if(have.add(m.optString("messageID")))candidates.add(m);
+        if(stale.getAsBoolean())return null;
         // A slip ("kuaai" for Kauai) isn't in that rough cut: when it finds little, the newest messages are scored as well.
         if(terms>0&&!words.onlyKinds()&&candidates.size()<50)for(JSONObject m:store.recent(3000,since))if(have.add(m.optString("messageID")))candidates.add(m);
         // Found by their translation, too.
         Map<String,String> translated=terms==0?new HashMap<>():SavedTranslations.matching(this,fragments,500);
         for(String id:translated.keySet())if(!have.contains(id)){JSONObject m=store.message(id);if(m!=null){candidates.add(m);have.add(id);}}
         long now=System.currentTimeMillis();java.util.TimeZone zone=java.util.TimeZone.getDefault();boolean kinds=words.anyKinds();List<Object[]> scored=new ArrayList<>();
-        Map<String,JSONObject> chats=new HashMap<>();String from=f.from.toLowerCase(Locale.ROOT);
-        for(JSONObject m:candidates){if(since>0&&PairedProtocol.time(m)<since)continue;
+        Map<String,JSONObject> chats=new HashMap<>();String from=f.from.toLowerCase(Locale.ROOT);int looked=0;
+        for(JSONObject m:candidates){if(++looked%200==0&&stale.getAsBoolean())return null;if(since>0&&PairedProtocol.time(m)<since)continue;
             if(f.photo){boolean pic=false;for(JSONObject a:PairedProtocol.media(m)){String k=PairedProtocol.mediaKind(a);if(k.equals("image")||k.equals("video"))pic=true;}if(!pic)continue;}
             if(f.link&&ChatText.firstUrl(PairedProtocol.text(m)).isEmpty())continue;
             if(!from.isEmpty()){String cid=m.optString("conversationID");JSONObject c=chats.computeIfAbsent(cid,store::chat);

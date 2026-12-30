@@ -78,7 +78,10 @@ final class PairedStore extends SQLiteOpenHelper {
      * Messages whose stored data has any of these bits of text (lowercase), newest first: the rough cut
      * that forgiving search (SearchMatch) then scores on the messages' words.
      */
-    synchronized List<JSONObject> searchAny(List<String> fragments,int max) {
+    // Not synchronized, like recent(): a search scans the whole table in the background, and holding this
+    // object's lock for that blocked the conversation list (and typing in the search box) until it finished.
+    // Reads are safe side by side (write-ahead logging), and these touch nothing but the database.
+    List<JSONObject> searchAny(List<String> fragments,int max) {
         List<JSONObject> out=new ArrayList<>();if(fragments.isEmpty())return out;
         StringBuilder where=new StringBuilder();String[] args=new String[fragments.size()];
         for(int i=0;i<fragments.size();i++){if(i>0)where.append(" OR ");where.append("lower(data) LIKE ? ESCAPE '\\'");
@@ -101,7 +104,7 @@ final class PairedStore extends SQLiteOpenHelper {
                 if(!PairedProtocol.outgoing(m,conversation)||NeedsReply.sent(m)){out.add(m);break;}}}return out;}
     /** Every synced message with an attachment in this chat, newest first. */
     /** The newest messages across all chats (optionally only since a time), for filtered search and cleanup. */
-    synchronized List<JSONObject> recent(int limit,long since) {
+    List<JSONObject> recent(int limit,long since) {
         List<JSONObject> out=new ArrayList<>();
         try(Cursor c=getReadableDatabase().rawQuery("SELECT data FROM items WHERE time>=? ORDER BY time DESC LIMIT ?",new String[]{String.valueOf(since),String.valueOf(limit)})){
             while(c.moveToNext())out.add(json(c.getString(0)));}
