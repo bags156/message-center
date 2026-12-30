@@ -383,9 +383,9 @@ public class PairedActivity extends Activity {
             View more=bar.getChildAt(bar.getChildCount()-1);pressable(more);more.setOnClickListener(this::inboxMenu);}
         root.addView(bar,new LinearLayout.LayoutParams(-1,dp(unreadOnly?56:64)));connection();
         if(!new SessionVault(this).exists()){
-            note(root,"On-device pairing • experimental\n\nConnect directly to your Google Messages account. Google Messages stays installed as your default SMS/RCS app. No extra server is required.");
+            note(root,"Connect to Google Messages\n\nSign in with the Google account your phone's Google Messages uses. Your texts come straight from Google to this app; there's no server in between. Google Messages stays your default texting app.");
             root.addView(button("Connect Google Messages",true,this::signIn));gap(root,12);
-            note(root,"This replaces the earlier notification companion. Your old notification captures are separate from synced conversations. Full archive coverage and background delivery need testing on your phone.");return;
+            note(root,"Your conversations load after you connect. Older history comes in pages, as far back as your phone shares it.");return;
         }
         if(folder==1){TextView follow=text(needsReplyOnly||unreadOnly?"All conversations  ›":"Needs a reply  ›",14,muted,false);follow.setPadding(dp(16),dp(10),dp(16),dp(10));follow.setOnClickListener(v->{needsReplyOnly=unreadOnly?false:!needsReplyOnly;unreadOnly=false;unknownOnly=false;promoOnly=false;inbox();});root.addView(follow);}
         if(hasIncoming())root.addView(shareBanner());
@@ -542,6 +542,7 @@ public class PairedActivity extends Activity {
         if(snippet.isEmpty()){JSONObject last=latestStored(id);if(last!=null)snippet=previewOf(last,c,mine);}
         // Google's preview of an iPhone reaction is its raw text ("❤️ to “…”"); show it as "Michael reacted ❤️ to “…”".
         else if(ChatText.tapback(snippet)!=null){String line=ChatText.reactionLine(mine[0]?"You":latestSenderFirst(c),snippet);if(line!=null){snippet=line;mine[0]=false;}}
+        snippet=linkSnippet(snippet);
         boolean placeholder=snippet.isEmpty()&&draft.isEmpty();if(placeholder){snippet="Open to load messages";mine[0]=false;}
         if(!draft.isEmpty())snippet="You: "+draft;else if(mine[0]&&!snippet.isEmpty())snippet="You: "+snippet;
         TextView preview=text(snippet,14,unread?ink:muted,unread);preview.setTextSize(14*textScale);if(unreadOnly)preview.setSingleLine(true);else preview.setMaxLines(2);preview.setEllipsize(TextUtils.TruncateAt.END);
@@ -658,9 +659,11 @@ public class PairedActivity extends Activity {
         // This chat follows the colors every chat uses (until you pick its own).
         if(!all){ChatTheme every=ChatTheme.of(chatSettings.allTheme());LinearLayout r=row();r.setPadding(dp(16),dp(10),dp(16),dp(10));pressable(r);
             View swatch=new View(this);GradientDrawable sw=oval(every.bubble(dark));sw.setStroke(dp(3),every.accent(dark));swatch.setBackground(sw);r.addView(swatch,new LinearLayout.LayoutParams(dp(32),dp(32)));
-            TextView label=text("Same as all chats · "+every.label,16,ink,!own);label.setPadding(dp(16),0,0,0);r.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+            // Two lines, so the all-chats color ("Default") doesn't read as a second Default row.
+            LinearLayout words=vertical();words.setPadding(dp(16),0,0,0);words.addView(text("Same as all chats",16,ink,!own));words.addView(text("Now "+every.label,13,muted,false));r.addView(words,new LinearLayout.LayoutParams(0,-2,1));
             if(!own)r.addView(text("✓",18,every.accent(dark),true));
-            r.setOnClickListener(v->{chatSettings.sameAsAll(id);dialog[0].dismiss();themeChanged(id);});list.addView(r);}
+            r.setOnClickListener(v->{chatSettings.sameAsAll(id);dialog[0].dismiss();themeChanged(id);});list.addView(r);
+            TextView ownHeading=text("Or its own",13,muted,false);ownHeading.setPadding(dp(16),dp(10),dp(16),dp(2));list.addView(ownHeading);}
         for(ChatTheme t:ChatTheme.ALL){LinearLayout r=row();r.setPadding(dp(16),dp(10),dp(16),dp(10));pressable(r);
             View swatch=new View(this);GradientDrawable sw=oval(t.bubble(dark));sw.setStroke(dp(3),t.accent(dark));swatch.setBackground(sw);r.addView(swatch,new LinearLayout.LayoutParams(dp(32),dp(32)));
             TextView label=text(t.label,16,ink,t.key.equals(current));label.setPadding(dp(16),0,0,0);r.addView(label,new LinearLayout.LayoutParams(0,-2,1));
@@ -752,7 +755,7 @@ public class PairedActivity extends Activity {
             @Override public void afterTextChanged(Editable e){if(syncing[0])return;int c=parseHex(e.toString());if(c!=0)choose.accept(c);}});
         List<Integer> recent=recentCustomColors();
         if(!recent.isEmpty()){TextView rl=text("Recent",13,muted,false);rl.setPadding(dp(4),dp(14),0,dp(6));content.addView(rl);LinearLayout dots=row();
-            for(int c:recent){View dot=new View(this);GradientDrawable d=oval(c);d.setStroke(dp(1),0x33000000|(ink&0xffffff));dot.setBackground(d);dot.setContentDescription("Recent color "+hexOf(c));pressable(dot);dot.setOnClickListener(v->{choose.accept(c);syncing[0]=true;code.setText(hexOf(c));syncing[0]=false;});
+            for(int c:recent){View dot=new View(this);GradientDrawable d=oval(c);d.setStroke(dp(1),0x33000000|(ink&0xffffff));dot.setBackground(d);dot.setContentDescription("Recent color "+hexOf(c));pressDim(dot);dot.setOnClickListener(v->{choose.accept(c);syncing[0]=true;code.setText(hexOf(c));syncing[0]=false;});
                 LinearLayout.LayoutParams dl=new LinearLayout.LayoutParams(dp(34),dp(34));dl.setMarginEnd(dp(10));dots.addView(dot,dl);}
             content.addView(dots);}
         LinearLayout buttons=row();buttons.setGravity(Gravity.END);
@@ -1003,7 +1006,7 @@ public class PairedActivity extends Activity {
         content.addView(tiles,new LinearLayout.LayoutParams(-1,-2));gap(content,14);
         // This chat's settings.
         LinearLayout settings=menuGroup(content);
-        menuRow(settings,R.drawable.ic_sparkle,0xffa855f7,"Catch me up",SummaryModel.ready(this)?"A few lines on what was said":"Summaries written on this phone",false,closing.apply(this::catchUp));
+        menuRow(settings,R.drawable.ic_sparkle,0xffa855f7,"Catch me up",SummaryModel.ready(this)?"":"Set up",false,closing.apply(this::catchUp));
         menuSwitch(settings,R.drawable.ic_pin,0xfff59e0b,"Pin to top",chatSettings.pinned(c),on->togglePin(store.chat(id)));
         String notify=chatSettings.muted(id)?"Muted":chatSettings.snoozed(id)?"Snoozed until "+snoozeLabel(id):"On";
         menuRow(settings,R.drawable.ic_bell,0xff8b5cf6,"Notifications",notify,false,closing.apply(()->notificationChoices(id)));
@@ -1012,7 +1015,7 @@ public class PairedActivity extends Activity {
         float zoom=chatSettings.zoom(id);
         int upNext=SharedQueue.on(this,id)?SharedQueue.waiting(this):0;
         menuRow(settings,R.drawable.ic_music_note,0xffec4899,"Shared queue",SharedQueue.on(this,id)?(upNext>0?"On \u00b7 "+upNext+" up next":"On"):"Off",false,closing.apply(()->{if(SharedQueue.on(this,id))queueSheet();else startQueue(id);}));
-        menuRow(settings,R.drawable.ic_text_size,0xff8b5cf6,"Text size",Math.abs(zoom-1f)<0.01f?"Default • pinch the chat to change":Math.round(zoom*100)+"% • pinch the chat to change",false,closing.apply(()->chatTextSize(id)));
+        menuRow(settings,R.drawable.ic_text_size,0xff8b5cf6,"Text size",Math.abs(zoom-1f)<0.01f?"Default":Math.round(zoom*100)+"%",false,closing.apply(()->chatTextSize(id)));
         gap(content,12);
         // Where it opens, and putting it away.
         boolean archived=c.optString("status").contains("ARCHIVED"),blocked=c.optString("status").equals("BLOCKED_FOLDER")||c.optString("status").equals("SPAM_FOLDER");
@@ -1075,7 +1078,7 @@ public class PairedActivity extends Activity {
     /** The chat menu's Text size: the same sizes without pinching. */
     private void chatTextSize(String id){float[] sizes={1f,1.25f,1.5f,1.75f};List<Runnable> actions=new ArrayList<>();
         for(float z:sizes)actions.add(()->{chatSettings.setZoom(id,z);if(id.equals(chatId)&&screen.equals("chat"))setChatZoom(z);toast(z==1f?"Default text size in this chat.":"Text in this chat: "+Math.round(z*100)+"%.");});
-        menuSheet("Text size in this chat",java.util.Arrays.asList("Default","125%","150%","175%"),actions);}
+        menuSheet("Text size in this chat (or pinch the chat)",java.util.Arrays.asList("Default","125%","150%","175%"),actions);}
     private void menuRow(LinearLayout group,int icon,int color,String label,String value,boolean red,Runnable action){LinearLayout r=menuLine(icon,color,label,red);pressable(r);
         // A long value is cut short (…) rather than squeezing the name onto several lines.
         if(value!=null){TextView v=text((value.isEmpty()?"":value+"  ")+"\u203a",14,muted,false);v.setSingleLine(true);v.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
@@ -1424,7 +1427,12 @@ public class PairedActivity extends Activity {
         if(m.optBoolean("_edited")){TextView ed=text("Edited",11,muted,false);ed.setPadding(dp(14),0,dp(14),dp(2));ed.setGravity(outgoing?Gravity.END:Gravity.START);wrap.addView(ed,new LinearLayout.LayoutParams(-1,-2));}
         line.addView(b,new LinearLayout.LayoutParams(-2,-2));wrap.addView(line,new LinearLayout.LayoutParams(-1,-2));bubbleViews.put(m.optString("messageID"),b);
         if(translated!=null)wrap.addView(translated,new LinearLayout.LayoutParams(-1,-2));
-        String url=linkPreviewsOn()&&(outgoing||chatTrusted)?ChatText.firstUrl(fallback!=null?fallback:body):"";if(!url.isEmpty()){gap(wrap,4);wrap.addView(linkCard(url,outgoing,m),new LinearLayout.LayoutParams(-1,-2));}
+        String url=linkPreviewsOn()&&(outgoing||chatTrusted)?ChatText.firstUrl(fallback!=null?fallback:body):"";
+        if(!url.isEmpty()){gap(wrap,4);
+            // A message that's only the link: once its preview is there, the card stands in for the bubble (like Google Messages).
+            boolean linkOnly=tr==null&&wrote==null&&media.isEmpty()&&place==null&&ChatText.justUrl(displayed,url);View[] card=new View[1];
+            Runnable cardShown=linkOnly?()->{line.setVisibility(View.GONE);if(card[0]!=null)bubbleViews.put(mid,card[0]);}:null;
+            card[0]=linkCard(url,outgoing,m,cardShown);wrap.addView(card[0],new LinearLayout.LayoutParams(-1,-2));if(line.getVisibility()==View.GONE)bubbleViews.put(mid,card[0]);}
         else{List<SmartText.Hit> parcels=SmartText.tracking(fallback!=null?fallback:body);if(!parcels.isEmpty()){gap(wrap,4);wrap.addView(trackCard(parcels.get(0),outgoing,m),new LinearLayout.LayoutParams(-1,-2));}}
         return wrap;
     }
@@ -2165,7 +2173,7 @@ public class PairedActivity extends Activity {
     private LinearLayout queueBar;
     private void renderQueueBar(){if(queueBar==null||!screen.equals("chat"))return;queueBar.removeAllViews();queueBar.setVisibility(View.GONE);String id=chatId;if(!SharedQueue.on(this,id))return;
         JSONObject now=SharedQueue.playing(this);int next=SharedQueue.waiting(this);boolean paused=SharedQueue.paused(this);int accent=chatSettings.theme(id).accent(dark);
-        LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(12),dp(6),dp(4),dp(6));r.setBackground(shape(surface,16));pressable(r);
+        LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(12),dp(6),dp(4),dp(6));r.setBackground(shape(surface,16));pressDim(r);
         ImageView note=new ImageView(this);note.setImageResource(R.drawable.ic_music_note);note.setImageTintList(ColorStateList.valueOf(accent));r.addView(note,new LinearLayout.LayoutParams(dp(22),dp(22)));
         LinearLayout texts=vertical();texts.setPadding(dp(10),0,dp(6),0);TextView top=text(now!=null?SharedQueue.label(now):"Shared queue",15,ink,true);top.setSingleLine(true);top.setEllipsize(android.text.TextUtils.TruncateAt.END);texts.addView(top);
         String sub=paused?"Paused \u00b7 "+(next==1?"1 song waiting":next+" songs waiting"):next>0?next+" up next":now!=null?"Playing \u00b7 nothing up next":SharedQueue.lastWord(this);
@@ -2179,7 +2187,15 @@ public class PairedActivity extends Activity {
     private void queueSheet(){String id=chatId;LinearLayout list=vertical();Dialog[] dialog=new Dialog[1];
         TextView heading=text("Shared queue",18,ink,true);heading.setPadding(dp(8),0,dp(8),dp(4));list.addView(heading);
         String player=SharedQueue.playerName(this);
-        TextView how=text("Song links sent in this chat play next on your phone, in "+player+". People take turns, so one person's songs don't hold up everyone else's"+(SharedQueue.limit(this)>0?", and each can have "+SharedQueue.limit(this)+" waiting":"")+". It closes itself after 2 hours with nothing playing. Anyone can text \"/help\" for the commands: /queue (what's next), /now, /mine (where their songs are), /skip (a vote) and /remove (take back their last song, or the one they reply to). You can also send /pause and /play. A \uD83D\uDC4E from half the chat skips a song, and two songs skipped that way snooze that person for 30 minutes. Friends with Message Center can turn it on here too (quietly) to play the same songs on their phone.",13,muted,false);how.setPadding(dp(8),0,dp(8),dp(10));list.addView(how);
+        // One line here; the rules and commands are a tap away rather than a wall of text over the queue.
+        TextView how=text("Song links sent in this chat play next on your phone, in "+player+".",13,muted,false);how.setPadding(dp(8),0,dp(8),dp(2));list.addView(how);
+        TextView more=text("How it works \u203a",13,chatSettings.theme(id).accent(dark),true);more.setPadding(dp(8),dp(6),dp(8),dp(10));pressable(more);list.addView(more,new LinearLayout.LayoutParams(-2,-2));
+        more.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("How the shared queue works")
+            .setMessage("People take turns, so one person's songs don't hold up everyone else's"+(SharedQueue.limit(this)>0?", and each can have "+SharedQueue.limit(this)+" waiting":"")+". It closes itself after 2 hours with nothing playing.\n\n"
+                +"Anyone can text \"/help\" for the commands: /queue (what's next), /now, /mine (where their songs are), /skip (a vote) and /remove (take back their last song, or the one they reply to). You can also send /pause and /play.\n\n"
+                +"A \uD83D\uDC4E from half the chat skips a song, and two songs skipped that way snooze that person for 30 minutes.\n\n"
+                +"Friends with Message Center can turn it on here too (quietly) to play the same songs on their phone.")
+            .setPositiveButton("OK",null).show());
         if(!queueReady())sheetAction(list,"Finish setting up (needed to play songs by itself)",()->{dialog[0].dismiss();askQueueAccess();});
         List<JSONObject> items=SharedQueue.items(this);
         if(items.isEmpty()){TextView none=text("Nothing yet. Send a song link, or wait for someone to.",15,muted,false);none.setPadding(dp(8),dp(10),dp(8),dp(10));list.addView(none);}
@@ -2585,7 +2601,7 @@ public class PairedActivity extends Activity {
     private void renderPinBar(){if(pinBar==null)return;pinBar.removeAllViews();List<JSONObject> list=pins.list(chatId);
         if(list.isEmpty()){pinBar.setVisibility(View.GONE);return;}pinBar.setVisibility(View.VISIBLE);if(pinShown>=list.size())pinShown=0;
         JSONObject p=list.get(pinShown);String mid=p.optString("id"),words=p.optString("text");
-        LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(12),dp(6),0,dp(6));r.setBackground(shape(surface,16));pressable(r);
+        LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(12),dp(6),0,dp(6));r.setBackground(shape(surface,16));pressDim(r);
         ImageView mark=new ImageView(this);mark.setImageResource(R.drawable.ic_pin);mark.setImageTintList(ColorStateList.valueOf(muted));r.addView(mark,new LinearLayout.LayoutParams(dp(18),dp(18)));
         LinearLayout texts=vertical();texts.setPadding(dp(10),0,dp(4),0);
         if(list.size()>1)texts.addView(text("Pinned "+(pinShown+1)+" of "+list.size(),12,muted,false));
@@ -2678,7 +2694,7 @@ public class PairedActivity extends Activity {
     private static String withoutTagWord(String query,String tag){StringBuilder b=new StringBuilder();for(String w:query.trim().split("\\s+")){if(w.isEmpty()||(w.startsWith("#")&&Notes.tag(w).replace('_',' ').equalsIgnoreCase(tag)))continue;b.append(w).append(' ');}return b.toString().trim();}
     private void renderNoteCards(LinearLayout list,List<Notes.Note> all,String key,String who){list.removeAllViews();
         String q=notesQuery.trim().replace('_',' ');List<Notes.Note> shown=new ArrayList<>();for(Notes.Note n:all)if(Notes.matches(n,q))shown.add(n);
-        if(shown.isEmpty()){TextView empty=text(all.isEmpty()?"No notes yet. Tap New note for gift ideas, birthdays, things to follow up on.\n\nYou can also hold a message or photo in the chat and save it as a note.":"No notes match.",15,muted,false);
+        if(shown.isEmpty()){TextView empty=text(all.isEmpty()?"No notes yet. Tap New note for gift ideas, birthdays, things to follow up on.\n\nYou can also long-press a message or photo in the chat and save it as a note.":"No notes match.",15,muted,false);
             empty.setGravity(Gravity.CENTER);empty.setPadding(dp(24),dp(40),dp(24),dp(24));list.addView(empty);return;}
         for(Notes.Note n:shown){View card=noteCard(n,key,who,()->notesList(key,who,notesBack));LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(-1,-2);cl.setMargins(dp(4),0,dp(4),dp(10));list.addView(card,cl);}}
     /** A note in the list: pin, date, the start of its words, its tags, and a picture or file count. */
@@ -2797,7 +2813,7 @@ public class PairedActivity extends Activity {
             LinearLayout.LayoutParams tl=new LinearLayout.LayoutParams(dp(96),dp(96));tl.setMarginEnd(dp(8));noteFiles.addView(tile,tl);}}
     private void openNoteFile(File f,Notes.Attachment a){if(f==null||!f.isFile()){toast("This file is missing from the note.");return;}
         Intent view=new Intent(Intent.ACTION_VIEW).setDataAndType(MediaProvider.noteUri(f,a.name),a.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        if(bubble())view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);try{startActivity(view);}catch(Exception e){toast("No app on this phone can open this kind of file. Hold it to share it instead.");}}
+        if(bubble())view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);try{startActivity(view);}catch(Exception e){toast("No app on this phone can open this kind of file. Long-press it to share it instead.");}}
     private void shareNoteFile(File f,Notes.Attachment a){if(f==null||!f.isFile()){toast("This file is missing from the note.");return;}Uri uri=MediaProvider.noteUri(f,a.name);
         Intent send=new Intent(Intent.ACTION_SEND).setType(a.mime).putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);send.setClipData(ClipData.newRawUri(a.name,uri));startActivity(Intent.createChooser(send,"Share"));}
     /** Keeps picked photos or files with the note being edited (copied into the note's own folder). */
@@ -3172,7 +3188,7 @@ public class PairedActivity extends Activity {
         View left=new View(this);left.setBackgroundColor((BLUE&0x00ffffff)|0x66000000);r.addView(left,new LinearLayout.LayoutParams(0,Math.max(1,dp(1)),1));
         TextView t=text(count==1?"1 new message":count+" new messages",12,BLUE,true);t.setPadding(dp(10),0,dp(10),0);r.addView(t);
         // Lots to read: a summary of them, one tap away.
-        if(count>=CATCH_UP_AT&&SummaryModel.supported()){TextView up=text("Catch me up",12,BLUE,true);up.setTag("catch-up-chip");up.setPadding(dp(10),dp(4),dp(10),dp(4));up.setBackground(shape((BLUE&0x00ffffff)|0x22000000,12));pressable(up);
+        if(count>=CATCH_UP_AT&&SummaryModel.supported()){TextView up=text("Catch me up",12,BLUE,true);up.setTag("catch-up-chip");up.setPadding(dp(10),dp(4),dp(10),dp(4));up.setBackground(shape((BLUE&0x00ffffff)|0x22000000,12));pressDim(up);
             up.setContentDescription("Catch me up on "+count+" new messages");up.setOnClickListener(v->catchUp());LinearLayout.LayoutParams ul=new LinearLayout.LayoutParams(-2,-2);ul.setMarginEnd(dp(10));r.addView(up,ul);}
         View right=new View(this);right.setBackgroundColor((BLUE&0x00ffffff)|0x66000000);r.addView(right,new LinearLayout.LayoutParams(0,Math.max(1,dp(1)),1));return r;}
     /** Photos and videos sent together: a grid of up to four in one rounded block, "+N" on the last when there are more. */
@@ -3779,7 +3795,17 @@ public class PairedActivity extends Activity {
     private String rowKey(JSONObject c){if(PairedProtocol.string(c.optJSONObject("latestMessage"),"displayContent").isEmpty())return null;
         String id=c.optString("conversationID");long when=PairedProtocol.time(c);
         return store.savedText(c)+'\n'+folder+'|'+unreadOnly+'|'+chatSettings.unread(c)+'|'+chatSettings.pinned(c)+'|'+chatSettings.muted(id)+'|'+chatSettings.snoozed(id)+'|'+dark+'|'+textScale
-            +'|'+(when>0?inboxStamp(when):"")+'|'+PairedProtocol.title(c)+'|'+Avatars.changes()+'|'+drafts.getOrDefault(id,"")+'|'+birthdayMark(c);}
+            +'|'+(when>0?inboxStamp(when):"")+'|'+PairedProtocol.title(c)+'|'+Avatars.changes()+'|'+drafts.getOrDefault(id,"")+'|'+birthdayMark(c)
+            +'|'+linkSnippet(PairedProtocol.string(c.optJSONObject("latestMessage"),"displayContent"));}
+    /**
+     * A newest message that's only a link, as its song or page title when that's known on this phone
+     * ("🎵 Blinding Lights · The Weeknd"), instead of the address. Anything else comes back as it was.
+     */
+    private String linkSnippet(String snippet){String url=ChatText.firstUrl(snippet);if(url.isEmpty()||!ChatText.justUrl(snippet,url))return snippet;
+        boolean music=MusicApps.link(url)!=null;JSONObject song=music?MusicApps.peekName(this,url):null;
+        if(song!=null&&!song.optString("title").isEmpty()){String artist=song.optString("artist");return "\uD83C\uDFB5 "+song.optString("title")+(artist.isEmpty()?"":" \u00b7 "+artist);}
+        JSONObject page=LinkPreviews.peekSaved(this,url);String title=page==null?"":page.optString("title").trim();
+        return title.isEmpty()?snippet:(music?"\uD83C\uDFB5 ":"\uD83D\uDD17 ")+title;}
     /** The day's cake (or not) by a name in the list, for the row cache: a new day redraws a birthday row. */
     private String birthdayMark(JSONObject c){Birthdays.Birthday b=Birthdays.forChat(this,c);return b==null?(Birthdays.ready()?"":"?"):Birthdays.daysUntil(b,java.time.LocalDate.now())==0?"cake":"";}
     private View swipeableChat(JSONObject c){View row=inboxRow(c);if(folder==3)return row;String id=c.optString("conversationID");boolean unread=chatSettings.unread(c),archived=folder==2;
@@ -3908,9 +3934,9 @@ public class PairedActivity extends Activity {
         if(!problem.isEmpty())toast(problem);
         else if(store.page("messages:"+id,false).isEmpty())toast("Loaded the whole conversation, as far back as your phone shares it.");
         if(screen.equals("media")&&chatId.equals(id))sharedScreen(sharedTab);}
-    private void drawSharedTabs(LinearLayout tabs,Shared s,JSONObject c){tabs.removeAllViews();String[] names={"Photos & videos","Links","Files","Songs"};int[] counts={s.photos.size(),s.links.size(),s.files.size(),s.songs.size()};
+    private void drawSharedTabs(LinearLayout tabs,Shared s,JSONObject c){tabs.removeAllViews();String[] names={"Photos","Links","Files","Songs"};int[] counts={s.photos.size(),s.links.size(),s.files.size(),s.songs.size()};
         for(int k:new int[]{0,3,1,2}){if(k==3&&counts[3]==0&&sharedTab!=3)continue;int which=k;boolean on=k==sharedTab;TextView chip=text(names[k]+"  "+counts[k],14,on?onFab:ink,on);chip.setPadding(dp(14),dp(8),dp(14),dp(8));chip.setBackground(shape(on?fab:surface,18));
-            chip.setContentDescription(names[k]+", "+counts[k]+(on?", selected":""));pressable(chip);
+            chip.setContentDescription((k==0?"Photos and videos":names[k])+", "+counts[k]+(on?", selected":""));pressDim(chip);
             chip.setOnClickListener(v->{if(sharedTab==which)return;sharedTab=which;drawSharedTabs(tabs,s,c);drawShared(s,c);});
             LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(-2,-2);cl.setMarginEnd(dp(8));tabs.addView(chip,cl);}}
     private void drawShared(Shared s,JSONObject c){items.removeAllViews();scroll.scrollTo(0,0);List<SharedItem> list=sharedTab==0?s.photos:sharedTab==1?s.links:sharedTab==3?s.songs:s.files;
@@ -3937,7 +3963,7 @@ public class PairedActivity extends Activity {
         LinearLayout bar=row();bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(4),dp(2),dp(4),dp(6));
         for(int k=0;k<2;k++){boolean only=k==1,on=only==songsNotHeard;String label=only?"Not heard yet  "+unheard:"All";
             TextView chip=text(label,14,on?onFab:ink,on);chip.setPadding(dp(14),dp(8),dp(14),dp(8));chip.setBackground(shape(on?fab:surface,18));
-            chip.setContentDescription((only?"Not heard yet, "+unheard:"All songs")+(on?", selected":""));pressable(chip);
+            chip.setContentDescription((only?"Not heard yet, "+unheard:"All songs")+(on?", selected":""));pressDim(chip);
             chip.setOnClickListener(v->{if(songsNotHeard==only)return;songsNotHeard=only;drawShared(s,c);});
             LinearLayout.LayoutParams cl=new LinearLayout.LayoutParams(-2,-2);cl.setMarginEnd(dp(8));bar.addView(chip,cl);}
         bar.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
@@ -3968,7 +3994,7 @@ public class PairedActivity extends Activity {
         if(other!=null){String number=PairedProtocol.number(other),name=PairedProtocol.title(c);if(number.isEmpty())return null;
             boolean on=YouTubePlaylists.ready(this)&&YouTubePlaylists.on(this,number);
             texts.addView(text("Add their songs to YouTube",15,ink,false));
-            texts.addView(text(on?"Into \u201c"+YouTubePlaylists.playlistName(this,number)+"\u201d, from any chat":"A playlist of every song they send, in YouTube Music too",13,muted,false));
+            texts.addView(text(on?"Into \u201c"+YouTubePlaylists.playlistName(this,number)+"\u201d, from any chat":"A playlist of every song they send",13,muted,false));
             r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
             android.widget.Switch sw=new android.widget.Switch(this);sw.setChecked(on);sw.setContentDescription("Add their songs to YouTube");r.addView(sw);
             sw.setOnCheckedChangeListener((b,now)->{
@@ -4207,7 +4233,9 @@ public class PairedActivity extends Activity {
         loadPreview(media,img,video,size,size);return box;}
     private View linkRow(SharedItem it,JSONObject c,boolean fetch){String url=it.url,host=ChatText.domain(url);LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(8),dp(10),dp(8),dp(10));pressable(r);
         FrameLayout icon=new FrameLayout(this);icon.setBackground(shape(surface,12));icon.setOutlineProvider(new ViewOutlineProvider(){@Override public void getOutline(View v,Outline o){o.setRoundRect(0,0,v.getWidth(),v.getHeight(),dp(12));}});icon.setClipToOutline(true);
-        TextView letter=text(host.isEmpty()?"🔗":host.substring(0,1).toUpperCase(Locale.ROOT),18,muted,true);letter.setGravity(Gravity.CENTER);icon.addView(letter,new FrameLayout.LayoutParams(-1,-1));
+        // Until there's a picture: a link (or a note, for a song), not the site's first letter ("O" for open.spotify.com).
+        ImageView glyph=new ImageView(this);glyph.setImageResource(MusicApps.link(url)!=null?R.drawable.ic_music_note:R.drawable.ic_link);glyph.setColorFilter(muted);glyph.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        icon.addView(glyph,new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.CENTER));
         ImageView pic=new ImageView(this);pic.setScaleType(ImageView.ScaleType.CENTER_CROP);pic.setVisibility(View.GONE);icon.addView(pic,new FrameLayout.LayoutParams(-1,-1));r.addView(icon,new LinearLayout.LayoutParams(dp(52),dp(52)));
         LinearLayout texts=vertical();texts.setPadding(dp(14),0,0,0);TextView title=text(host.isEmpty()?url:host,15,ink,false);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);texts.addView(title);
         TextView where=text(url.replaceFirst("(?i)^https?://(www\\.)?",""),13,muted,false);where.setSingleLine(true);where.setEllipsize(TextUtils.TruncateAt.MIDDLE);texts.addView(where);
@@ -4568,7 +4596,7 @@ public class PairedActivity extends Activity {
     /** Under a message with a tracking number: the carrier and number, and Track (opens the carrier's tracking page). Hold for the number. */
     private View trackCard(SmartText.Hit h,boolean outgoing,JSONObject m){LinearLayout line=row();line.setGravity(outgoing?Gravity.END:Gravity.START);
         String carrier=h.kind.equals("ups")?"UPS":h.kind.equals("usps")?"USPS":h.kind.equals("fedex")?"FedEx":h.kind.equals("amazon")?"Amazon":"Package";
-        LinearLayout card=row();card.setBackground(shape(surface,18));card.setPadding(dp(12),dp(10),dp(14),dp(10));pressable(card);
+        LinearLayout card=row();card.setBackground(shape(surface,18));card.setPadding(dp(12),dp(10),dp(14),dp(10));pressDim(card);
         card.addView(menuChip(R.drawable.ic_package,0xffb45309),new LinearLayout.LayoutParams(dp(32),dp(32)));
         LinearLayout texts=vertical();texts.setPadding(dp(12),0,dp(12),0);texts.addView(text(carrier+" package",14,ink,true));
         TextView number=text(h.value,12,muted,false);number.setSingleLine(true);number.setEllipsize(TextUtils.TruncateAt.MIDDLE);texts.addView(number);card.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
@@ -5296,7 +5324,9 @@ public class PairedActivity extends Activity {
             out.add(new Person(name.isEmpty()?formatted:name,n,formatted,p.optString("avatarHexColor")));}
         return out;}
     private View allowContactsRow(){LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(8),dp(10),dp(8),dp(10));pressable(r);
-        TextView icon=text("📇",22,ink,false);icon.setGravity(Gravity.CENTER);r.addView(icon,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        // The same round icon as Create group above it.
+        FrameLayout face=new FrameLayout(this);face.setBackground(oval(fab));ImageView icon=new ImageView(this);icon.setImageResource(R.drawable.ic_contact);icon.setImageTintList(ColorStateList.valueOf(onFab));icon.setPadding(dp(10),dp(10),dp(10),dp(10));
+        face.addView(icon,new FrameLayout.LayoutParams(-1,-1));r.addView(face,new LinearLayout.LayoutParams(dp(44),dp(44)));
         LinearLayout texts=vertical();texts.setPadding(dp(16),0,dp(8),0);texts.addView(text("Search all your contacts",17,ink,false));
         texts.addView(text("Google Messages only shares some of them. Allow contacts to search everyone on this phone; they stay here.",14,muted,false));r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
         r.setOnClickListener(v->askForContacts());return r;}
@@ -5721,7 +5751,7 @@ public class PairedActivity extends Activity {
     // Links
     boolean linkPreviewsOn(){return getSharedPreferences("paired",MODE_PRIVATE).getBoolean("link_previews",true);}
     /** Title and picture for the first link in a message, under its bubble; tap opens the link. */
-    private View linkCard(String url,boolean outgoing,JSONObject m){LinearLayout line=row();line.setGravity(outgoing?Gravity.END:Gravity.START);line.setVisibility(View.GONE);
+    private View linkCard(String url,boolean outgoing,JSONObject m,Runnable shown){LinearLayout line=row();line.setGravity(outgoing?Gravity.END:Gravity.START);line.setVisibility(View.GONE);
         LinearLayout card=vertical();card.setBackground(shape(surface,18));card.setOutlineProvider(new ViewOutlineProvider(){@Override public void getOutline(View v,Outline o){o.setRoundRect(0,0,v.getWidth(),v.getHeight(),dp(18));}});card.setClipToOutline(true);
         int width=Math.round(getResources().getDisplayMetrics().widthPixels*0.66f);line.addView(card,new LinearLayout.LayoutParams(width,-2));
         LinkPreviews.Done fill=p->{card.removeAllViews();String image=p.optString("image");int iw=p.optInt("imageW"),ih=p.optInt("imageH");
@@ -5749,7 +5779,7 @@ public class PairedActivity extends Activity {
             else if(!outgoing&&MusicApps.link(url)!=null&&MusicApps.hearable(MusicApps.link(url),null)&&MusicApps.peekName(this,url)==null)
                 MusicApps.name(this,url,res->{if(heardHere(url,m)&&!sv.getText().toString().endsWith("Heard"))sv.setText(sv.getText()+" \u00b7 \u2713 Heard");});
             body.addView(texts,new LinearLayout.LayoutParams(0,-2,1));card.addView(body);card.setContentDescription("Link preview: "+p.optString("title")+". Tap to open, hold to copy or share.");
-            View music=musicRow(url,m);if(music!=null)card.addView(music,new LinearLayout.LayoutParams(-1,-2));line.setVisibility(View.VISIBLE);};
+            View music=musicRow(url,m);if(music!=null)card.addView(music,new LinearLayout.LayoutParams(-1,-2));line.setVisibility(View.VISIBLE);if(shown!=null)shown.run();};
         card.setOnClickListener(v->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){toast("No browser is available.");}});
         // Holding the preview: the same choices as holding the link in the text (copy, share, open, the message's options).
         card.setOnLongClickListener(v->{linkSheet(url,m);return true;});

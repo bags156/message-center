@@ -213,6 +213,12 @@ final class ChatText {
     private static final Pattern URL = Pattern.compile("(?i)\\b(https?://[^\\s<>\"]+|www\\.[^\\s<>\"]+)");
 
     /** The first web link in a message (trailing punctuation dropped), as https:// when no scheme was typed; "" if none. */
+    /** Whether a message is just this link (give or take spaces and a closing mark). */
+    static boolean justUrl(String text, String url) {
+        if (text == null || url == null || url.isEmpty()) return false;
+        String t = text.trim();
+        return t.equals(url) || t.replaceAll("[.,!?;:)\\]>\"'\u201d\u2019]+$", "").equals(url);
+    }
     static String firstUrl(String text) {
         if (text == null) return "";
         Matcher m = URL.matcher(text);

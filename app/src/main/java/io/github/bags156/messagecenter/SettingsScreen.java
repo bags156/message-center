@@ -198,7 +198,7 @@ final class SettingsScreen {
             settingSwitch(receive,R.drawable.ic_translate,0xff3b82f6,"Translate incoming messages","For every chat. Detects the language automatically.",!read.isEmpty(),on->{host.setReadingLanguage(on?(last.isEmpty()?Translation.defaultLanguage(host):last):"");settings();});
             if(!read.isEmpty())settingRow(receive,R.drawable.ic_eye,0xff3b82f6,"Read messages in","Other languages appear translated inside the message bubble",Translation.label(read),()->host.languagePicker("Read messages in",read,false,false,code->{host.setReadingLanguage(code);settings();}));
             settingSwitch(engine,R.drawable.ic_download,0xff10b981,"Language packs on mobile data","Off: they wait for Wi-Fi, or you're asked. Each is about 20–40 MB.",Translation.mobileData(host),on->{Translation.setMobileData(host,on);settings();});
-            if(settingsFilter==null){host.note(content,read.isEmpty()?"Received messages appear as written. You can still translate a message by holding it.":"Applies to all chats. Tap Show original to see the original message. Translation runs on this phone; language packs download once.");
+            if(settingsFilter==null){host.note(content,read.isEmpty()?"Received messages appear as written. You can still translate a message by long-pressing it.":"Applies to all chats. Tap Show original to see the original message. Translation runs on this phone; language packs download once.");
                 host.note(content,"To translate messages you send, choose a Sending language in that chat's Details. Each chat can have its own language.");}
             break;}
         case "media":{LinearLayout send=settingsGroup(content,"What you send");
@@ -233,7 +233,7 @@ final class SettingsScreen {
                 GoogleCopies.on(host),on->GoogleCopies.set(host,on));
             boolean heads=ChatHeads.on(host);
             boolean floatingOff=ChatHeads.off(host);
-            settingRow(alerts,R.drawable.ic_chat,0xff14b8a6,"Floating chats",floatingOff?"Off. The side panel's handle shows who's waiting instead":heads?"Message Center's chat heads: how strong they are at each step is below":"Android's bubbles. Chat heads can be see-through instead",floatingOff?"Off":heads?"Chat heads":"Android's bubbles",this::chooseFloatingStyle);
+            settingRow(alerts,R.drawable.ic_chat,0xff14b8a6,"Floating chats",floatingOff?"The side panel's handle shows who's waiting instead":heads?"How see-through they are at each step is below":"Chats that float over other apps. Chat heads can be see-through instead",floatingOff?"Off":heads?"Chat heads":"Android's bubbles",this::chooseFloatingStyle);
             settingRow(alerts,R.drawable.ic_notification,0xff64748b,"Hide \"Message Center is running\"","Android requires it while connected. Turn it off and messages still arrive; you're told if the connection drops.",null,()->{try{host.startActivity(PairedService.channelSettings(host,PairedService.RUNNING));}catch(Exception e){host.openAppSettings();}});
             if(heads)chatHeadSettings(content);
             LinearLayout words=settingsGroup(content,"Alerts that get through");
@@ -250,7 +250,7 @@ final class SettingsScreen {
                 if(!overlay)settingRow(remind,R.drawable.ic_chat,0xffef4444,"Show above other apps","The side panel needs this to appear over your other apps","Allow",this::askOverlay);
                 settingRow(remind,R.drawable.ic_settings,0xff64748b,"Keep it on when the app's closed","If the handle disappears after you swipe Message Center away, your phone is closing it. In App info › Battery, allow background activity (Unrestricted) and auto launch, if your phone has it; you can also lock Message Center in Recents.",
                     host.batteryRestricted()?"Allow":"Open App info",()->{if(host.batteryRestricted())host.allowBackground();else host.openAppSettings();});
-                settingSwitch(remind,R.drawable.ic_bell,0xff16a34a,"Missed messages","The handle turns green (or your color) while anything from the past week is waiting on you: unread, or the last word is theirs and you haven't replied or reacted. Groups too. It's under Missed at the top of the panel until you answer or tap its ×. Hold a chat in the panel to be reminded later.",EdgeReminders.missed(host),on->{host.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putBoolean(EdgeReminders.MISSED,on).apply();EdgePanel.refresh(host);});
+                settingSwitch(remind,R.drawable.ic_bell,0xff16a34a,"Missed messages","The handle turns green (or your color) while anything from the past week is waiting on you: unread, or the last word is theirs and you haven't replied or reacted. Groups too. It's under Missed at the top of the panel until you answer or tap its ×. Long-press a chat in the panel to be reminded later.",EdgeReminders.missed(host),on->{host.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putBoolean(EdgeReminders.MISSED,on).apply();EdgePanel.refresh(host);});
                 settingSwitch(remind,R.drawable.ic_eye,0xfff59e0b,"Peek at new texts","The handle slides out the name and first words of a new text for a few seconds. Not while your phone is locked, or when notifications hide the message.",EdgeReminders.peek(host),on->{host.getSharedPreferences("paired",android.content.Context.MODE_PRIVATE).edit().putBoolean(EdgeReminders.PEEK,on).apply();settings();});
                 if(EdgeReminders.peek(host)){List<String> quiet=QuietPlaces.names(host,QuietPlaces.KEY);
                     settingRow(remind,R.drawable.ic_eye,0xff64748b,"Quiet places","At places you pick, like work, new texts don't slide out; the handle just flashes. Uses the places you've saved for arrival texts, or add one.",quiet.isEmpty()?"None":String.join(", ",quiet),()->host.quietPlaces(this::settings));}
@@ -313,7 +313,7 @@ final class SettingsScreen {
             boolean restricted=host.batteryRestricted();
             settingRow(link,R.drawable.ic_battery,0xfff59e0b,"Background activity",restricted?"Battery optimization is on. Allow background activity so messages keep arriving.":"Battery optimization is off. On ColorOS, also allow auto-launch for Message Center and Google Messages.",restricted?"Fix":"OK",restricted?host::allowBackground:host::openAppSettings);
             boolean rest=Rest.on(host);
-            settingSwitch(link,R.drawable.ic_battery,0xff22c55e,"Rest while the screen's off","Saves battery: the connection closes 5 minutes after the screen goes off. A new text's Google Messages notification wakes it, so texts can show here several seconds later. Not in the car, or while the shared queue or busy auto-reply is on.",rest,on->{Rest.set(host,on);settings();});
+            settingSwitch(link,R.drawable.ic_battery,0xff22c55e,"Rest while the screen's off","Saves battery: disconnects 5 minutes after the screen goes off, and a new text reconnects it, a few seconds late. Stays on in the car.",rest,on->{Rest.set(host,on);settings();});
             if(rest)settingRow(link,R.drawable.ic_bell,0xff22c55e,"Wake-up signal",Rest.state(host),!NowPlaying.allowed(host)?"Allow":"Notifications",()->{
                 if(!NowPlaying.allowed(host)){try{host.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,NowPlaying.access(host).flattenToString()));}
                     catch(Exception e){try{host.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(Exception ignored){host.toast("Open Android's settings → Notifications → Device & app notifications.");}}}
@@ -330,10 +330,11 @@ final class SettingsScreen {
             settingRow(data,R.drawable.ic_history,0xff14b8a6,"Restore from a backup",null,null,()->{try{host.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/json","text/plain","application/octet-stream"}),host.RESTORE_BACKUP);}catch(Exception e){host.toast("No file picker is available.");}});
             LinearLayout about=settingsGroup(content,"About");
             settingRow(about,R.drawable.ic_info,0xff64748b,"Message Center","Connects this phone directly to Google. Older history loads in pages and may be incomplete.",BuildConfig.VERSION_NAME,null);
-            settingRow(about,R.drawable.ic_bug,0xffef4444,"Report a problem","Makes a file with what went wrong for you to send",null,()->reportProblem(""));
-            settingRow(about,R.drawable.ic_music_note,0xffa855f7,"Test the shared queue","Made-up friends send songs, and it checks the queue plays them right",null,this::queueTest);
-            settingRow(about,R.drawable.ic_bolt,0xfff59e0b,"Processor use","Which parts of the app have used the processor since it started",null,this::processorUse);
             settingRow(about,R.drawable.ic_download,0xff22c55e,"Updates on GitHub",null,null,()->host.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/bags156/message-center/releases"))));
+            LinearLayout trouble=settingsGroup(content,"Troubleshooting");
+            settingRow(trouble,R.drawable.ic_bug,0xffef4444,"Report a problem","Makes a file with what went wrong for you to send",null,()->reportProblem(""));
+            settingRow(trouble,R.drawable.ic_music_note,0xffa855f7,"Test the shared queue","Made-up friends send songs, and it checks the queue plays them right",null,this::queueTest);
+            settingRow(trouble,R.drawable.ic_bolt,0xfff59e0b,"Processor use","Which parts of the app have used the processor since it started",null,this::processorUse);
             break;}
         default:break;}}
     /** Where the app's processor time has gone since it started, by part (numbers only). */
