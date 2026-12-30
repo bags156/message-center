@@ -2163,7 +2163,14 @@ public final class OnDeviceSmoke extends Instrumentation {
         check(first.startsWith("shown"),"Tapping an old message in search didn't show it: "+first);
         // Google's refresh of the chat, arriving a moment later, doesn't move away from it.
         runOnMainSync(()->{try{method("messagesLoaded",boolean.class).invoke(a,false);}catch(Exception e){throw new RuntimeException(e);}});Thread.sleep(800);waitForIdleSync();
-        String after=searchJumpSpot(a,chat+target);check(after.startsWith("shown"),"After the chat refreshed, the message found in search went off screen: "+after);}
+        String after=searchJumpSpot(a,chat+target);check(after.startsWith("shown"),"After the chat refreshed, the message found in search went off screen: "+after);
+        // Drawn as a window around it, so it opens quickly even far back in a long chat (it took about 6 seconds here when it drew everything since).
+        check(took<3000,"Opening an old search result took "+took+" ms");
+        // Scrolling down reaches newer messages; ↓ goes straight back to the newest.
+        runOnMainSync(()->{try{android.widget.ScrollView sv=(android.widget.ScrollView)field("scroll").get(a);sv.scrollTo(0,sv.getChildAt(0).getHeight());}catch(Exception e){throw new RuntimeException(e);}});Thread.sleep(800);waitForIdleSync();
+        check(Long.valueOf(0).equals(field("drawnUntil").get(a))||((Integer)field("limit").get(a))>120,"Scrolling down after a search result didn't draw newer messages");
+        runOnMainSync(()->{try{method("jumpToLatest").invoke(a);}catch(Exception e){throw new RuntimeException(e);}});Thread.sleep(800);waitForIdleSync();
+        String newest=searchJumpSpot(a,chat+(total-1));check(newest.startsWith("shown"),"\u2193 after a search result didn't go back to the newest message: "+newest);}
     private String searchJumpSpot(PairedActivity a,String id){String[] out={""};runOnMainSync(()->{try{java.util.Map<?,?> views=(java.util.Map<?,?>)field("messageViews").get(a);android.view.View v=(android.view.View)views.get(id);
             android.widget.ScrollView sv=(android.widget.ScrollView)field("scroll").get(a);android.graphics.Rect r=new android.graphics.Rect();boolean shown=v!=null&&v.isShown()&&v.getGlobalVisibleRect(r)&&r.height()>0;
             out[0]=(shown?"shown":"not shown")+" (drawn "+(v!=null)+", top "+(v==null?-1:v.getTop())+", scrolled to "+sv.getScrollY()+" of "+(sv.getChildAt(0)==null?0:sv.getChildAt(0).getHeight())+", screen "+sv.getHeight()+", window "+field("limit").get(a)+")";}catch(Exception e){out[0]="error "+e;}});return out[0];}

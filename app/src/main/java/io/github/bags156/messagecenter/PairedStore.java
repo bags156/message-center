@@ -203,6 +203,21 @@ final class PairedStore extends SQLiteOpenHelper {
             while(c.moveToNext())out.add(json(c.getString(0)));
         }return out;
     }
+    /** The newest {@code limit} messages from {@code until} back (a chat opened at an older message). */
+    synchronized List<JSONObject> messagesUpTo(String id,int limit,long until) {
+        List<JSONObject> out=new ArrayList<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT data FROM (SELECT data,time,id FROM items WHERE chat=? AND time<=? ORDER BY time DESC,id DESC LIMIT ?) ORDER BY time,id",new String[]{id,String.valueOf(until),String.valueOf(limit)})){
+            while(c.moveToNext())out.add(json(c.getString(0)));
+        }return out;
+    }
+    /** How many messages in a chat are from {@code from} to {@code until}, both included. */
+    synchronized int countBetween(String chat,long from,long until) {
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM items WHERE chat=? AND time>=? AND time<=?",new String[]{chat,String.valueOf(from),String.valueOf(until)})){c.moveToFirst();return c.getInt(0);}
+    }
+    /** The time of the message {@code steps} newer than {@code time} in a chat, or 0 if there aren't that many. */
+    synchronized long timeAfter(String chat,long time,int steps) {
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT time FROM items WHERE chat=? AND time>? ORDER BY time,id LIMIT 1 OFFSET ?",new String[]{chat,String.valueOf(time),String.valueOf(Math.max(0,steps-1))})){return c.moveToFirst()?c.getLong(0):0;}
+    }
     synchronized JSONObject message(String id) {try(Cursor c=getReadableDatabase().rawQuery("SELECT data FROM items WHERE id=?",new String[]{id})){return c.moveToFirst()?json(c.getString(0)):null;}}
     synchronized JSONObject latestIncoming(String chat) {
         JSONObject conversation=chat(chat);
