@@ -5481,7 +5481,13 @@ public class PairedActivity extends Activity {
                         r.setOnClickListener(v->{d.dismiss();showMessage(m);});results.addView(r);}});});}});
         q.requestFocus();}
     private void showMessage(JSONObject m){if(!screen.equals("chat"))return;int needed=store.countSince(chatId,PairedProtocol.time(m));if(needed>limit)limit=needed+20;
-        renderMessages(false);String mid=m.optString("messageID");scroll.postDelayed(()->jumpTo(mid),150);}
+        // Placed by the redraw itself, once it's laid out (as when coming back to a chat). A timer could
+        // fire before a long chat was laid out, jump to nothing, and leave the chat at its newest message.
+        String mid=m.optString("messageID");anchorOlder=false;restoreSpot=new Spot(mid,dp(96));renderMessages(false);
+        flashWhenPlaced(mid,0);}
+    /** The message just jumped to dims and brightens once, after the chat has been placed there. */
+    private void flashWhenPlaced(String id,int tries){if(scroll==null)return;scroll.postDelayed(()->{if(placing!=null&&tries<20){flashWhenPlaced(id,tries+1);return;}
+        View v=messageViews.get(id);if(v==null||!v.isShown())return;v.animate().alpha(0.35f).setDuration(180).withEndAction(()->v.animate().alpha(1f).setDuration(420).start()).start();},150);}
 
     // Voice messages
     private List<JSONObject> withPictureHits(List<JSONObject> messages,String words,String chat,int max){
