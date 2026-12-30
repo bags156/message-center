@@ -4326,7 +4326,8 @@ public class PairedActivity extends Activity {
      * its translation, the chat's name or who sent it). Best first: everything typed, then one word short.
      * full[0] is set to how many have everything.
      */
-    /* Gives up (null) once {@code stale} says a newer search has started. */
+    private List<JSONObject> searchMessages(SmartText.Search f,int max,int[] full){return searchMessages(f,max,full,()->false);}
+    /** The same, giving up (null) once {@code stale} says a newer search has started. */
     private List<JSONObject> searchMessages(SmartText.Search f,int max,int[] full,java.util.function.BooleanSupplier stale){long since=f.days>0?System.currentTimeMillis()-f.days*86_400_000L:0;
         SearchMatch words=SearchMatch.of(f.text);int terms=words.terms();List<String> fragments=words.fragments();
         // Words in photos and voice messages (as typed) first: those copies carry what was read or heard.
