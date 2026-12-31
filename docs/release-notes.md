@@ -1,5 +1,6 @@
-# Message Center 1.5.235
+# Message Center 1.5.236
 
-- Shared › Photos has "Download all photos": one tap gets every photo in that chat that isn't on your phone yet. Ones Google still has download straight away; older ones are asked of your phone, which sends them again. It runs in the background (leave the screen or the app), photos fill in as they land, and a notification says how it went. Tap it again to stop.
-- Downloaded photos stay full size on your phone for 30 days, then shrink to a small preview (tap one to get it full size again).
-- Videos aren't included, since they can be large: they still download when you tap them.
+Download all photos, fixed:
+- For a photo Google no longer has, it asked your phone and then, without waiting, tried the same old download again, which fails, so most photos were marked as not got. Now it waits (up to 2 minutes each) for your phone's copy to arrive with new download details, and downloads that.
+- Photos sent again by your phone fill in on the grid as they land (they come under a new name, which the grid missed). When it's done, the grid redraws from the messages as they are now.
+- The problem report now counts how each photo went (from Google, sent by your phone, refused, never came), numbers only.
