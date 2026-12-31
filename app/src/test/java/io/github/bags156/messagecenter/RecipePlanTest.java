@@ -42,6 +42,27 @@ public class RecipePlanTest {
         assertEquals("Easy lasagna recipe", RecipePlan.slugTitle("https://someblog.com/2024/05/easy-lasagna-recipe.html"));
         assertEquals("", RecipePlan.slugTitle("https://example.com/recipes/123"));
     }
+    private static final String MEXICORN="3 cans of Mexicorn\n1 can green chiles\n1 can jalapeno peppers\n16 oz sharp cheddar cheese\nFrito scoops";
+    private static final String V60="My V60 recipe is 20g coffee 40g water 40s bloom swirled then slowly pour to 300g by 1:40 and swirl again.";
+    @Test public void shoppingListsAreNotRecipes() {
+        assertFalse(RecipePlan.written("yellow onion (2)\nmilk\nchicken broth (maybe 2)\nheavy cream (enough for 1 cup)\nhead of broccoli (2)\n2 bags of sharp cheddar cheese\n8 oz cream cheese\nbutter"));
+        assertTrue(RecipePlan.written(MEXICORN));
+        assertTrue(RecipePlan.written(V60));
+    }
+    @Test public void namesWithoutATitleLine() {
+        assertArrayEquals(new String[]{"Mexicorn & green chiles","3 cans of Mexicorn\n1 can green chiles\n1 can jalapeno peppers\n16 oz sharp cheddar cheese\nFrito scoops"},RecipePlan.named(MEXICORN));
+        assertEquals("My V60 recipe",RecipePlan.named(V60)[0]);
+        assertTrue(RecipePlan.named(V60)[1].startsWith("20g coffee"));
+        assertEquals("Bloody Basil",RecipePlan.named(COCKTAIL)[0]);
+        assertFalse(RecipePlan.named(COCKTAIL)[1].contains("Bloody Basil"));
+    }
+    @Test public void aRecipeSentAgainALittleChangedIsTheSame() {
+        String later=COCKTAIL.replace("- 0.5 oz simple syrup","- 0.75oz simple syrup (I used honey)");
+        assertTrue(RecipePlan.same("10.24.22 - "+COCKTAIL,later));
+        assertTrue(RecipePlan.same("https://www.halfbakedharvest.com/maple-glazed-doughnuts/","oh and https://www.halfbakedharvest.com/maple-glazed-doughnuts/"));
+        assertFalse(RecipePlan.same(COCKTAIL,MEXICORN));
+        assertFalse(RecipePlan.same(MEXICORN,"3 cans of corn\n2 cups flour\n1 tbsp salt\nBake 20 min"));
+    }
     @Test public void theSameRecipeSentAgainMatches() {
         assertEquals(RecipePlan.sameKey(COCKTAIL), RecipePlan.sameKey("10.24.22 - " + COCKTAIL));
         assertNotEquals(RecipePlan.sameKey(COCKTAIL), RecipePlan.sameKey("Pancakes\n1 cup flour"));
