@@ -329,7 +329,7 @@ public final class PairedService extends Service {
                     if(envelope.optBoolean("old",true)&&RestPlan.cameWhileResting(PairedProtocol.time(message),justRestedFrom()))envelope.put("old",false);
                     // A copy that can't be saved (no IDs) mustn't clear the "Sending" bubble, or the text would vanish.
                     if(message.optString("messageID").isEmpty()||message.optString("conversationID").isEmpty()){Diagnostics.note("A message arrived without its IDs; not saved");return;}
-                    boolean existed=store.message(message,0,true);touch(message);fullArrived(message);prefetchPhotos(message);if(!existed){musicArrived(message);try{SharedQueue.arrived(this,message,store.chat(message.optString("conversationID")));}catch(Exception e){Diagnostics.note("Shared queue: a message couldn't be read: "+e.getClass().getSimpleName());}}
+                    boolean existed=store.message(message,0,true);touch(message);fullArrived(message);prefetchPhotos(message);if(!existed){musicArrived(message);recipeArrived(message);try{SharedQueue.arrived(this,message,store.chat(message.optString("conversationID")));}catch(Exception e){Diagnostics.note("Shared queue: a message couldn't be read: "+e.getClass().getSimpleName());}}
                     else try{JSONObject qc=store.chat(message.optString("conversationID"));SharedQueue.arrived(this,message,qc);SharedQueue.updated(this,message,qc);}catch(Exception e){Diagnostics.note("Shared queue: a message update couldn't be read: "+e.getClass().getSimpleName());}
                     if(attachmentOutbox.reconcile(message)){keepSentCopy(this,attachmentOutbox,message);attachmentOutbox.retireCompleted();changed("MEDIA_OUTBOX");main.post(this::flushMediaOutbox);}
                     long arrivedAt=System.currentTimeMillis();
@@ -453,7 +453,7 @@ public final class PairedService extends Service {
                 JSONArray ms=new JSONObject(source.messages(id,"")).optJSONArray("messages");if(ms==null)continue;caughtUp.put(id,times.get(id));
                 int fresh=0;
                 for(int j=0;j<ms.length();j++){JSONObject m=ms.getJSONObject(j);boolean existed=store.message(m,version,false);
-                    if(!existed&&!PairedProtocol.outgoing(m,chat)){fresh++;Nudges.arrived(this,m);restArrival(m);translateAhead(m);}
+                    if(!existed&&!PairedProtocol.outgoing(m,chat)){fresh++;Nudges.arrived(this,m);restArrival(m);translateAhead(m);recipeArrived(m);}
                     // Only the last half hour is notified, so a long outage doesn't bring a flood of old alerts.
                     if(!existed&&!PairedProtocol.outgoing(m,chat)&&PairedProtocol.time(m)>recent&&chat!=null&&chat.optBoolean("unread")&&!quiet(id,m)){autoCopy(m);main.post(()->postConversation(id,m,false,false));}
                     // Older ones from the past week aren't alerted one by one, but they're counted for one note saying they came.
@@ -552,7 +552,7 @@ public final class PairedService extends Service {
     }
     static void loadMessages(String id,String cursor,Result done) {
         execute(c->{PairedService s=current;long version=s.store.snapshot();JSONObject response=new JSONObject(c.messages(id,cursor));
-            JSONArray messages=response.optJSONArray("messages");if(messages!=null)for(int i=0;i<messages.length();i++){JSONObject m=messages.getJSONObject(i);s.store.message(m,version,false);JSONObject saved=s.store.message(m.optString("messageID"));if(saved!=null){if(s.attachmentOutbox.reconcile(saved))keepSentCopy(s,s.attachmentOutbox,saved);s.outbox.arrived(saved);}s.store.page("source-page:"+m.optString("messageID"),cursor,"known");}s.attachmentOutbox.retireCompleted();s.main.post(s::flushMediaOutbox);
+            JSONArray messages=response.optJSONArray("messages");if(messages!=null)for(int i=0;i<messages.length();i++){JSONObject m=messages.getJSONObject(i);s.store.message(m,version,false);s.recipeArrived(m);JSONObject saved=s.store.message(m.optString("messageID"));if(saved!=null){if(s.attachmentOutbox.reconcile(saved))keepSentCopy(s,s.attachmentOutbox,saved);s.outbox.arrived(saved);}s.store.page("source-page:"+m.optString("messageID"),cursor,"known");}s.attachmentOutbox.retireCompleted();s.main.post(s::flushMediaOutbox);
             String next=PairedProtocol.cursor(response),note="";
             if(!next.isEmpty() && next.equals(cursor)){next="";note="Google repeated a history cursor; stopped to prevent a loop.";}
             if(next.isEmpty() && note.isEmpty())note=response.optString("someBytes","").isEmpty()?"End of the history pages Google supplied. This does not prove the full phone archive was shared.":"Google returned a history format this version cannot page. More messages may exist in Google Messages.";
@@ -678,6 +678,8 @@ public final class PairedService extends Service {
             prefetchPhotos(m);}
         if(count>0)Diagnostics.note("Catching up on "+count+" photo message(s) that hadn't downloaded ("+why+")");}
     /** A song (or podcast) link just arrived from someone you know: find it in your app now, so it's ready when you open the chat. */
+    /** A recipe someone sent (new, or found in history as it loads) goes in the recipe box. */
+    private void recipeArrived(JSONObject message){try{RecipeBox.arrived(this,message);}catch(Exception e){Diagnostics.note("Recipe box: a message couldn't be read: "+e.getClass().getSimpleName());}}
     private void musicArrived(JSONObject message){
         if(PairedProtocol.outgoing(message))return;
         JSONObject chat=store.chat(message.optString("conversationID"));
