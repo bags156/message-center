@@ -3539,6 +3539,8 @@ public final class OnDeviceSmoke extends Instrumentation {
         PairedStore store=(PairedStore)field("store").get(a);
         java.util.function.Supplier<JSONObject> danaMsg=()->store.message("tour-d3"),groupChat=()->store.chat("tour-group");
         tour(a,"inbox",()->null);
+        tour(a,"inbox-search",()->{method("toggleSearch").invoke(a);((android.widget.EditText)field("searchField").get(a)).setText("taco");return null;});
+        runOnMainSync(()->{try{method("closeSearch").invoke(a);}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();
         tour(a,"chat-options",()->method("chatOptions",JSONObject.class).invoke(a,store.chat("tour-dana")));
         tour(a,"inbox-menu",()->method("inboxMenu",android.view.View.class).invoke(a,(android.view.View)null));
         tour(a,"new-chat",()->method("newChat").invoke(a));
