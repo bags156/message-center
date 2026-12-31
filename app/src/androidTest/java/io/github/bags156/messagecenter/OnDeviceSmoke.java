@@ -2783,7 +2783,12 @@ public final class OnDeviceSmoke extends Instrumentation {
         }finally{removeMonitor(searching);}
         onMainCall(()->{a.onNewIntent(asked[0]);return null;});
         check(waitUntil(()->"inbox".equals(field("screen").get(a))&&((android.view.View)field("searchRow").get(a)).getVisibility()==android.view.View.VISIBLE,3000),"Search from the side panel didn't open the inbox with its search showing");
+        // Back closes the search and empties it; so does the arrow at the start of the box.
+        onMainCall(()->{((android.widget.EditText)field("searchField").get(a)).setText("taco");a.onBackPressed();return null;});waitForIdleSync();
+        check(((android.view.View)field("searchRow").get(a)).getVisibility()!=android.view.View.VISIBLE&&"".equals(field("query").get(a))&&"inbox".equals(field("screen").get(a)),"Back didn't close the conversation search");
         onMainCall(()->{method("toggleSearch").invoke(a);return null;});waitForIdleSync();
+        onMainCall(()->{java.util.ArrayList<android.view.View> f=new java.util.ArrayList<>();((android.view.View)field("searchRow").get(a)).findViewsWithText(f,"Close search",android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);f.get(0).performClick();return null;});waitForIdleSync();
+        check(((android.view.View)field("searchRow").get(a)).getVisibility()!=android.view.View.VISIBLE,"The search box's back arrow didn't close it");
     }
     private void checkHourlyReply(PairedActivity behind,android.view.View row)throws Exception{
         android.content.Context ctx=getTargetContext();android.content.SharedPreferences prefs=ctx.getSharedPreferences("paired",0);

@@ -110,7 +110,7 @@ public class PairedActivity extends Activity {
     boolean dark;
     private PairedStore store;ChatSettings chatSettings;
     FrameLayout frame;LinearLayout root,items,replyPanel,typingRow;private LinearLayout statusRow;private TextView reconnectButton,receiptsMark;private TextView statusView,replyLabel,replyQuote,typingLabel;private ObjectAnimator typingPulse;
-    private ScrollView scroll;private EditText composer;private WebView login;private LinearLayout searchRow;private TextView receiptStatusView;
+    private ScrollView scroll;private EditText composer;private WebView login;private LinearLayout searchRow;private EditText searchField;private TextView receiptStatusView;
     String screen="inbox",chatId="",query="",replyId="";
     private Drafts drafts;
     // Another window (the bubble, or the full app) changed this chat's draft: show it here too.
@@ -218,6 +218,7 @@ public class PairedActivity extends Activity {
         if(stored.equals(composer.getText().toString()))return;composer.setText(stored);composer.setSelection(stored.length());}
     @Override protected void onSaveInstanceState(Bundle out){remember();out.putString("screen",screen);out.putBoolean("unread_only",unreadOnly);if(screen.equals("settings")&&settingsScroll!=null){out.putInt("settings_y",settingsScroll.getScrollY());out.putString("settings_page",settingsScreen.settingsPage);}if(pendingCapture!=null)out.putString("capture",pendingCapture.getPath());out.putString("chat",chatId);if(screen.equals("chat")){Spot at=chatSpotNow();if(at!=null){out.putString("spot",at.id);out.putInt("spot_offset",at.offset);}}out.putString("reply",replyId);out.putString("draft",drafts.getOrDefault(chatId,""));super.onSaveInstanceState(out);}
     @Override public void onBackPressed(){if(selecting){stopSelecting();return;}
+        if(screen.equals("inbox")&&searchRow!=null&&searchRow.getVisibility()==View.VISIBLE){closeSearch();return;}
         // A new group: back from naming it goes back to picking people; back from picking leaves the group.
         if(screen.equals("namegroup")){groupMode=true;contactQuery="";newChat();return;}if(screen.equals("newchat")&&groupMode){groupMode=false;picked.clear();pickedHex.clear();groupName="";contactQuery="";newChat();return;}if(screen.equals("note")){leaveNote();return;}if(screen.equals("settings")){settingsBack();return;}if(screen.equals("notes")){leaveNotes();return;}if(screen.equals("media")){details();return;}if(screen.equals("details")){thread(chatId);return;}if(bubble()){super.onBackPressed();return;}if(login!=null){destroyLogin();inbox();}else if(screen.equals("inbox")&&(folder!=1||unknownOnly||promoOnly||needsReplyOnly||unreadOnly)){folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=false;inbox();}else if(!screen.equals("inbox")){remember();inbox();}else super.onBackPressed();}
 
@@ -396,7 +397,11 @@ public class PairedActivity extends Activity {
         if(folder==1){TextView follow=text(needsReplyOnly||unreadOnly?"All conversations  ›":"Needs a reply  ›",14,muted,false);follow.setPadding(dp(16),dp(10),dp(16),dp(10));follow.setOnClickListener(v->{needsReplyOnly=unreadOnly?false:!needsReplyOnly;unreadOnly=false;unknownOnly=false;promoOnly=false;inbox();});root.addView(follow);}
         if(hasIncoming())root.addView(shareBanner());
         else if(folder==1&&showBatteryCard())root.addView(batteryCard=batteryBanner());
-        searchRow=row();EditText search=input("Search conversations");search.setSingleLine(true);search.setText(query);searchRow.addView(clearable(search),new LinearLayout.LayoutParams(-1,-2));
+        searchRow=row();EditText search=input("Search conversations");search.setSingleLine(true);search.setText(query);searchField=search;
+        // A back arrow at its start closes the search (so does Back); the ✕ at its end empties it.
+        FrameLayout searchBox=(FrameLayout)clearable(search);search.setPaddingRelative(dp(48),search.getPaddingTop(),search.getPaddingEnd(),search.getPaddingBottom());
+        searchBox.addView(icon(R.drawable.ic_back,muted,"Close search",this::closeSearch),new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.START|Gravity.CENTER_VERTICAL));
+        searchRow.addView(searchBox,new LinearLayout.LayoutParams(-1,-2));
         searchRow.setVisibility(query.isEmpty()?View.GONE:View.VISIBLE);root.addView(searchRow);
         // Search filters: tap to add or remove; they work with or without words.
         searchChips=row();HorizontalScrollView chipScroll=new HorizontalScrollView(this);chipScroll.setHorizontalScrollBarEnabled(false);chipScroll.addView(searchChips);chipScroll.setPadding(0,dp(6),0,dp(2));
@@ -463,9 +468,10 @@ public class PairedActivity extends Activity {
         menuSheet("Needs a reply",java.util.Arrays.asList(choices),actions);}
     /** From the side panel's search: the inbox, with its search open and the keyboard up. */
     void openSearch(){if(bubble())return;if(!screen.equals("inbox"))inbox();
-        ui.postDelayed(()->{if(searchRow!=null&&searchRow.getVisibility()!=View.VISIBLE)toggleSearch();else if(searchRow!=null){EditText field=(EditText)((ViewGroup)searchRow.getChildAt(0)).getChildAt(0);field.requestFocus();getSystemService(InputMethodManager.class).showSoftInput(field,0);}},150);}
-    private void toggleSearch(){if(searchRow==null)return;boolean show=searchRow.getVisibility()!=View.VISIBLE;searchRow.setVisibility(show?View.VISIBLE:View.GONE);
-        EditText field=(EditText)((ViewGroup)searchRow.getChildAt(0)).getChildAt(0);if(show){field.requestFocus();getSystemService(InputMethodManager.class).showSoftInput(field,0);}else{field.setText("");hideKeyboard(field);}}
+        ui.postDelayed(()->{if(searchRow!=null&&searchRow.getVisibility()!=View.VISIBLE)toggleSearch();else if(searchRow!=null&&searchField!=null){EditText field=searchField;field.requestFocus();getSystemService(InputMethodManager.class).showSoftInput(field,0);}},150);}
+    private void closeSearch(){if(searchRow!=null&&searchRow.getVisibility()==View.VISIBLE)toggleSearch();}
+    private void toggleSearch(){if(searchRow==null||searchField==null)return;boolean show=searchRow.getVisibility()!=View.VISIBLE;searchRow.setVisibility(show?View.VISIBLE:View.GONE);
+        EditText field=searchField;if(show){field.requestFocus();getSystemService(InputMethodManager.class).showSoftInput(field,0);}else{field.setText("");hideKeyboard(field);}}
     /**
      * The inbox's ⋮ menu, as a sheet like a chat's: how many conversations and unread up top, the
      * other lists as tiles with their counts (the one you're in is highlighted; tap it to go back

@@ -1,3 +1,3 @@
-# Message Center 1.5.229
+# Message Center 1.5.230
 
-- Search no longer stalls while you type. Searching your messages ran in the background but held a lock the conversation list also needed, so each letter could freeze the screen until the search finished. Now the list waits for a short pause in typing before redrawing, an older search stops as soon as you type more, and the last results stay up until the new ones are ready instead of the list jumping.
+- Conversation search can be closed now: tap the back arrow at the start of the search box, or use Back. Either one clears what you typed and puts the list back. The ✕ at the end still just empties the box.
