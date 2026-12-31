@@ -1,7 +1,5 @@
-# Message Center 1.5.234
+# Message Center 1.5.235
 
-Recipe box:
-- Recipe links now show the dish's name, read from the recipe page itself (the name recipe sites give search engines), like "Sun Dried Tomato Chicken & Orzo". It's read once and kept with the recipe. Pages without one use their title, minus the site's name.
-- A recipe link's card shows the page's picture and its description instead of the bare address.
-- Reactions that quote a link (like "Liked “https://…”" from an iPhone) aren't counted as recipes any more, and ones already in your box come out.
-- Pages are only read for people in your contacts, the same as link previews in a chat.
+- Shared › Photos has "Download all photos": one tap gets every photo in that chat that isn't on your phone yet. Ones Google still has download straight away; older ones are asked of your phone, which sends them again. It runs in the background (leave the screen or the app), photos fill in as they land, and a notification says how it went. Tap it again to stop.
+- Downloaded photos stay full size on your phone for 30 days, then shrink to a small preview (tap one to get it full size again).
+- Videos aren't included, since they can be large: they still download when you tap them.

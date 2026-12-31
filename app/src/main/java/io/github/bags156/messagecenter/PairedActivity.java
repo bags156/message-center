@@ -185,6 +185,7 @@ public class PairedActivity extends Activity {
         if(state==null&&!bubble()&&!receiveTextLink(getIntent()))receiveShare(getIntent());
         if(state==null&&!bubble()&&"settings".equals(getIntent().getStringExtra("open")))openSettings();
         if(state==null&&!bubble()&&"recipes".equals(getIntent().getStringExtra("open")))recipeBoxScreen(getIntent().getStringExtra("recipe_chat"));
+        if(state==null&&!bubble()&&"shared".equals(getIntent().getStringExtra("open"))&&getIntent().getStringExtra("shared_chat")!=null){thread(getIntent().getStringExtra("shared_chat"));sharedScreen(0);}
         if(state==null&&MessagesWidget.NEW_CHAT.equals(getIntent().getAction()))newMessage();
         // Only a fresh launch from the pill opens Unread; when Android restores the app, you're put back where you were.
         if(state==null&&EdgePanel.OPEN.equals(getIntent().getAction()))openUnread();
@@ -193,7 +194,8 @@ public class PairedActivity extends Activity {
         if(new SessionVault(this).exists() && getSharedPreferences("paired",MODE_PRIVATE).getBoolean("enabled",true))PairedService.start(this);
     }
     /** A tapped notification (or bubble) delivers its chat here when this screen is already open. */
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(!bubble()&&"recipes".equals(intent.getStringExtra("open"))){recipeBoxScreen(intent.getStringExtra("recipe_chat"));return;}if(EdgePanel.OPEN.equals(intent.getAction())){openUnread();return;}if(EdgePanel.SEARCH.equals(intent.getAction())){openSearch();return;}if(!bubble()&&receiveTextLink(intent))return;if(!bubble()&&receiveShare(intent))return;if(MessagesWidget.NEW_CHAT.equals(intent.getAction())){if(login!=null)destroyLogin();inbox();newMessage();return;}String id=intent.getStringExtra("chat");if(id!=null&&!id.isEmpty()){if(login!=null)destroyLogin();thread(id);showFromIntent(intent);}}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(!bubble()&&"recipes".equals(intent.getStringExtra("open"))){recipeBoxScreen(intent.getStringExtra("recipe_chat"));return;}
+        if(!bubble()&&"shared".equals(intent.getStringExtra("open"))&&intent.getStringExtra("shared_chat")!=null){thread(intent.getStringExtra("shared_chat"));sharedScreen(0);return;}if(EdgePanel.OPEN.equals(intent.getAction())){openUnread();return;}if(EdgePanel.SEARCH.equals(intent.getAction())){openSearch();return;}if(!bubble()&&receiveTextLink(intent))return;if(!bubble()&&receiveShare(intent))return;if(MessagesWidget.NEW_CHAT.equals(intent.getAction())){if(login!=null)destroyLogin();inbox();newMessage();return;}String id=intent.getStringExtra("chat");if(id!=null&&!id.isEmpty()){if(login!=null)destroyLogin();thread(id);showFromIntent(intent);}}
     /** On screen (started), as opposed to resumed: a permission prompt over the chat doesn't count as leaving it. */
     private boolean started;
     @Override protected void onStart(){super.onStart();started=true;reportChatOnScreen();
@@ -4112,6 +4114,8 @@ public class PairedActivity extends Activity {
         // Link previews fetch the page, which tells its owner you looked: only where they're on and you know the people (as in the chat).
         boolean fetch=linkPreviewsOn()&&c!=null&&(PairedProtocol.allKnown(c)||s.wrote);
         if(sharedTab==3){drawSongs(s,c,fetch);return;}
+        if(sharedTab==0)photoGrabRow(s,c);
+        sharedTiles.clear();
         for(SharedItem it:list){String m=monthLabel(it.time);if(!m.equals(month)){month=m;items.addView(sectionLabel(m));line=null;}
             if(sharedTab==0){if(line==null||inRow==cols){line=row();LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=g;items.addView(line,lp);inRow=0;}
                 LinearLayout.LayoutParams tl=new LinearLayout.LayoutParams(tile,tile);if(inRow>0)tl.setMarginStart(g);line.addView(sharedTile(it,tile),tl);inRow++;}
@@ -4396,7 +4400,32 @@ public class PairedActivity extends Activity {
         ImageView img=new ImageView(this);img.setScaleType(ImageView.ScaleType.CENTER_CROP);box.addView(img,new FrameLayout.LayoutParams(-1,-1));
         if(video){TextView play=text("▶",16,Color.WHITE,false);play.setGravity(Gravity.CENTER);play.setBackground(oval(0x99000000));box.addView(play,new FrameLayout.LayoutParams(dp(36),dp(36),Gravity.CENTER));}
         box.setContentDescription((video?"Video":"Photo")+". Hold for more.");pressable(box);box.setOnClickListener(v->openMedia(media));box.setOnLongClickListener(v->{sharedMenu(it);return true;});
-        loadPreview(media,img,video,size,size);return box;}
+        loadPreview(media,img,video,size,size);sharedTiles.put(MediaCache.file(this,media,false).getName(),new Object[]{img,media,size});return box;}
+    // ---- Download all photos (PhotoGrab) ----
+    /** The Photos tab's tiles, by download name, so each fills in as its photo lands. */
+    private final Map<String,Object[]> sharedTiles=new HashMap<>();
+    private TextView photoGrabLine;private List<JSONObject> photoGrabList=new ArrayList<>();
+    /**
+     * Top of the Photos tab: download every photo here that isn't on the phone, in the background (asking your
+     * phone for ones Google doesn't have any more). They stay full size for 30 days, then as small previews.
+     */
+    private void photoGrabRow(Shared s,JSONObject c){photoGrabList=new ArrayList<>();for(SharedItem it:s.photos)if("image".equals(PairedProtocol.mediaKind(it.media)))photoGrabList.add(it.media);
+        if(photoGrabList.isEmpty())return;String id=chatId,name=c==null?"":PairedProtocol.title(c);LinearLayout group=menuGroup(items);
+        View r=menuDetailRow(group,R.drawable.ic_download,0xff3b82f6,"Download all photos"," ",false,()->{
+            if(PhotoGrab.busy(id)){PhotoGrab.stop();toast("Stopping\u2026");return;}
+            if(!PairedService.ready()){toast("Connect to Google Messages first.");return;}
+            if(!PhotoGrab.start(this,id,name,photoGrabList))toast("Still downloading another chat's photos.");});
+        photoGrabLine=(TextView)((ViewGroup)((ViewGroup)r).getChildAt(1)).getChildAt(1);watchPhotoGrab();drawPhotoGrab();gap(items,8);}
+    private void drawPhotoGrab(){if(photoGrabLine==null||!screen.equals("media")||sharedTab!=0)return;String id=chatId;
+        if(PhotoGrab.busy(id))photoGrabLine.setText("Downloading\u2026 "+PhotoGrab.got+" of "+PhotoGrab.total+(PhotoGrab.missed>0?" \u00b7 "+PhotoGrab.missed+" couldn\u2019t be got":"")+" \u00b7 tap to stop");
+        else{int missing=0;for(JSONObject m:photoGrabList)if(!PhotoGrab.here(this,m))missing++;
+            photoGrabLine.setText(missing==0?"All "+photoGrabList.size()+" are on this phone, kept full size for 30 days":missing+" of "+photoGrabList.size()+" aren\u2019t on this phone \u00b7 kept 30 days once downloaded");}}
+    private PhotoGrab.Watcher photoWatcher;
+    private void watchPhotoGrab(){PhotoGrab.watcher=photoWatcher=new PhotoGrab.Watcher(){
+        public boolean showing(String chat){return started&&screen.equals("media")&&chatId.equals(chat)&&!isFinishing();}
+        public void progress(){ui.post(()->drawPhotoGrab());}
+        public void landed(JSONObject media){ui.post(()->{Object[] t=sharedTiles.get(MediaCache.file(PairedActivity.this,media,false).getName());if(t!=null&&screen.equals("media")){int size=(Integer)t[2];loadPreview(media,(ImageView)t[0],false,size,size);}});}
+        public void done(String chat,int got,int missed){ui.post(()->{toast(PhotoGrab.summary(got,PhotoGrab.total));drawPhotoGrab();});}};}
     private View linkRow(SharedItem it,JSONObject c,boolean fetch){String url=it.url,host=ChatText.domain(url);LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(8),dp(10),dp(8),dp(10));pressable(r);
         FrameLayout icon=new FrameLayout(this);icon.setBackground(shape(surface,12));icon.setOutlineProvider(new ViewOutlineProvider(){@Override public void getOutline(View v,Outline o){o.setRoundRect(0,0,v.getWidth(),v.getHeight(),dp(12));}});icon.setClipToOutline(true);
         // Until there's a picture: a link (or a note, for a song), not the site's first letter ("O" for open.spotify.com).
@@ -6142,5 +6171,5 @@ public class PairedActivity extends Activity {
     private void pairing(){base("pair");header("Pair this phone",null);connection();String emoji=PairedService.emoji();shownEmoji=emoji;TextView symbol=text(emoji.isEmpty()?"…":emoji,72,ink,false);symbol.setGravity(Gravity.CENTER);root.addView(symbol);gap(root,16);
         note(root,"Open Google Messages → Device pairing and approve the matching emoji. Return here afterward.\n\nIf Google reports no device, check that Device pairing uses the same Google account you just signed into.");root.addView(button("Open Google Messages",true,this::openGoogle));gap(root,8);root.addView(button("Back to inbox",false,this::inbox));}
     void openGoogle(){Intent intent=getPackageManager().getLaunchIntentForPackage("com.google.android.apps.messaging");if(intent!=null)startActivity(intent);else toast("Google Messages is not installed.");}
-    @Override protected void onDestroy(){if(RecipeLook.watcher!=null&&RecipeLook.watcher==recipeWatcher)RecipeLook.watcher=null;translationEpoch.incrementAndGet();ui.removeCallbacks(autoVisibleTranslations);ui.removeCallbacks(translationRedraw);cancelOutgoingTranslation();stopInline();if(drafts!=null)drafts.prefs().unregisterOnSharedPreferenceChangeListener(draftChanged);destroyLogin();cancelRecording();stopAudio();decoder.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){if(RecipeLook.watcher!=null&&RecipeLook.watcher==recipeWatcher)RecipeLook.watcher=null;if(PhotoGrab.watcher!=null&&PhotoGrab.watcher==photoWatcher)PhotoGrab.watcher=null;translationEpoch.incrementAndGet();ui.removeCallbacks(autoVisibleTranslations);ui.removeCallbacks(translationRedraw);cancelOutgoingTranslation();stopInline();if(drafts!=null)drafts.prefs().unregisterOnSharedPreferenceChangeListener(draftChanged);destroyLogin();cancelRecording();stopAudio();decoder.shutdownNow();super.onDestroy();}
 }

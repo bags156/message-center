@@ -2206,6 +2206,26 @@ public final class OnDeviceSmoke extends Instrumentation {
         ctx.getSystemService(android.app.NotificationManager.class).cancel(0x7ec1);
         for(String p:new String[]{"recipes","recipes_removed"})ctx.getSharedPreferences(p,0).edit().clear().commit();
         runOnMainSync(()->{try{field("recipeBox").set(a,new RecipeBox(ctx));method("inbox").invoke(a);}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();}
+    /** "Download all photos": counts what's already here, gets the rest (or says it couldn't), and finishes in the background. */
+    private void checkPhotoGrab(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();String chat="grab-chat";long t=System.currentTimeMillis()*1000;
+        try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'grab-chat',name:'Rowan Check',type:'RCS',participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'p1',number:'+15557770555'},fullName:'Rowan Check'}]}"));
+            for(int k=0;k<2;k++)store.message(new JSONObject().put("messageID","grab-"+k).put("conversationID",chat).put("participantID","p1").put("timestamp",t+k)
+                .put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("actionMessageID","grab-part-"+k)
+                    .put("mediaContent",new JSONObject().put("mediaID","grab-media-"+k).put("mimeType","image/jpeg").put("mediaName","IMG_GRAB"+k+".jpg")))),0,true);}
+        java.util.List<JSONObject> media=new java.util.ArrayList<>();try(PairedStore store=new PairedStore(ctx)){for(int k=0;k<2;k++)media.addAll(PairedProtocol.media(store.message("grab-"+k)));}
+        check(media.size()==2,"The photo download check's photos weren't saved");
+        // One already on the phone; the other can't be got (no connection here), so it's counted as missed, not hung on.
+        java.io.File have=MediaCache.file(ctx,media.get(0),false);have.getParentFile().mkdirs();java.nio.file.Files.write(have.toPath(),new byte[]{(byte)0xff,(byte)0xd8,1,2,3});
+        ctx.getSystemService(android.app.NotificationManager.class).cancel(0x9a0b);
+        runOnMainSync(()->check(PhotoGrab.start(ctx,chat,"Rowan Check",media),"Downloading all photos didn't start"));
+        check(waitUntil(()->PhotoGrab.chat==null,10000),"Downloading all photos never finished");
+        check(PhotoGrab.total==2&&PhotoGrab.got==1&&PhotoGrab.missed==1,"Downloading all photos counted wrong: "+PhotoGrab.got+" got, "+PhotoGrab.missed+" missed of "+PhotoGrab.total);
+        boolean[] told={false};check(waitUntil(()->{for(android.service.notification.StatusBarNotification n:ctx.getSystemService(android.app.NotificationManager.class).getActiveNotifications())if(n.getId()==0x9a0b)told[0]=true;return told[0];},3000),"Finishing photo downloads away from the chat didn't say so in a notification");
+        ctx.getSystemService(android.app.NotificationManager.class).cancel(0x9a0b);
+        // The Photos tab offers it.
+        runOnMainSync(()->{try{method("thread",String.class).invoke(a,chat);method("sharedScreen",int.class).invoke(a,0);}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();
+        check(waitForText("Download all photos",3000,true),"The Photos tab doesn't offer to download all photos");shoot("shot-photo-grab");
+        have.delete();runOnMainSync(()->{try{method("inbox").invoke(a);}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();}
     /** Tapping an old message in search opens its chat at that message, not at the newest. */
     private void checkSearchJump(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();String chat="jump-far";int total=2000,target=40;
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'jump-far',name:'Jo Far',type:'RCS',participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'p1',number:'+15557770333'},fullName:'Jo Far'}]}"));
@@ -4105,6 +4125,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkLinkPreviewSteady((PairedActivity)activity);
         checkSearchJump((PairedActivity)activity);
         checkRecipeBox((PairedActivity)activity);
+        checkPhotoGrab((PairedActivity)activity);
         checkCustomTheme((PairedActivity)activity);
         checkUnreadCount((PairedActivity)activity);
         checkCallLines((PairedActivity)activity);
