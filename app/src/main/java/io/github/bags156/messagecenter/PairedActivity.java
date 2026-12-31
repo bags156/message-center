@@ -3919,11 +3919,24 @@ public class PairedActivity extends Activity {
     /** Its name: from its first line ("Bloody Basil"), the recipe page's title, or its first words. */
     private String recipeTitle(JSONObject m){String text=PairedProtocol.text(m),url=ChatText.firstUrl(text);
         if(!RecipePlan.written(text)&&!url.isEmpty()){String named=RecipePlan.title(text);if(!named.isEmpty())return named;
-            // A link: its page's title, unless that was cut short ("Sun dried tomato …") and its address says more.
-            JSONObject p=LinkPreviews.peekSaved(this,url);String page=p==null?"":p.optString("title").trim(),slug=RecipePlan.slugTitle(url);
+            // A link: the dish's name its page gives (read once and kept), else the page's title, else its address.
+            JSONObject e=recipeBox.entry(m.optString("messageID"));if(e!=null&&!e.optString("dish").isEmpty())return e.optString("dish");
+            JSONObject p=LinkPreviews.peekSaved(this,url);if(p!=null&&!p.optString("dish").isEmpty())return p.optString("dish");
+            String page=p==null?"":RecipePlan.dish(p.optString("title")),slug=RecipePlan.slugTitle(url);
             boolean cut=page.endsWith("...")||page.endsWith("\u2026");String whole=page.replaceAll("\\s*(\\.\\.\\.|\u2026)$","");
             if(!page.isEmpty()&&!(cut&&slug.length()>whole.length()))return page;if(!slug.isEmpty())return slug;return page.isEmpty()?ChatText.domain(url):page;}
         String t=RecipePlan.named(text)[0];return t.isEmpty()?"Recipe":t;}
+    private final Set<String> dishAsked=new HashSet<>();
+    private final Runnable recipesRedraw=()->{if(screen.equals("recipes")&&scroll!=null){int y=scroll.getScrollY();recipeBoxScreen(recipeChat);ScrollView sv=scroll;sv.post(()->sv.scrollTo(0,y));}};
+    /**
+     * Recipe links whose page hasn't been read yet: read now for the dish's name (once each, kept with the
+     * recipe). Only for people you know, as with link previews in a chat.
+     */
+    private void readDishes(List<JSONObject> list){if(!linkPreviewsOn())return;
+        for(JSONObject m:list){String id=m.optString("messageID"),text=PairedProtocol.text(m),url=ChatText.firstUrl(text);if(url.isEmpty()||RecipePlan.written(text))continue;
+            JSONObject e=recipeBox.entry(id);if(e==null||e.optBoolean("dishRead")||!dishAsked.add(id))continue;
+            JSONObject c=store.chat(m.optString("conversationID"));if(c==null||!PairedProtocol.allKnown(c))continue;
+            LinkPreviews.loadRecipe(this,url,p->{if(p.optBoolean("dishChecked"))recipeBox.setDish(id,p.optString("dish"));ui.removeCallbacks(recipesRedraw);ui.postDelayed(recipesRedraw,600);});}}
     /** A line of what's in it, under its name (without repeating the name). */
     private String recipeGlance(JSONObject m){String text=PairedProtocol.text(m),url=ChatText.firstUrl(text);
         if(!RecipePlan.written(text)&&!url.isEmpty())return ChatText.domain(url);
@@ -3953,7 +3966,8 @@ public class PairedActivity extends Activity {
                 TextView glance=text(recipeGlance(m),13,muted,false);glance.setMaxLines(2);glance.setEllipsize(TextUtils.TruncateAt.END);if(glance.length()>0)texts.addView(glance);
                 texts.addView(text(noteDate(PairedProtocol.time(m)),12,muted,false));r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
                 r.setContentDescription(title+", from "+e.getKey());pressable(r);r.setOnClickListener(v->recipeCard(m));r.setOnLongClickListener(v->{recipeCard(m);return true;});addSettingRow(card,r);}
-            gap(items,6);}}
+            gap(items,6);}
+        readDishes(list);}
     private TextView recipeLookLine;
     /** The line under "Look through…": what it does, or how far it's got (it runs in the background: RecipeLook). */
     private void drawRecipeLook(){if(recipeLookLine==null||!screen.equals("recipes"))return;String id=recipeChat;String t;
@@ -3981,6 +3995,13 @@ public class PairedActivity extends Activity {
         TextView name=text(title,22,ink,true);content.addView(name);
         TextView from=text("From "+recipeFrom(m)+" \u00b7 "+noteDate(PairedProtocol.time(m)),13,muted,false);from.setPadding(0,dp(2),0,dp(12));content.addView(from);
         String body=text;if(!RecipePlan.title(text).isEmpty()){int nl=text.indexOf('\n');body=nl<0?"":text.substring(nl+1).trim();}
+        if(!RecipePlan.written(text)&&!url.isEmpty()){
+            // A link: the page's picture and what it says about the dish, and any words sent with it (not the address).
+            body=text.replace(url,"").trim();JSONObject p=LinkPreviews.peekSaved(this,url);
+            if(p!=null&&!p.optString("image").isEmpty()){int w=getResources().getDisplayMetrics().widthPixels-dp(40),h=dp(180);ImageView pic=new ImageView(this);pic.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                pic.setBackground(shape(surface,16));pic.setClipToOutline(true);content.addView(pic,new LinearLayout.LayoutParams(-1,h));gap(content,10);File f=new File(p.optString("image"));
+                decoder.execute(()->{Bitmap bm=MediaCache.decodeToCover(f,w,h,false);pic.post(()->{if(bm!=null)pic.setImageBitmap(bm);else pic.setVisibility(View.GONE);});});}
+            String about=p==null?"":p.optString("description").trim();if(!about.isEmpty()){TextView d2=text(about,15,muted,false);d2.setPadding(dp(2),0,dp(2),dp(10));content.addView(d2);}}
         if(!body.isEmpty()){TextView words=text(body,16,ink,false);words.setTextIsSelectable(true);words.setLineSpacing(dp(3),1f);words.setPadding(dp(14),dp(12),dp(14),dp(12));words.setBackground(shape(surface,16));content.addView(words,new LinearLayout.LayoutParams(-1,-2));gap(content,10);}
         LinearLayout actions=menuGroup(content);
         if(!url.isEmpty())menuRow(actions,R.drawable.ic_open,0xff3b82f6,"Open the recipe",ChatText.domain(url),false,()->{d[0].dismiss();openLink(url);});

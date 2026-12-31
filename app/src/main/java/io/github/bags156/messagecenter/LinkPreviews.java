@@ -70,6 +70,22 @@ final class LinkPreviews {
         });
     }
 
+    /**
+     * A preview for the recipe box: fetched again if the one saved here is from before pages were read
+     * for their dish's name. The callback runs on the main thread, found or not.
+     */
+    static void loadRecipe(Context context, String url, Done done) {
+        synchronized (LinkPreviews.class) { if (!loading.add(url)) return; }
+        File dir = new File(context.getCacheDir(), "links-v2");
+        pool.execute(() -> {
+            JSONObject preview = cached(dir, url);
+            if (preview == null || !preview.optBoolean("dishChecked")) { preview = fetch(dir, url); save(dir, url, preview); }
+            JSONObject result = preview;
+            synchronized (LinkPreviews.class) { memory.put(url, result); loading.remove(url); }
+            main.post(() -> done.done(result));
+        });
+    }
+
     private static JSONObject cached(File dir, String url) {
         File f = new File(dir, MediaCache.hash(url) + ".json");
         if (!f.isFile() || System.currentTimeMillis() - f.lastModified() > WEEK) return null;
@@ -105,6 +121,8 @@ final class LinkPreviews {
             if (title.isEmpty()) { Matcher t = Pattern.compile("(?is)<title[^>]*>(.*?)</title>").matcher(html); if (t.find()) title = ChatText.clean(t.group(1)); }
             title = ChatText.previewTitle(title, site, finalUrl);
             out.put("title", limit(title, 140));
+            // A recipe page names its dish exactly for search engines: kept for the recipe box.
+            out.put("dish", limit(RecipePlan.recipeName(html), 140)).put("dishChecked", true);
             out.put("description", limit(first(meta, "og:description", "twitter:description", "description"), 200));
             out.put("site", siteFor(finalUrl, site));
             String image = first(meta, "og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src");
