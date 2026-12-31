@@ -3934,8 +3934,13 @@ public class PairedActivity extends Activity {
         header(oc==null?"Recipe box":"Recipes from "+PairedProtocol.title(oc),()->{if(recipeChat.isEmpty())inbox();else details();});
         scroll=new ScrollView(this);items=vertical();items.setPadding(dp(12),0,dp(12),dp(32));scroll.addView(items);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         List<JSONObject> list=recipeBox.all();if(!recipeChat.isEmpty())list.removeIf(m->!recipeChat.equals(m.optString("conversationID")));
-        if(list.isEmpty()){TextView e=text("Recipes people send you land here, under who sent them.\n\nLong-press any message and tap Save to recipe box to add one yourself.",15,muted,false);
-            e.setGravity(Gravity.CENTER);e.setPadding(dp(24),dp(48),dp(24),dp(24));items.addView(e);return;}
+        // Look again: everything on this phone, or (for one person) their whole conversation, loading what isn't here yet.
+        String lookFor=recipeChat;LinearLayout look=menuGroup(items);
+        View lookRow=menuDetailRow(look,R.drawable.ic_search,0xff3b82f6,lookFor.isEmpty()?"Look through all my messages":"Look through the whole conversation"," ",false,()->{if(lookFor.isEmpty())recipeRescan(null);else recipesWholeConversation(lookFor);});
+        recipeLookLine=(TextView)((ViewGroup)((ViewGroup)lookRow).getChildAt(1)).getChildAt(1);drawRecipeLook();gap(items,10);
+        if(list.isEmpty()){TextView e=text(oc==null?"Recipes people send you land here, under who sent them.\n\nLong-press any message and tap Save to recipe box to add one yourself."
+                :"No recipes from "+PairedProtocol.title(oc)+" yet.\n\nLong-press any message and tap Save to recipe box to add one yourself.",15,muted,false);
+            e.setGravity(Gravity.CENTER);e.setPadding(dp(24),dp(32),dp(24),dp(24));items.addView(e);return;}
         Map<String,List<JSONObject>> byPerson=new LinkedHashMap<>();for(JSONObject m:list)byPerson.computeIfAbsent(recipeFrom(m),k->new ArrayList<>()).add(m);
         boolean one=byPerson.size()==1&&oc!=null&&PairedProtocol.other(oc)!=null;
         for(Map.Entry<String,List<JSONObject>> e:byPerson.entrySet()){if(!one)items.addView(sectionLabel(e.getKey()));LinearLayout card=menuGroup(items);
@@ -3946,6 +3951,25 @@ public class PairedActivity extends Activity {
                 texts.addView(text(noteDate(PairedProtocol.time(m)),12,muted,false));r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
                 r.setContentDescription(title+", from "+e.getKey());pressable(r);r.setOnClickListener(v->recipeCard(m));r.setOnLongClickListener(v->{recipeCard(m);return true;});addSettingRow(card,r);}
             gap(items,6);}}
+    private TextView recipeLookLine;private boolean recipeLooking;
+    /** The line under "Look through…": what it does, or how far it's got. */
+    private void drawRecipeLook(){if(recipeLookLine==null||!screen.equals("recipes"))return;String id=recipeChat;String t;
+        if(historyLoading&&!id.isEmpty()&&historyChat.equals(id))t="Loading it from your phone\u2026 "+(historyPages==0?"":"about "+String.format(Locale.US,"%,d",historyPages*100)+" older messages so far ")+"\u00b7 tap to stop";
+        else if(recipeLooking)t="Looking\u2026";
+        else if(id.isEmpty())t="Everything on this phone";
+        else t=store.page("messages:"+id,false).isEmpty()?"All of it is on this phone":"Loads the rest from your phone first";
+        recipeLookLine.setText(t);recipeLookLine.setVisibility(View.VISIBLE);}
+    /** Looks through what's on this phone (one chat, or all) for recipes not in the box yet. */
+    private void recipeRescan(String onlyChat){if(recipeLooking)return;recipeLooking=true;drawRecipeLook();
+        decoder.execute(()->{int n;try{n=RecipeBox.scan(this,store,onlyChat);}catch(Exception e){n=-1;}int found=n;
+            ui.post(()->{recipeLooking=false;toast(found<0?"Couldn\u2019t look through your messages.":found==0?"No new recipes found":found==1?"Found 1 new recipe":"Found "+found+" new recipes");
+                if(screen.equals("recipes")){recipeBox=new RecipeBox(this);recipeBoxScreen(recipeChat);}});});}
+    /** One person: their whole conversation loaded from your phone (as Shared's "Load the whole conversation"), then looked through. */
+    private void recipesWholeConversation(String id){
+        if(historyLoading){if(historyChat.equals(id)){historyLoading=false;toast("Stopping\u2026");}else toast("Still loading another conversation.");return;}
+        if(store.page("messages:"+id,false).isEmpty()){recipeRescan(id);return;}
+        if(!PairedService.ready()){toast("Connect to Google Messages first.");return;}
+        historyLoading=true;historyChat=id;historyPages=0;drawRecipeLook();loadWholeHistory(id);}
     /** One recipe, all of it: its name, who sent it and when, the recipe (or its page), and what to do with it. */
     private void recipeCard(JSONObject m){Dialog[] d=new Dialog[1];LinearLayout content=vertical();content.setPadding(dp(8),0,dp(8),dp(4));
         String text=PairedProtocol.text(m),title=recipeTitle(m),url=ChatText.firstUrl(text);
@@ -4001,15 +4025,16 @@ public class PairedActivity extends Activity {
     /** In Details: the newest photos, then how many photos, links and files, each opening its list. */
     private void fillSharedSummary(LinearLayout box,Shared s){box.removeAllViews();gap(box,20);box.addView(text("Shared",14,muted,true));gap(box,6);
         int recipes=recipeBox.count(chatId);
-        if(s.photos.isEmpty()&&s.links.isEmpty()&&s.files.isEmpty()&&s.songs.isEmpty()&&recipes==0){TextView none=text("Nothing shared in the synced history yet.",15,muted,false);none.setPadding(dp(8),dp(8),dp(8),dp(8));box.addView(none);return;}
+        if(s.photos.isEmpty()&&s.links.isEmpty()&&s.files.isEmpty()&&s.songs.isEmpty()){TextView none=text("Nothing shared in the synced history yet.",15,muted,false);none.setPadding(dp(8),dp(8),dp(8),dp(8));box.addView(none);recipesRow(box,recipes);return;}
         if(!s.photos.isEmpty()){int cols=4,g=dp(4),tile=(getResources().getDisplayMetrics().widthPixels-dp(16)-g*(cols-1))/cols;LinearLayout strip=row();
             for(int i=0;i<Math.min(cols,s.photos.size());i++){LinearLayout.LayoutParams tl=new LinearLayout.LayoutParams(tile,tile);if(i>0)tl.setMarginStart(g);strip.addView(sharedTile(s.photos.get(i),tile),tl);}
             box.addView(strip);gap(box,4);}
         sharedRow(box,"Photos & videos",s.photos.size(),0);if(!s.songs.isEmpty())sharedRow(box,"Songs",s.songs.size(),3);
-        // Recipes from this chat: the recipe box, just theirs.
-        if(recipes>0){LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(8),dp(14),dp(8),dp(14));r.addView(text("Recipes",17,ink,false),new LinearLayout.LayoutParams(0,-2,1));
-            r.addView(text(recipes+"  \u203a",15,muted,false));r.setContentDescription("Recipes, "+recipes);pressable(r);String id=chatId;r.setOnClickListener(v->recipeBoxScreen(id));box.addView(r);}
+        recipesRow(box,recipes);
         sharedRow(box,"Links",s.links.size(),1);sharedRow(box,"Files",s.files.size(),2);}
+    /** Recipes from this chat: the recipe box, just theirs, always there (with "Look through the whole conversation" inside). */
+    private void recipesRow(LinearLayout box,int recipes){LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(8),dp(14),dp(8),dp(14));r.addView(text("Recipes",17,ink,false),new LinearLayout.LayoutParams(0,-2,1));
+        r.addView(text((recipes==0?"None yet":String.valueOf(recipes))+"  \u203a",15,muted,false));r.setContentDescription("Recipes, "+(recipes==0?"none yet":String.valueOf(recipes)));pressable(r);String id=chatId;r.setOnClickListener(v->recipeBoxScreen(id));box.addView(r);}
     private void sharedRow(LinearLayout box,String label,int count,int tab){LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(8),dp(14),dp(8),dp(14));
         r.addView(text(label,17,ink,false),new LinearLayout.LayoutParams(0,-2,1));r.addView(text(count==0?"None":count+"  ›",15,muted,false));
         r.setContentDescription(label+", "+count);if(count>0){pressable(r);r.setOnClickListener(v->sharedScreen(tab));}box.addView(r);}
@@ -4042,13 +4067,14 @@ public class PairedActivity extends Activity {
         String cursor=store.page("messages:"+id,false);if(cursor.isEmpty()){historyLoading=false;historyDone(id,"");return;}
         PairedService.loadMessages(id,cursor,(v,e)->{
             if(!e.isEmpty()){historyLoading=false;historyDone(id,"Couldn\u2019t load more from your phone. Try again in a moment; it carries on from where it stopped.");return;}
-            historyPages++;if(screen.equals("media")&&chatId.equals(id))drawHistoryLine(id);
+            historyPages++;if(screen.equals("media")&&chatId.equals(id))drawHistoryLine(id);else if(screen.equals("recipes"))drawRecipeLook();
             ui.postDelayed(()->loadWholeHistory(id),250);});}
     private void historyDone(String id,String problem){
         Diagnostics.note("Whole-conversation history: "+historyPages+" pages"+(problem.isEmpty()?"":", stopped by a problem"));
         if(!problem.isEmpty())toast(problem);
         else if(store.page("messages:"+id,false).isEmpty())toast("Loaded the whole conversation, as far back as your phone shares it.");
-        if(screen.equals("media")&&chatId.equals(id))sharedScreen(sharedTab);}
+        if(screen.equals("media")&&chatId.equals(id))sharedScreen(sharedTab);
+        else if(screen.equals("recipes")&&recipeChat.equals(id))recipeRescan(id);}
     private void drawSharedTabs(LinearLayout tabs,Shared s,JSONObject c){tabs.removeAllViews();String[] names={"Photos","Links","Files","Songs"};int[] counts={s.photos.size(),s.links.size(),s.files.size(),s.songs.size()};
         for(int k:new int[]{0,3,1,2}){if(k==3&&counts[3]==0&&sharedTab!=3)continue;int which=k;boolean on=k==sharedTab;TextView chip=text(names[k]+"  "+counts[k],14,on?onFab:ink,on);chip.setPadding(dp(14),dp(8),dp(14),dp(8));chip.setBackground(shape(on?fab:surface,18));
             chip.setContentDescription((k==0?"Photos and videos":names[k])+", "+counts[k]+(on?", selected":""));pressDim(chip);

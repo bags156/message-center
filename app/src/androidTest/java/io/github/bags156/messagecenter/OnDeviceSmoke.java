@@ -2175,6 +2175,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         // The box and one recipe, on screen.
         runOnMainSync(()->{try{field("recipeBox").set(a,new RecipeBox(ctx));method("recipeBoxScreen",String.class).invoke(a,"");}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();
         check(waitForText("Bloody Basil",3000,true)&&waitForText("Bea Check",1000,true),"The recipe box didn't show the recipe under who sent it");shoot("shot-recipe-box");
+        check(waitForText("Look through all my messages",1000,true),"The recipe box has no way to look through your messages again");
         runOnMainSync(()->{try{method("recipeCard",JSONObject.class).invoke(a,newer);}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();
         check(waitForText("Remove from recipe box",3000,true)&&waitUntil(()->showingPart("Shake and strain over ice"),2000),"A recipe's card didn't show the whole recipe");shoot("shot-recipe-card");
         closeTourDialogs(a);
@@ -2185,6 +2186,11 @@ public final class OnDeviceSmoke extends Instrumentation {
         for(String p:new String[]{"recipes","recipes_removed","recipes_meta"})ctx.getSharedPreferences(p,0).edit().clear().commit();
         try(PairedStore store=new PairedStore(ctx)){RecipeBox.scanOnce(ctx,store);}
         check(box.has("rb-new")&&!box.has("rb-old")&&!box.has("rb-mine"),"The look through the history didn't find the recipe (or found the wrong copies)");
+        // One person's recipes, and looking through their conversation again (it's all here, so no loading).
+        ctx.getSharedPreferences("recipes",0).edit().clear().commit();
+        runOnMainSync(()->{try{field("recipeBox").set(a,new RecipeBox(ctx));method("recipeBoxScreen",String.class).invoke(a,"recipe-chat");method("recipeRescan",String.class).invoke(a,"recipe-chat");}catch(Exception e){throw new RuntimeException(e);}});
+        check(waitUntil(()->new RecipeBox(ctx).has("rb-new"),5000),"Looking through one conversation didn't find its recipe again");
+        check(waitForText("Look through the whole conversation",3000,true)&&waitForText("Recipes from Bea Check",1000,true),"One person's recipes don't offer to look through their conversation");shoot("shot-recipe-person");
         for(String p:new String[]{"recipes","recipes_removed"})ctx.getSharedPreferences(p,0).edit().clear().commit();
         runOnMainSync(()->{try{field("recipeBox").set(a,new RecipeBox(ctx));method("inbox").invoke(a);}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();}
     /** Tapping an old message in search opens its chat at that message, not at the newest. */

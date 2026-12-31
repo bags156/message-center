@@ -89,13 +89,23 @@ final class RecipeBox {
     static void scanOnce(Context context, PairedStore store) {
         SharedPreferences meta = context.getSharedPreferences("recipes_meta", Context.MODE_PRIVATE);
         if (meta.getBoolean(SCANNED, false)) return;
+        scan(context, store, null);
+        meta.edit().putBoolean(SCANNED, true).apply();
+    }
+
+    /**
+     * Looks through the history on this phone (one chat's, or all of it) and keeps the recipes it hasn't
+     * yet; ones you removed stay out. How many it added. Off the main thread.
+     */
+    static int scan(Context context, PairedStore store, String onlyChat) {
         RecipeBox box = new RecipeBox(context);
         int[] found = {0};
         store.eachMatching(HINTS, m -> {
-            if (!PairedProtocol.outgoing(m) && RecipePlan.recipe(PairedProtocol.text(m)) && box.save(m, false)) found[0]++;
+            if ((onlyChat == null || onlyChat.equals(m.optString("conversationID"))) && !PairedProtocol.outgoing(m)
+                && RecipePlan.recipe(PairedProtocol.text(m)) && box.save(m, false)) found[0]++;
             return true;
         });
-        meta.edit().putBoolean(SCANNED, true).apply();
-        Diagnostics.note("Recipe box: looked through the history here, " + found[0] + " found");
+        Diagnostics.note("Recipe box: looked through " + (onlyChat == null ? "the history here" : "one conversation") + ", " + found[0] + " found");
+        return found[0];
     }
 }
