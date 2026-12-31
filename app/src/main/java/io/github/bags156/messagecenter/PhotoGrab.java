@@ -26,7 +26,7 @@ final class PhotoGrab {
     private static final int NOTIFICATION_ID = 0x9a0b;
     private static final int AT_ONCE = 2;
     /** How long to wait for the phone to send one it was asked for, checking every few seconds. */
-    private static final long PHONE_WAIT_MS = 90_000, CHECK_MS = 4_000;
+    private static final long PHONE_WAIT_MS = 120_000, CHECK_MS = 4_000;
     private static final Handler main = new Handler(Looper.getMainLooper());
 
     static volatile String chat;
@@ -37,17 +37,26 @@ final class PhotoGrab {
     private static final ArrayDeque<JSONObject> queue = new ArrayDeque<>();
     static volatile Watcher watcher;
 
+    /** Why ones weren't got, counted for the report (numbers only). */
+    private static int fromGoogle, fromPhone, refused, noAnswer, notOnPhone;
+
     static boolean busy(String id) { String now = chat; return now != null && now.equals(id); }
     static void stop() { stopping = true; }
 
-    /** Is this photo already on the phone, full size? */
-    static boolean here(Context context, JSONObject media) { return MediaCache.file(context, media, false).isFile(); }
+    /** A photo's place in its message: stays the same when your phone sends it again (its download name doesn't). */
+    static String key(JSONObject media) { return media.optString("_message") + ":" + media.optString("_part"); }
+
+    /** Is this photo on the phone, full size? Checked against its message as it is now (a copy from the phone downloads under a new name). */
+    static boolean here(Context context, JSONObject media) {
+        return MediaCache.file(context, media, false).isFile() || MediaCache.file(context, latest(context, media), false).isFile();
+    }
 
     /** Starts downloading these (photos only; ones already here are counted as done). False if it's busy. Main thread. */
     static boolean start(Context context, String id, String name, List<JSONObject> media) {
         if (chat != null) return false;
         Context app = context.getApplicationContext();
         chat = id; chatName = name == null ? "" : name; total = 0; got = 0; missed = 0; stopping = false; inFlight = 0; queue.clear();
+        fromGoogle = 0; fromPhone = 0; refused = 0; noAnswer = 0; notOnPhone = 0;
         for (JSONObject m : media) {
             if (!"image".equals(PairedProtocol.mediaKind(m))) continue;
             total++;
@@ -71,36 +80,54 @@ final class PhotoGrab {
         pump(app);
     }
 
-    /** One photo: download it if Google has it, else ask the phone and wait for it to come. */
+    /** One photo: download it if Google still has it, else ask the phone for it and wait for it to come. */
     private static void one(Context app, JSONObject media) {
-        if (here(app, media)) { finished(app, media, true); return; }
         JSONObject now = latest(app, media);
-        if (MediaCache.hasFull(now)) MediaCache.fetch(app, now, false, true, (file, error) -> { if (file != null) finished(app, now, true); else askPhone(app, now); });
+        if (MediaCache.file(app, now, false).isFile()) { finished(app, now, true); return; }
+        if (MediaCache.hasFull(now)) MediaCache.fetch(app, now, false, true, (file, error) -> {
+            if (file != null) { fromGoogle++; finished(app, now, true); } else askPhone(app, now);
+        });
         else askPhone(app, now);
     }
 
     private static void askPhone(Context app, JSONObject media) {
-        if (stopping || !PairedService.ready() || PairedService.missingOnPhone(app, media)) { finished(app, media, false); return; }
+        if (stopping || !PairedService.ready()) { noAnswer++; finished(app, media, false); return; }
+        if (PairedService.missingOnPhone(app, media)) { notOnPhone++; finished(app, media, false); return; }
+        String before = PairedProtocol.string(media, "mediaID");
         PairedService.requestFullMedia(media, true, (v, error) -> main.post(() -> {
-            if (!error.isEmpty()) finished(app, media, false); else waitForPhone(app, media, System.currentTimeMillis());
+            if (!error.isEmpty()) { refused++; finished(app, media, false); } else waitForPhone(app, media, before, System.currentTimeMillis(), 0);
         }));
     }
 
-    /** The phone said it would send it: when its message has the download details, download it. */
-    private static void waitForPhone(Context app, JSONObject media, long since) {
+    /**
+     * The phone said it would send it. Its copy comes as an update to the message, with new download
+     * details: download it then. Details that haven't changed are the old ones Google no longer has, so
+     * they're only tried again now and then (in case the phone's copy kept them).
+     */
+    private static void waitForPhone(Context app, JSONObject media, String before, long since, int checks) {
         main.postDelayed(() -> {
-            if (here(app, media)) { finished(app, media, true); return; }
             JSONObject now = latest(app, media);
-            if (MediaCache.hasFull(now)) { MediaCache.fetch(app, now, false, true, (file, error) -> finished(app, now, file != null)); return; }
-            if (stopping || System.currentTimeMillis() - since > PHONE_WAIT_MS) { finished(app, media, false); return; }
-            waitForPhone(app, media, since);
+            if (MediaCache.file(app, now, false).isFile()) { fromPhone++; finished(app, now, true); return; }
+            boolean changed = MediaCache.hasFull(now) && !PairedProtocol.string(now, "mediaID").equals(before);
+            if (changed || (MediaCache.hasFull(now) && checks > 0 && checks % 5 == 0)) {
+                MediaCache.fetch(app, now, false, true, (file, error) -> {
+                    if (file != null) { fromPhone++; finished(app, now, true); }
+                    else if (changed || stopping || System.currentTimeMillis() - since > PHONE_WAIT_MS) { noAnswer++; finished(app, now, false); }
+                    else waitForPhone(app, media, before, since, checks + 1);
+                });
+                return;
+            }
+            if (stopping || System.currentTimeMillis() - since > PHONE_WAIT_MS) { noAnswer++; finished(app, media, false); return; }
+            waitForPhone(app, media, before, since, checks + 1);
         }, CHECK_MS);
     }
 
     /** The attachment as its message has it now (the phone's copy updates the message). */
-    private static JSONObject latest(Context app, JSONObject media) {
-        try (PairedStore store = new PairedStore(app)) {
-            JSONObject m = store.message(media.optString("_message"));
+    private static PairedStore db;
+    static JSONObject latest(Context app, JSONObject media) {
+        try {
+            if (db == null) db = new PairedStore(app.getApplicationContext());
+            JSONObject m = db.message(media.optString("_message"));
             if (m != null) for (JSONObject a : PairedProtocol.media(m)) if (a.optString("_part").equals(media.optString("_part"))) return a;
         } catch (Exception ignored) {}
         return media;
@@ -113,7 +140,8 @@ final class PhotoGrab {
         if (id == null) return;
         int g = got, m = missed, t = total;
         chat = null;
-        Diagnostics.note("Photo downloads: " + g + " of " + t + " here, " + m + " couldn't be got" + (stopping ? " (stopped)" : ""));
+        Diagnostics.note("Photo downloads: " + g + " of " + t + " here (" + fromGoogle + " from Google, " + fromPhone + " sent by the phone); " + m + " not got ("
+            + refused + " the phone refused, " + noAnswer + " never came, " + notOnPhone + " not on the phone)" + (stopping ? "; stopped" : ""));
         Watcher w = watcher;
         if (w != null && w.showing(id)) w.done(id, g, m);
         else notifyDone(app, id, g, t);

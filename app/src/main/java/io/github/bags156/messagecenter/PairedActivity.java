@@ -4399,8 +4399,11 @@ public class PairedActivity extends Activity {
         box.setOutlineProvider(new ViewOutlineProvider(){@Override public void getOutline(View v,Outline o){o.setRoundRect(0,0,v.getWidth(),v.getHeight(),dp(8));}});box.setClipToOutline(true);
         ImageView img=new ImageView(this);img.setScaleType(ImageView.ScaleType.CENTER_CROP);box.addView(img,new FrameLayout.LayoutParams(-1,-1));
         if(video){TextView play=text("▶",16,Color.WHITE,false);play.setGravity(Gravity.CENTER);play.setBackground(oval(0x99000000));box.addView(play,new FrameLayout.LayoutParams(dp(36),dp(36),Gravity.CENTER));}
+        // What's happening with it, on the tile (asking your phone, couldn't load…), as in the chat, rather than a blank square.
+        TextView state=text("",11,Color.WHITE,false);state.setGravity(Gravity.CENTER);state.setMaxLines(3);state.setPadding(dp(6),dp(3),dp(6),dp(3));state.setBackground(shape(0x99000000,8));state.setVisibility(View.GONE);
+        FrameLayout.LayoutParams sl=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);sl.setMargins(dp(4),0,dp(4),dp(6));box.addView(state,sl);img.setTag(R.id.tile_state,state);
         box.setContentDescription((video?"Video":"Photo")+". Hold for more.");pressable(box);box.setOnClickListener(v->openMedia(media));box.setOnLongClickListener(v->{sharedMenu(it);return true;});
-        loadPreview(media,img,video,size,size);sharedTiles.put(MediaCache.file(this,media,false).getName(),new Object[]{img,media,size});return box;}
+        loadPreview(media,img,video,size,size);sharedTiles.put(PhotoGrab.key(media),new Object[]{img,media,size});return box;}
     // ---- Download all photos (PhotoGrab) ----
     /** The Photos tab's tiles, by download name, so each fills in as its photo lands. */
     private final Map<String,Object[]> sharedTiles=new HashMap<>();
@@ -4418,14 +4421,15 @@ public class PairedActivity extends Activity {
         photoGrabLine=(TextView)((ViewGroup)((ViewGroup)r).getChildAt(1)).getChildAt(1);watchPhotoGrab();drawPhotoGrab();gap(items,8);}
     private void drawPhotoGrab(){if(photoGrabLine==null||!screen.equals("media")||sharedTab!=0)return;String id=chatId;
         if(PhotoGrab.busy(id))photoGrabLine.setText("Downloading\u2026 "+PhotoGrab.got+" of "+PhotoGrab.total+(PhotoGrab.missed>0?" \u00b7 "+PhotoGrab.missed+" couldn\u2019t be got":"")+" \u00b7 tap to stop");
-        else{int missing=0;for(JSONObject m:photoGrabList)if(!PhotoGrab.here(this,m))missing++;
+        else{int missing=0;for(JSONObject m:photoGrabList)if(!MediaCache.file(this,m,false).isFile())missing++;
             photoGrabLine.setText(missing==0?"All "+photoGrabList.size()+" are on this phone, kept full size for 30 days":missing+" of "+photoGrabList.size()+" aren\u2019t on this phone \u00b7 kept 30 days once downloaded");}}
     private PhotoGrab.Watcher photoWatcher;
     private void watchPhotoGrab(){PhotoGrab.watcher=photoWatcher=new PhotoGrab.Watcher(){
         public boolean showing(String chat){return started&&screen.equals("media")&&chatId.equals(chat)&&!isFinishing();}
         public void progress(){ui.post(()->drawPhotoGrab());}
-        public void landed(JSONObject media){ui.post(()->{Object[] t=sharedTiles.get(MediaCache.file(PairedActivity.this,media,false).getName());if(t!=null&&screen.equals("media")){int size=(Integer)t[2];loadPreview(media,(ImageView)t[0],false,size,size);}});}
-        public void done(String chat,int got,int missed){ui.post(()->{toast(PhotoGrab.summary(got,PhotoGrab.total));drawPhotoGrab();});}};}
+        public void landed(JSONObject media){ui.post(()->{Object[] t=sharedTiles.get(PhotoGrab.key(media));if(t!=null&&screen.equals("media")){int size=(Integer)t[2];ImageView img=(ImageView)t[0];img.setTag(null);loadPreview(media,img,false,size,size);}});}
+        // Done: the Photos tab is drawn again from the messages as they are now (the phone's copies have new download names).
+        public void done(String chat,int got,int missed){ui.post(()->{toast(PhotoGrab.summary(got,PhotoGrab.total));if(screen.equals("media")&&sharedTab==0)sharedScreen(0);else drawPhotoGrab();});}};}
     private View linkRow(SharedItem it,JSONObject c,boolean fetch){String url=it.url,host=ChatText.domain(url);LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(8),dp(10),dp(8),dp(10));pressable(r);
         FrameLayout icon=new FrameLayout(this);icon.setBackground(shape(surface,12));icon.setOutlineProvider(new ViewOutlineProvider(){@Override public void getOutline(View v,Outline o){o.setRoundRect(0,0,v.getWidth(),v.getHeight(),dp(12));}});icon.setClipToOutline(true);
         // Until there's a picture: a link (or a note, for a song), not the site's first letter ("O" for open.spotify.com).
