@@ -4399,6 +4399,9 @@ public class PairedActivity extends Activity {
         box.setOutlineProvider(new ViewOutlineProvider(){@Override public void getOutline(View v,Outline o){o.setRoundRect(0,0,v.getWidth(),v.getHeight(),dp(8));}});box.setClipToOutline(true);
         ImageView img=new ImageView(this);img.setScaleType(ImageView.ScaleType.CENTER_CROP);box.addView(img,new FrameLayout.LayoutParams(-1,-1));
         if(video){TextView play=text("▶",16,Color.WHITE,false);play.setGravity(Gravity.CENTER);play.setBackground(oval(0x99000000));box.addView(play,new FrameLayout.LayoutParams(dp(36),dp(36),Gravity.CENTER));}
+        // What's happening with it, on the tile (asking your phone, couldn't load…), as in the chat, rather than a blank square.
+        TextView state=text("",11,Color.WHITE,false);state.setGravity(Gravity.CENTER);state.setMaxLines(3);state.setPadding(dp(6),dp(3),dp(6),dp(3));state.setBackground(shape(0x99000000,8));state.setVisibility(View.GONE);
+        FrameLayout.LayoutParams sl=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);sl.setMargins(dp(4),0,dp(4),dp(6));box.addView(state,sl);img.setTag(R.id.tile_state,state);
         box.setContentDescription((video?"Video":"Photo")+". Hold for more.");pressable(box);box.setOnClickListener(v->openMedia(media));box.setOnLongClickListener(v->{sharedMenu(it);return true;});
         loadPreview(media,img,video,size,size);sharedTiles.put(PhotoGrab.key(media),new Object[]{img,media,size});return box;}
     // ---- Download all photos (PhotoGrab) ----
