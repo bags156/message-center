@@ -76,6 +76,20 @@ final class RecipeBox {
         return out.size();
     }
 
+    /** A kept recipe's own record ("dish" once its page was read), or null. */
+    JSONObject entry(String messageID) {
+        String raw = prefs.getString(messageID, null);
+        try { return raw == null ? null : new JSONObject(raw); } catch (Exception e) { return null; }
+    }
+
+    /** The dish's name read from a recipe link's page ("" if it had none), kept so it's read once. */
+    synchronized void setDish(String messageID, String dish) {
+        JSONObject e = entry(messageID);
+        if (e == null) return;
+        try { e.put("dish", dish == null ? "" : dish).put("dishRead", true); } catch (Exception ignored) {}
+        prefs.edit().putString(messageID, e.toString()).apply();
+    }
+
     /** Takes it out, and remembers that, so it isn't found and added again. */
     synchronized void remove(String messageID) {
         prefs.edit().remove(messageID).apply();

@@ -55,8 +55,52 @@ final class RecipePlan {
         return path.matches(".*/recipes?(?:[/_-].*|$)") || path.matches(".*[/_-]recipe[/_-]?.*");
     }
 
-    /** Is this message a recipe (its words, or a recipe link in it)? */
-    static boolean recipe(String text) { return written(text) || link(ChatText.firstUrl(text == null ? "" : text)); }
+    /** Is this message a recipe (its words, or a recipe link in it)? A reaction quoting one ("Liked “…”") isn't. */
+    static boolean recipe(String text) {
+        if (text == null || ReactionParser.parse(text) != null) return false;
+        return written(text) || link(ChatText.firstUrl(text));
+    }
+
+    /**
+     * The dish's name a recipe page gives search engines (its schema.org Recipe "name", in the page's
+     * ld+json), or "". The most exact name there is: "Sun Dried Tomato Chicken Pasta", not the page title.
+     */
+    static String recipeName(String html) {
+        if (html == null) return "";
+        Matcher m = Pattern.compile("(?is)<script[^>]*type\\s*=\\s*[\"']application/ld\\+json[\"'][^>]*>(.*?)</script>").matcher(html);
+        while (m.find()) {
+            try {
+                String name = recipeIn(new org.json.JSONTokener(m.group(1).trim()).nextValue(), 0);
+                if (!name.isEmpty()) return ChatText.clean(name).replaceAll("\\s+", " ").trim();
+            } catch (Exception ignored) {}
+        }
+        return "";
+    }
+    private static String recipeIn(Object node, int depth) {
+        if (depth > 6 || node == null) return "";
+        if (node instanceof org.json.JSONArray) {
+            org.json.JSONArray a = (org.json.JSONArray) node;
+            for (int i = 0; i < a.length(); i++) { String n = recipeIn(a.opt(i), depth + 1); if (!n.isEmpty()) return n; }
+            return "";
+        }
+        if (!(node instanceof org.json.JSONObject)) return "";
+        org.json.JSONObject o = (org.json.JSONObject) node;
+        Object type = o.opt("@type");
+        boolean recipe = "Recipe".equals(type);
+        if (type instanceof org.json.JSONArray) for (int i = 0; i < ((org.json.JSONArray) type).length(); i++) if ("Recipe".equals(((org.json.JSONArray) type).opt(i))) recipe = true;
+        if (recipe && !o.optString("name").trim().isEmpty()) return o.optString("name").trim();
+        for (String key : new String[]{"@graph", "mainEntity", "mainEntityOfPage", "itemListElement"}) { String n = recipeIn(o.opt(key), depth + 1); if (!n.isEmpty()) return n; }
+        return "";
+    }
+
+    /** A page title made into a dish's name: the site's name after " | " or " – " dropped, and a trailing full stop. */
+    static String dish(String title) {
+        if (title == null) return "";
+        String t = title.trim();
+        String[] parts = t.split("\\s+[|–—·]\\s+|\\s+-\\s+");
+        if (parts.length > 1 && parts[0].trim().length() >= 3) t = parts[0].trim();
+        return t.replaceAll("[.!:\\s]+$", "").replaceAll("^[\"“]+|[\"”]+$", "").trim();
+    }
 
     /**
      * A name for it from its first line ("“Bloody Basil”" → Bloody Basil, a date in front dropped), or ""

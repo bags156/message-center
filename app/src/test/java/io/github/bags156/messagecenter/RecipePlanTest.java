@@ -63,6 +63,22 @@ public class RecipePlanTest {
         assertFalse(RecipePlan.same(COCKTAIL,MEXICORN));
         assertFalse(RecipePlan.same(MEXICORN,"3 cans of corn\n2 cups flour\n1 tbsp salt\nBake 20 min"));
     }
+    @Test public void aReactionQuotingARecipeIsNotOne() {
+        assertFalse(RecipePlan.recipe("Liked \u201chttps://www.halfbakedharvest.com/sun-dried-tomato-\u2026\u201d"));
+        assertFalse(RecipePlan.recipe("Loved \u201c" + COCKTAIL + "\u201d"));
+        assertTrue(RecipePlan.recipe("https://www.halfbakedharvest.com/sun-dried-tomato-chicken/"));
+    }
+    @Test public void dishNamesComeFromTheRecipePage() {
+        String yoast = "<html><head><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@graph\":[{\"@type\":\"WebPage\",\"name\":\"Page\"},"
+            + "{\"@type\":\"Recipe\",\"name\":\"Sun Dried Tomato Chicken &amp; Orzo\",\"author\":{\"@type\":\"Person\",\"name\":\"Tieghan\"}}]}</script></head></html>";
+        assertEquals("Sun Dried Tomato Chicken & Orzo", RecipePlan.recipeName(yoast));
+        assertEquals("Baked Feta Pasta", RecipePlan.recipeName("<script type='application/ld+json'>[{\"@type\":[\"Recipe\"],\"name\":\" Baked Feta Pasta \"}]</script>"));
+        assertEquals("", RecipePlan.recipeName("<script type=\"application/ld+json\">{\"@type\":\"Article\",\"name\":\"Not food\"}</script>"));
+        assertEquals("", RecipePlan.recipeName("<script type=\"application/ld+json\">{broken</script>"));
+        assertEquals("Jalapeño Cheddar Cornbread Biscuits", RecipePlan.dish("Jalapeño Cheddar Cornbread Biscuits. - Half Baked Harvest"));
+        assertEquals("Maple Glazed Doughnuts", RecipePlan.dish("Maple Glazed Doughnuts | Half Baked Harvest"));
+        assertEquals("Panzanella", RecipePlan.dish("Panzanella"));
+    }
     @Test public void theSameRecipeSentAgainMatches() {
         assertEquals(RecipePlan.sameKey(COCKTAIL), RecipePlan.sameKey("10.24.22 - " + COCKTAIL));
         assertNotEquals(RecipePlan.sameKey(COCKTAIL), RecipePlan.sameKey("Pancakes\n1 cup flour"));

@@ -2174,6 +2174,9 @@ public final class OnDeviceSmoke extends Instrumentation {
         JSONObject changed=said(chat,"rb-changed",false,t-172_800_000_000L,recipe.replace("- 0.5 oz simple syrup","- 0.75oz simple syrup (I used honey)"));
         try(PairedStore store=new PairedStore(ctx)){store.message(changed,0,true);}RecipeBox.arrived(ctx,changed);
         check(!box.has("rb-changed"),"An older, slightly changed copy of the same recipe went in the recipe box too");
+        JSONObject liked=said(chat,"rb-liked",false,t+5,"Liked \u201chttps://www.allrecipes.com/recipe/21014/good-old-\u2026\u201d");
+        try(PairedStore store=new PairedStore(ctx)){store.message(liked,0,true);}RecipeBox.arrived(ctx,liked);
+        check(!box.has("rb-liked"),"A reaction quoting a recipe link (\"Liked …\") went in the recipe box");
         check(!box.has("rb-mine")&&!box.has("rb-chat"),"Your own message or an everyday text went in the recipe box");
         // The box and one recipe, on screen.
         runOnMainSync(()->{try{field("recipeBox").set(a,new RecipeBox(ctx));method("recipeBoxScreen",String.class).invoke(a,"");}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();
