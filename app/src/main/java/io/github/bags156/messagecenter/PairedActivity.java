@@ -3918,7 +3918,7 @@ public class PairedActivity extends Activity {
     /** Its name: from its first line ("Bloody Basil"), the recipe page's title, or its first words. */
     private String recipeTitle(JSONObject m){String text=PairedProtocol.text(m),t=RecipePlan.title(text);if(!t.isEmpty())return t;
         String url=ChatText.firstUrl(text);if(!url.isEmpty()){JSONObject p=LinkPreviews.peekSaved(this,url);if(p!=null&&!p.optString("title").trim().isEmpty())return p.optString("title").trim();}
-        String first=text.trim().split("\n")[0].replaceFirst("(?i)https?://\S+","").trim();if(first.isEmpty())return url.isEmpty()?"Recipe":ChatText.domain(url);return first.length()>44?first.substring(0,43).trim()+"\u2026":first;}
+        String first=text.trim().split("\n")[0].replaceFirst("(?i)https?://\\S+","").trim();if(first.isEmpty())return url.isEmpty()?"Recipe":ChatText.domain(url);return first.length()>44?first.substring(0,43).trim()+"\u2026":first;}
     /** A line of what's in it, under its name. */
     private String recipeGlance(JSONObject m){String text=PairedProtocol.text(m),title=RecipePlan.title(text);String url=ChatText.firstUrl(text);
         if(!RecipePlan.written(text)&&!url.isEmpty())return ChatText.domain(url);
