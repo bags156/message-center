@@ -37,12 +37,12 @@ final class RecipeBox {
     synchronized boolean save(JSONObject message, boolean byHand) {
         String id = message.optString("messageID");
         if (id.isEmpty() || (!byHand && (has(id) || removed.contains(id)))) return false;
-        String chat = message.optString("conversationID"), key = RecipePlan.sameKey(PairedProtocol.text(message));
+        String text = PairedProtocol.text(message), chat = message.optString("conversationID"), key = RecipePlan.sameKey(text);
         long time = PairedProtocol.time(message);
         SharedPreferences.Editor edit = prefs.edit();
-        if (key.length() >= 20) for (JSONObject e : entries()) {
+        for (JSONObject e : entries()) {
             JSONObject m = e.optJSONObject("message");
-            if (m == null || !chat.equals(m.optString("conversationID")) || !key.equals(e.optString("key"))) continue;
+            if (m == null || id.equals(m.optString("messageID")) || !chat.equals(m.optString("conversationID")) || !RecipePlan.same(text, PairedProtocol.text(m))) continue;
             if (PairedProtocol.time(m) >= time && !byHand) return false;
             edit.remove(m.optString("messageID"));
         }
@@ -51,6 +51,29 @@ final class RecipeBox {
         edit.putString(id, entry.toString()).apply();
         if (byHand) removed.edit().remove(id).apply();
         return true;
+    }
+
+    /**
+     * Keeps the box tidy as the rules improve: older copies of the same recipe (sent again, or a little
+     * changed) come out, and so do found ones that don't look like recipes any more. Ones you added stay.
+     * How many came out.
+     */
+    synchronized int tidy() {
+        List<JSONObject> list = entries();
+        list.sort((a, b) -> Long.compare(PairedProtocol.time(b.optJSONObject("message")), PairedProtocol.time(a.optJSONObject("message"))));
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (int i = 0; i < list.size(); i++) {
+            JSONObject m = list.get(i).optJSONObject("message");
+            if (m == null || out.contains(m.optString("messageID"))) continue;
+            String text = PairedProtocol.text(m);
+            if (!list.get(i).optBoolean("byHand") && !RecipePlan.recipe(text)) { out.add(m.optString("messageID")); continue; }
+            for (int j = i + 1; j < list.size(); j++) {
+                JSONObject o = list.get(j).optJSONObject("message");
+                if (o != null && !list.get(j).optBoolean("byHand") && m.optString("conversationID").equals(o.optString("conversationID")) && RecipePlan.same(text, PairedProtocol.text(o))) out.add(o.optString("messageID"));
+            }
+        }
+        if (!out.isEmpty()) { SharedPreferences.Editor edit = prefs.edit(); for (String id : out) edit.remove(id); edit.apply(); }
+        return out.size();
     }
 
     /** Takes it out, and remembers that, so it isn't found and added again. */
@@ -99,6 +122,7 @@ final class RecipeBox {
      */
     static int scan(Context context, PairedStore store, String onlyChat) {
         RecipeBox box = new RecipeBox(context);
+        box.tidy();
         int[] found = {0};
         store.eachMatching(HINTS, m -> {
             if ((onlyChat == null || onlyChat.equals(m.optString("conversationID"))) && !PairedProtocol.outgoing(m)

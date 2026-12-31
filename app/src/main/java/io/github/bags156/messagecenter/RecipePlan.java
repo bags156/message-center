@@ -40,7 +40,9 @@ final class RecipePlan {
         int steps = 0;
         Matcher s = STEP.matcher(text);
         while (s.find()) steps++;
-        return (lines >= 3 && measured >= 2) || (amounts >= 3 && steps >= 1) || (lines >= 3 && measured >= 1 && steps >= 2);
+        boolean shaped = (lines >= 3 && measured >= 2) || (amounts >= 3 && steps >= 1) || (lines >= 3 && measured >= 1 && steps >= 2);
+        // A list where most lines have no amount and nothing gets cooked is a shopping list, not a recipe.
+        return shaped && !(steps == 0 && measured * 2 < lines);
     }
 
     /** A link to a recipe: a recipe site, or an address with "recipe" in its path. */
@@ -85,6 +87,67 @@ final class RecipePlan {
             return words.isEmpty() ? "" : Character.toUpperCase(words.charAt(0)) + words.substring(1);
         }
         return "";
+    }
+
+    private static final Pattern NAMED = Pattern.compile("(?i)^(.{1,40}?\\brecipes?\\b)[\\s:,\\-–—]*(?:is|was|=)?\\s*(.*)$");
+    /**
+     * What to call a written recipe, and what's left of it for a glance under the name: its own first-line
+     * name ("Bloody Basil"); "My V60 recipe" from "My V60 recipe is 20g coffee…"; its first ingredients
+     * ("Mexicorn & green chiles") when it starts with one; otherwise its first line.
+     */
+    static String[] named(String text) {
+        if (text == null) return new String[]{"", ""};
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        for (String line : text.split("\\n")) { String l = line.replaceAll("^[\\s\\-•*]+", "").replaceAll("(?i)https?://\\S+", "").trim(); if (!l.isEmpty()) lines.add(l); }
+        if (lines.isEmpty()) return new String[]{"", ""};
+        String title = title(text);
+        if (!title.isEmpty()) return new String[]{title, String.join("\n", lines.subList(1, lines.size()))};
+        String first = DATE_FIRST.matcher(lines.get(0)).replaceFirst("").trim();
+        Matcher n = NAMED.matcher(first);
+        if (n.matches() && n.group(1).split("\\s+").length <= 6) {
+            String name = n.group(1).trim();
+            String rest = n.group(2).trim();
+            java.util.List<String> more = new java.util.ArrayList<>();
+            if (!rest.isEmpty()) more.add(rest);
+            more.addAll(lines.subList(1, lines.size()));
+            return new String[]{Character.toUpperCase(name.charAt(0)) + name.substring(1), String.join("\n", more)};
+        }
+        if (AMOUNT.matcher(first).find()) {
+            java.util.List<String> names = new java.util.ArrayList<>();
+            for (String l : lines) {
+                if (!AMOUNT.matcher(l).find()) continue;
+                String item = AMOUNT.matcher(l).replaceAll(" ").replaceFirst("(?i)^\\s*(?:of|x)\\s+", "").replaceAll("[(,;].*$", "").replaceAll("[^\\p{L}\\p{N}' &-]", " ").replaceAll("\\s+", " ").trim();
+                if (item.length() >= 3) names.add(item);
+                if (names.size() == 2) break;
+            }
+            if (!names.isEmpty()) return new String[]{names.size() == 1 ? names.get(0) : names.get(0) + " & " + names.get(1), String.join("\n", lines)};
+        }
+        String shown = first.length() > 44 ? first.substring(0, 43).trim() + "…" : first;
+        return new String[]{shown, String.join("\n", lines.subList(1, lines.size()))};
+    }
+
+    /**
+     * The same recipe, sent again or a little changed: the same name, the same link, or most of the same
+     * lines. Kept once (the newest).
+     */
+    static boolean same(String a, String b) {
+        if (a == null || b == null) return false;
+        String ta = title(a), tb = title(b);
+        if (!ta.isEmpty() && ta.equalsIgnoreCase(tb)) return true;
+        String ua = ChatText.firstUrl(a), ub = ChatText.firstUrl(b);
+        if (!ua.isEmpty() && ua.equals(ub)) return true;
+        if (sameKey(a).equals(sameKey(b)) && sameKey(a).length() >= 20) return true;
+        java.util.Set<String> la = lineKeys(a), lb = lineKeys(b);
+        int small = Math.min(la.size(), lb.size());
+        if (small < 3) return false;
+        int both = 0;
+        for (String l : la) if (lb.contains(l)) both++;
+        return both * 10 >= small * 6;
+    }
+    private static java.util.Set<String> lineKeys(String text) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (String line : text.split("\\n")) { String k = DATE_FIRST.matcher(line).replaceFirst("").toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", ""); if (k.length() >= 3) out.add(k); }
+        return out;
     }
 
     /** The same recipe sent again (maybe with a date in front): compared by its letters and numbers. */

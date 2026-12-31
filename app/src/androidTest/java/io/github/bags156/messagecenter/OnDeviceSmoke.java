@@ -2171,6 +2171,9 @@ public final class OnDeviceSmoke extends Instrumentation {
         RecipeBox box=new RecipeBox(ctx);
         check(box.has("rb-new")&&box.has("rb-link"),"A recipe someone sent (written out, or a recipe link) didn't go in the recipe box");
         check(!box.has("rb-old"),"An older copy of the same recipe went in the recipe box too");
+        JSONObject changed=said(chat,"rb-changed",false,t-172_800_000_000L,recipe.replace("- 0.5 oz simple syrup","- 0.75oz simple syrup (I used honey)"));
+        try(PairedStore store=new PairedStore(ctx)){store.message(changed,0,true);}RecipeBox.arrived(ctx,changed);
+        check(!box.has("rb-changed"),"An older, slightly changed copy of the same recipe went in the recipe box too");
         check(!box.has("rb-mine")&&!box.has("rb-chat"),"Your own message or an everyday text went in the recipe box");
         // The box and one recipe, on screen.
         runOnMainSync(()->{try{field("recipeBox").set(a,new RecipeBox(ctx));method("recipeBoxScreen",String.class).invoke(a,"");}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();

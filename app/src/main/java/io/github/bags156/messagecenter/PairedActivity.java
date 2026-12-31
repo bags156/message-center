@@ -174,7 +174,7 @@ public class PairedActivity extends Activity {
     private static final long REDRAW_BURST_MS=80;private boolean drawnReady;
     private final Runnable refreshScreen=()->{if(screen.equals("inbox"))renderInbox();else if(screen.equals("chat")){renderMessages(false);markReadIfAllowed();updateTyping();}};
     @Override public void onCreate(Bundle state) {
-        super.onCreate(state);decoder.execute(()->HeardSongs.warm(this));Diagnostics.init(this);KeepAlive.schedule(this);HevcSandbox.init(this);GivenNames.init(this);drafts=new Drafts(this);drafts.prefs().registerOnSharedPreferenceChangeListener(draftChanged);store=new PairedStore(this);chatSettings=new ChatSettings(this);outbox=new Outbox(this);starred=new Starred(this);recipeBox=new RecipeBox(this);decoder.execute(()->{try{RecipeBox.scanOnce(this,store);}catch(Exception e){Diagnostics.note("Recipe box: the history couldn't be looked through: "+e.getClass().getSimpleName());}});pins=new ChatPins(this);Nicknames.load(this);
+        super.onCreate(state);decoder.execute(()->HeardSongs.warm(this));Diagnostics.init(this);KeepAlive.schedule(this);HevcSandbox.init(this);GivenNames.init(this);drafts=new Drafts(this);drafts.prefs().registerOnSharedPreferenceChangeListener(draftChanged);store=new PairedStore(this);chatSettings=new ChatSettings(this);outbox=new Outbox(this);starred=new Starred(this);recipeBox=new RecipeBox(this);decoder.execute(()->{try{recipeBox.tidy();RecipeBox.scanOnce(this,store);}catch(Exception e){Diagnostics.note("Recipe box: the history couldn't be looked through: "+e.getClass().getSimpleName());}});pins=new ChatPins(this);Nicknames.load(this);
         if(state!=null){unreadOnly=state.getBoolean("unread_only",false);String shot=state.getString("capture");if(shot!=null)pendingCapture=new File(shot);chatId=state.getString("chat","");replyId=state.getString("reply","");if(drafts.getOrDefault(chatId,"").isEmpty())drafts.put(chatId,state.getString("draft",""));}
         String target=getIntent().getStringExtra("chat");if(target!=null&&!target.isEmpty())chatId=target;
         // Android closed this screen in the background (or the theme changed): reopen the chat where you were reading.
@@ -3917,15 +3917,17 @@ public class PairedActivity extends Activity {
     private String recipeFrom(JSONObject m){JSONObject c=store.chat(m.optString("conversationID"));if(c==null)return "Someone";
         if(PairedProtocol.outgoing(m,c))return "You";return PairedProtocol.other(c)==null?senderName(m,c):PairedProtocol.title(c);}
     /** Its name: from its first line ("Bloody Basil"), the recipe page's title, or its first words. */
-    private String recipeTitle(JSONObject m){String text=PairedProtocol.text(m),t=RecipePlan.title(text);if(!t.isEmpty())return t;
-        String url=ChatText.firstUrl(text);if(!url.isEmpty()){JSONObject p=LinkPreviews.peekSaved(this,url);if(p!=null&&!p.optString("title").trim().isEmpty())return p.optString("title").trim();String slug=RecipePlan.slugTitle(url);if(!slug.isEmpty())return slug;}
-        String first=text.trim().split("\n")[0].replaceFirst("(?i)https?://\\S+","").trim();if(first.isEmpty())return url.isEmpty()?"Recipe":ChatText.domain(url);return first.length()>44?first.substring(0,43).trim()+"\u2026":first;}
-    /** A line of what's in it, under its name. */
-    private String recipeGlance(JSONObject m){String text=PairedProtocol.text(m),title=RecipePlan.title(text);String url=ChatText.firstUrl(text);
+    private String recipeTitle(JSONObject m){String text=PairedProtocol.text(m),url=ChatText.firstUrl(text);
+        if(!RecipePlan.written(text)&&!url.isEmpty()){String named=RecipePlan.title(text);if(!named.isEmpty())return named;
+            // A link: its page's title, unless that was cut short ("Sun dried tomato …") and its address says more.
+            JSONObject p=LinkPreviews.peekSaved(this,url);String page=p==null?"":p.optString("title").trim(),slug=RecipePlan.slugTitle(url);
+            boolean cut=page.endsWith("...")||page.endsWith("\u2026");String whole=page.replaceAll("\\s*(\\.\\.\\.|\u2026)$","");
+            if(!page.isEmpty()&&!(cut&&slug.length()>whole.length()))return page;if(!slug.isEmpty())return slug;return page.isEmpty()?ChatText.domain(url):page;}
+        String t=RecipePlan.named(text)[0];return t.isEmpty()?"Recipe":t;}
+    /** A line of what's in it, under its name (without repeating the name). */
+    private String recipeGlance(JSONObject m){String text=PairedProtocol.text(m),url=ChatText.firstUrl(text);
         if(!RecipePlan.written(text)&&!url.isEmpty())return ChatText.domain(url);
-        List<String> lines=new ArrayList<>();boolean skip=!title.isEmpty();
-        for(String line:text.split("\n")){String l=line.replaceAll("^[\\s\\-\u2022*]+","").trim();if(l.isEmpty())continue;if(skip){skip=false;continue;}lines.add(l);}
-        return String.join(" \u00b7 ",lines);}
+        return RecipePlan.named(text)[1].replace("\n"," \u00b7 ");}
     /**
      * The recipe box: recipes people sent you, under who sent them, newest first. {@code onlyChat} narrows
      * it to one chat (from its Details). Tap one for the whole recipe.
