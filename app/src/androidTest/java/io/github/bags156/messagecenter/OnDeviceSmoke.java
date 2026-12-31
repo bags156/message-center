@@ -2191,6 +2191,13 @@ public final class OnDeviceSmoke extends Instrumentation {
         runOnMainSync(()->{try{field("recipeBox").set(a,new RecipeBox(ctx));method("recipeBoxScreen",String.class).invoke(a,"recipe-chat");method("recipeRescan",String.class).invoke(a,"recipe-chat");}catch(Exception e){throw new RuntimeException(e);}});
         check(waitUntil(()->new RecipeBox(ctx).has("rb-new"),5000),"Looking through one conversation didn't find its recipe again");
         check(waitForText("Look through the whole conversation",3000,true)&&waitForText("Recipes from Bea Check",1000,true),"One person's recipes don't offer to look through their conversation");shoot("shot-recipe-person");
+        // It runs in the background: leave the recipe box and it still finishes, then says so in a notification.
+        check(waitUntil(()->RecipeLook.looking==null,5000),"The look through one conversation didn't finish");
+        ctx.getSharedPreferences("recipes",0).edit().clear().commit();ctx.getSystemService(android.app.NotificationManager.class).cancel(0x7ec1);
+        runOnMainSync(()->{try{check(RecipeLook.start(ctx,"recipe-chat"),"Looking for recipes didn't start");method("inbox").invoke(a);}catch(Exception e){throw new RuntimeException(e);}});
+        check(waitUntil(()->RecipeLook.looking==null&&new RecipeBox(ctx).has("rb-new"),8000),"Looking for recipes stopped when you left the recipe box");
+        boolean[] told={false};check(waitUntil(()->{for(android.service.notification.StatusBarNotification n:ctx.getSystemService(android.app.NotificationManager.class).getActiveNotifications())if(n.getId()==0x7ec1)told[0]=true;return told[0];},3000),"Finishing away from the recipe box didn't say what it found in a notification");
+        ctx.getSystemService(android.app.NotificationManager.class).cancel(0x7ec1);
         for(String p:new String[]{"recipes","recipes_removed"})ctx.getSharedPreferences(p,0).edit().clear().commit();
         runOnMainSync(()->{try{field("recipeBox").set(a,new RecipeBox(ctx));method("inbox").invoke(a);}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();}
     /** Tapping an old message in search opens its chat at that message, not at the newest. */

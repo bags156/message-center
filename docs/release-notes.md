@@ -1,5 +1,4 @@
-# Message Center 1.5.232
+# Message Center 1.5.233
 
 Recipe box:
-- "Look through all my messages" at the top of the recipe box goes back through everything on your phone for recipes it doesn't have yet. Anything you removed stays out.
-- Every chat's Details now has a Recipes row (even before there are any). It opens that person's recipes, with "Look through the whole conversation": it loads the rest of the conversation from your phone first (like Shared's "Load the whole conversation"), then finds the recipes in it. Tap again to stop loading.
+- Looking through your messages for recipes now runs in the background. Start it from the recipe box (or a person's Recipes in Details) and leave: it keeps going, loading a whole conversation from your phone if needed, and when it's done a notification says what it found. Tap it to open the recipe box. If you're still on the recipe box, it just updates there.

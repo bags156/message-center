@@ -184,6 +184,7 @@ public class PairedActivity extends Activity {
         else if(!chatId.isEmpty()){thread(chatId);showFromIntent(getIntent());}else if(state!=null&&"settings".equals(state.getString("screen"))&&!bubble()){pendingSettingsY=state.getInt("settings_y",0);settingsScreen.settingsPage=state.getString("settings_page","");settingsScreen.keepSettingsPage=true;settings();}else inbox();
         if(state==null&&!bubble()&&!receiveTextLink(getIntent()))receiveShare(getIntent());
         if(state==null&&!bubble()&&"settings".equals(getIntent().getStringExtra("open")))openSettings();
+        if(state==null&&!bubble()&&"recipes".equals(getIntent().getStringExtra("open")))recipeBoxScreen(getIntent().getStringExtra("recipe_chat"));
         if(state==null&&MessagesWidget.NEW_CHAT.equals(getIntent().getAction()))newMessage();
         // Only a fresh launch from the pill opens Unread; when Android restores the app, you're put back where you were.
         if(state==null&&EdgePanel.OPEN.equals(getIntent().getAction()))openUnread();
@@ -192,7 +193,7 @@ public class PairedActivity extends Activity {
         if(new SessionVault(this).exists() && getSharedPreferences("paired",MODE_PRIVATE).getBoolean("enabled",true))PairedService.start(this);
     }
     /** A tapped notification (or bubble) delivers its chat here when this screen is already open. */
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(EdgePanel.OPEN.equals(intent.getAction())){openUnread();return;}if(EdgePanel.SEARCH.equals(intent.getAction())){openSearch();return;}if(!bubble()&&receiveTextLink(intent))return;if(!bubble()&&receiveShare(intent))return;if(MessagesWidget.NEW_CHAT.equals(intent.getAction())){if(login!=null)destroyLogin();inbox();newMessage();return;}String id=intent.getStringExtra("chat");if(id!=null&&!id.isEmpty()){if(login!=null)destroyLogin();thread(id);showFromIntent(intent);}}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(!bubble()&&"recipes".equals(intent.getStringExtra("open"))){recipeBoxScreen(intent.getStringExtra("recipe_chat"));return;}if(EdgePanel.OPEN.equals(intent.getAction())){openUnread();return;}if(EdgePanel.SEARCH.equals(intent.getAction())){openSearch();return;}if(!bubble()&&receiveTextLink(intent))return;if(!bubble()&&receiveShare(intent))return;if(MessagesWidget.NEW_CHAT.equals(intent.getAction())){if(login!=null)destroyLogin();inbox();newMessage();return;}String id=intent.getStringExtra("chat");if(id!=null&&!id.isEmpty()){if(login!=null)destroyLogin();thread(id);showFromIntent(intent);}}
     /** On screen (started), as opposed to resumed: a permission prompt over the chat doesn't count as leaving it. */
     private boolean started;
     @Override protected void onStart(){super.onStart();started=true;reportChatOnScreen();
@@ -3937,7 +3938,7 @@ public class PairedActivity extends Activity {
         // Look again: everything on this phone, or (for one person) their whole conversation, loading what isn't here yet.
         String lookFor=recipeChat;LinearLayout look=menuGroup(items);
         View lookRow=menuDetailRow(look,R.drawable.ic_search,0xff3b82f6,lookFor.isEmpty()?"Look through all my messages":"Look through the whole conversation"," ",false,()->{if(lookFor.isEmpty())recipeRescan(null);else recipesWholeConversation(lookFor);});
-        recipeLookLine=(TextView)((ViewGroup)((ViewGroup)lookRow).getChildAt(1)).getChildAt(1);drawRecipeLook();gap(items,10);
+        recipeLookLine=(TextView)((ViewGroup)((ViewGroup)lookRow).getChildAt(1)).getChildAt(1);watchRecipeLook();drawRecipeLook();gap(items,10);
         if(list.isEmpty()){TextView e=text(oc==null?"Recipes people send you land here, under who sent them.\n\nLong-press any message and tap Save to recipe box to add one yourself."
                 :"No recipes from "+PairedProtocol.title(oc)+" yet.\n\nLong-press any message and tap Save to recipe box to add one yourself.",15,muted,false);
             e.setGravity(Gravity.CENTER);e.setPadding(dp(24),dp(32),dp(24),dp(24));items.addView(e);return;}
@@ -3951,25 +3952,27 @@ public class PairedActivity extends Activity {
                 texts.addView(text(noteDate(PairedProtocol.time(m)),12,muted,false));r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
                 r.setContentDescription(title+", from "+e.getKey());pressable(r);r.setOnClickListener(v->recipeCard(m));r.setOnLongClickListener(v->{recipeCard(m);return true;});addSettingRow(card,r);}
             gap(items,6);}}
-    private TextView recipeLookLine;private boolean recipeLooking;
-    /** The line under "Look through…": what it does, or how far it's got. */
+    private TextView recipeLookLine;
+    /** The line under "Look through…": what it does, or how far it's got (it runs in the background: RecipeLook). */
     private void drawRecipeLook(){if(recipeLookLine==null||!screen.equals("recipes"))return;String id=recipeChat;String t;
-        if(historyLoading&&!id.isEmpty()&&historyChat.equals(id))t="Loading it from your phone\u2026 "+(historyPages==0?"":"about "+String.format(Locale.US,"%,d",historyPages*100)+" older messages so far ")+"\u00b7 tap to stop";
-        else if(recipeLooking)t="Looking\u2026";
+        if(RecipeLook.busy(id)&&RecipeLook.loading)t="Loading it from your phone\u2026 "+(RecipeLook.pages==0?"":"about "+String.format(Locale.US,"%,d",RecipeLook.pages*100)+" older messages so far ")+"\u00b7 tap to stop";
+        else if(RecipeLook.busy(id))t="Looking\u2026 you can leave this screen";
         else if(id.isEmpty())t="Everything on this phone";
         else t=store.page("messages:"+id,false).isEmpty()?"All of it is on this phone":"Loads the rest from your phone first";
         recipeLookLine.setText(t);recipeLookLine.setVisibility(View.VISIBLE);}
-    /** Looks through what's on this phone (one chat, or all) for recipes not in the box yet. */
-    private void recipeRescan(String onlyChat){if(recipeLooking)return;recipeLooking=true;drawRecipeLook();
-        decoder.execute(()->{int n;try{n=RecipeBox.scan(this,store,onlyChat);}catch(Exception e){n=-1;}int found=n;
-            ui.post(()->{recipeLooking=false;toast(found<0?"Couldn\u2019t look through your messages.":found==0?"No new recipes found":found==1?"Found 1 new recipe":"Found "+found+" new recipes");
-                if(screen.equals("recipes")){recipeBox=new RecipeBox(this);recipeBoxScreen(recipeChat);}});});}
-    /** One person: their whole conversation loaded from your phone (as Shared's "Load the whole conversation"), then looked through. */
+    /** Looks through what's on this phone (one chat, or all) for recipes, in the background. */
+    private void recipeRescan(String onlyChat){if(!RecipeLook.start(this,onlyChat))toast("Already looking through your messages.");}
+    /** One person: their whole conversation loaded from your phone first, then looked through; tap again to stop loading. */
     private void recipesWholeConversation(String id){
-        if(historyLoading){if(historyChat.equals(id)){historyLoading=false;toast("Stopping\u2026");}else toast("Still loading another conversation.");return;}
-        if(store.page("messages:"+id,false).isEmpty()){recipeRescan(id);return;}
-        if(!PairedService.ready()){toast("Connect to Google Messages first.");return;}
-        historyLoading=true;historyChat=id;historyPages=0;drawRecipeLook();loadWholeHistory(id);}
+        if(RecipeLook.busy(id)){if(RecipeLook.loading){RecipeLook.stop();toast("Stopping\u2026 what's loaded is still looked through.");}return;}
+        if(!store.page("messages:"+id,false).isEmpty()&&!PairedService.ready()){toast("Connect to Google Messages first.");return;}
+        if(!RecipeLook.start(this,id))toast("Still looking through other messages.");}
+    /** While the recipe box is on screen, it follows the look-through and shows what it found. */
+    private RecipeLook.Watcher recipeWatcher;
+    private void watchRecipeLook(){RecipeLook.watcher=recipeWatcher=new RecipeLook.Watcher(){
+        public boolean showing(){return started&&screen.equals("recipes")&&!isFinishing();}
+        public void changed(){drawRecipeLook();}
+        public void done(int found){toast(RecipeLook.summary(found));if(screen.equals("recipes")){recipeBox=new RecipeBox(PairedActivity.this);recipeBoxScreen(recipeChat);}}};}
     /** One recipe, all of it: its name, who sent it and when, the recipe (or its page), and what to do with it. */
     private void recipeCard(JSONObject m){Dialog[] d=new Dialog[1];LinearLayout content=vertical();content.setPadding(dp(8),0,dp(8),dp(4));
         String text=PairedProtocol.text(m),title=recipeTitle(m),url=ChatText.firstUrl(text);
@@ -4067,14 +4070,13 @@ public class PairedActivity extends Activity {
         String cursor=store.page("messages:"+id,false);if(cursor.isEmpty()){historyLoading=false;historyDone(id,"");return;}
         PairedService.loadMessages(id,cursor,(v,e)->{
             if(!e.isEmpty()){historyLoading=false;historyDone(id,"Couldn\u2019t load more from your phone. Try again in a moment; it carries on from where it stopped.");return;}
-            historyPages++;if(screen.equals("media")&&chatId.equals(id))drawHistoryLine(id);else if(screen.equals("recipes"))drawRecipeLook();
+            historyPages++;if(screen.equals("media")&&chatId.equals(id))drawHistoryLine(id);
             ui.postDelayed(()->loadWholeHistory(id),250);});}
     private void historyDone(String id,String problem){
         Diagnostics.note("Whole-conversation history: "+historyPages+" pages"+(problem.isEmpty()?"":", stopped by a problem"));
         if(!problem.isEmpty())toast(problem);
         else if(store.page("messages:"+id,false).isEmpty())toast("Loaded the whole conversation, as far back as your phone shares it.");
-        if(screen.equals("media")&&chatId.equals(id))sharedScreen(sharedTab);
-        else if(screen.equals("recipes")&&recipeChat.equals(id))recipeRescan(id);}
+        if(screen.equals("media")&&chatId.equals(id))sharedScreen(sharedTab);}
     private void drawSharedTabs(LinearLayout tabs,Shared s,JSONObject c){tabs.removeAllViews();String[] names={"Photos","Links","Files","Songs"};int[] counts={s.photos.size(),s.links.size(),s.files.size(),s.songs.size()};
         for(int k:new int[]{0,3,1,2}){if(k==3&&counts[3]==0&&sharedTab!=3)continue;int which=k;boolean on=k==sharedTab;TextView chip=text(names[k]+"  "+counts[k],14,on?onFab:ink,on);chip.setPadding(dp(14),dp(8),dp(14),dp(8));chip.setBackground(shape(on?fab:surface,18));
             chip.setContentDescription((k==0?"Photos and videos":names[k])+", "+counts[k]+(on?", selected":""));pressDim(chip);
@@ -6117,5 +6119,5 @@ public class PairedActivity extends Activity {
     private void pairing(){base("pair");header("Pair this phone",null);connection();String emoji=PairedService.emoji();shownEmoji=emoji;TextView symbol=text(emoji.isEmpty()?"…":emoji,72,ink,false);symbol.setGravity(Gravity.CENTER);root.addView(symbol);gap(root,16);
         note(root,"Open Google Messages → Device pairing and approve the matching emoji. Return here afterward.\n\nIf Google reports no device, check that Device pairing uses the same Google account you just signed into.");root.addView(button("Open Google Messages",true,this::openGoogle));gap(root,8);root.addView(button("Back to inbox",false,this::inbox));}
     void openGoogle(){Intent intent=getPackageManager().getLaunchIntentForPackage("com.google.android.apps.messaging");if(intent!=null)startActivity(intent);else toast("Google Messages is not installed.");}
-    @Override protected void onDestroy(){translationEpoch.incrementAndGet();ui.removeCallbacks(autoVisibleTranslations);ui.removeCallbacks(translationRedraw);cancelOutgoingTranslation();stopInline();if(drafts!=null)drafts.prefs().unregisterOnSharedPreferenceChangeListener(draftChanged);destroyLogin();cancelRecording();stopAudio();decoder.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){if(RecipeLook.watcher!=null&&RecipeLook.watcher==recipeWatcher)RecipeLook.watcher=null;translationEpoch.incrementAndGet();ui.removeCallbacks(autoVisibleTranslations);ui.removeCallbacks(translationRedraw);cancelOutgoingTranslation();stopInline();if(drafts!=null)drafts.prefs().unregisterOnSharedPreferenceChangeListener(draftChanged);destroyLogin();cancelRecording();stopAudio();decoder.shutdownNow();super.onDestroy();}
 }
