@@ -73,6 +73,20 @@ final class RecipePlan {
         return "";
     }
 
+    /** A name from a recipe page's address, before its preview is in: ".../good-old-fashioned-pancakes/" → Good old fashioned pancakes. */
+    static String slugTitle(String url) {
+        if (url == null) return "";
+        String path = url.replaceFirst("^[a-zA-Z]+://[^/]+", "").replaceFirst("[?#].*$", "");
+        String[] parts = path.split("/");
+        for (int i = parts.length - 1; i >= 0; i--) {
+            String p = parts[i].replaceFirst("\\.(?:html?|php|aspx?)$", "").replaceFirst("^\\d+-", "");
+            if (p.replaceAll("[^A-Za-z]", "").length() < 4 || p.matches("(?i)recipes?")) continue;
+            String words = p.replaceAll("[-_+]+", " ").replaceAll("\\s+", " ").trim();
+            return words.isEmpty() ? "" : Character.toUpperCase(words.charAt(0)) + words.substring(1);
+        }
+        return "";
+    }
+
     /** The same recipe sent again (maybe with a date in front): compared by its letters and numbers. */
     static String sameKey(String text) {
         if (text == null) return "";

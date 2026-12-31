@@ -36,6 +36,12 @@ public class RecipePlanTest {
         assertEquals("", RecipePlan.title("2oz bourbon, 1oz lemon, shake"));
         assertEquals("", RecipePlan.title("Here's that drink I was telling you about last week.\n2oz gin"));
     }
+    @Test public void linkNamesComeFromTheAddress() {
+        assertEquals("Good old fashioned pancakes", RecipePlan.slugTitle("https://www.allrecipes.com/recipe/21014/good-old-fashioned-pancakes/"));
+        assertEquals("Panzanella", RecipePlan.slugTitle("https://cooking.nytimes.com/recipes/1017518-panzanella"));
+        assertEquals("Easy lasagna recipe", RecipePlan.slugTitle("https://someblog.com/2024/05/easy-lasagna-recipe.html"));
+        assertEquals("", RecipePlan.slugTitle("https://example.com/recipes/123"));
+    }
     @Test public void theSameRecipeSentAgainMatches() {
         assertEquals(RecipePlan.sameKey(COCKTAIL), RecipePlan.sameKey("10.24.22 - " + COCKTAIL));
         assertNotEquals(RecipePlan.sameKey(COCKTAIL), RecipePlan.sameKey("Pancakes\n1 cup flour"));

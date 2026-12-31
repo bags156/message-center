@@ -667,6 +667,11 @@ public final class OnDeviceSmoke extends Instrumentation {
         android.view.accessibility.AccessibilityNodeInfo active=getUiAutomation().getRootInActiveWindow();if(active!=null)roots.add(active);
         for(android.view.accessibility.AccessibilityWindowInfo w:getUiAutomation().getWindows()){android.view.accessibility.AccessibilityNodeInfo r=w.getRoot();if(r!=null)roots.add(r);}
         for(android.view.accessibility.AccessibilityNodeInfo r:roots)for(android.view.accessibility.AccessibilityNodeInfo n:r.findAccessibilityNodeInfosByText(text))if(n.getText()!=null&&text.contentEquals(n.getText())&&n.isVisibleToUser())return n;return null;}
+    /** Some text shown inside a longer piece of text on screen (onScreen wants the whole of it). */
+    private boolean showingPart(String part){java.util.List<android.view.accessibility.AccessibilityNodeInfo> roots=new java.util.ArrayList<>();
+        android.view.accessibility.AccessibilityNodeInfo active=getUiAutomation().getRootInActiveWindow();if(active!=null)roots.add(active);
+        for(android.view.accessibility.AccessibilityWindowInfo w:getUiAutomation().getWindows()){android.view.accessibility.AccessibilityNodeInfo r=w.getRoot();if(r!=null)roots.add(r);}
+        for(android.view.accessibility.AccessibilityNodeInfo r:roots)for(android.view.accessibility.AccessibilityNodeInfo n:r.findAccessibilityNodeInfosByText(part))if(n.getText()!=null&&n.getText().toString().contains(part)&&n.isVisibleToUser())return true;return false;}
     /** Waits (off the main thread, which answers these questions) for text to be on screen, or to be gone. */
     private boolean waitForText(String text,long ms,boolean there)throws Exception{long until=android.os.SystemClock.uptimeMillis()+ms;
         do{if((onScreen(text)!=null)==there)return true;Thread.sleep(150);}while(android.os.SystemClock.uptimeMillis()<until);return false;}
@@ -2171,7 +2176,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         runOnMainSync(()->{try{field("recipeBox").set(a,new RecipeBox(ctx));method("recipeBoxScreen",String.class).invoke(a,"");}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();
         check(waitForText("Bloody Basil",3000,true)&&waitForText("Bea Check",1000,true),"The recipe box didn't show the recipe under who sent it");shoot("shot-recipe-box");
         runOnMainSync(()->{try{method("recipeCard",JSONObject.class).invoke(a,newer);}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();
-        check(waitForText("Shake and strain over ice",3000,true)&&waitForText("Remove from recipe box",1000,true),"A recipe's card didn't show the whole recipe");shoot("shot-recipe-card");
+        check(waitForText("Remove from recipe box",3000,true)&&waitUntil(()->showingPart("Shake and strain over ice"),2000),"A recipe's card didn't show the whole recipe");shoot("shot-recipe-card");
         closeTourDialogs(a);
         // Taken out stays out when it's seen again; saving it by hand brings it back.
         box.remove("rb-new");RecipeBox.arrived(ctx,newer);check(!box.has("rb-new"),"A recipe you removed came back by itself");
