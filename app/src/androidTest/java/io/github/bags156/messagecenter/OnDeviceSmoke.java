@@ -2149,6 +2149,39 @@ public final class OnDeviceSmoke extends Instrumentation {
      * restart, with nothing in memory, the card is in the very first frame at its final height, room
      * kept for its picture; a redraw (a new message, a receipt) puts the picture straight back.
      */
+    private static JSONObject said(String chat,String id,boolean mine,long time,String words)throws Exception{
+        return new JSONObject().put("messageID",id).put("conversationID",chat).put("participantID",mine?"me":"p1").put("timestamp",time)
+            .put("messageStatus",new JSONObject().put("status",mine?"OUTGOING_DELIVERED":"INCOMING_COMPLETE"))
+            .put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",words))));}
+    /** Recipes someone sends land in the recipe box (once, newest copy), yours and everyday texts don't, and taking one out sticks. */
+    private void checkRecipeBox(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();String chat="recipe-chat";
+        for(String p:new String[]{"recipes","recipes_removed","recipes_meta"})ctx.getSharedPreferences(p,0).edit().clear().commit();
+        String recipe="\u201cBloody Basil\u201d\n- 2 basil leaves & 1 small blood orange peel > muddled\n- 1.5oz blood orange juice\n- 2oz gin\n- 0.5 oz simple syrup\nShake and strain over ice";
+        long t=System.currentTimeMillis()*1000;
+        JSONObject older=said(chat,"rb-old",false,t-86_400_000_000L,"10.24.22 - "+recipe),newer=said(chat,"rb-new",false,t,recipe),mine=said(chat,"rb-mine",true,t+1,recipe+"\n(my version)"),
+            chatter=said(chat,"rb-chat",false,t+2,"I need like 3 cups of coffee today"),link=said(chat,"rb-link",false,t+3,"https://www.allrecipes.com/recipe/21014/good-old-fashioned-pancakes/");
+        try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'recipe-chat',name:'Bea Check',type:'RCS',participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'p1',number:'+15557770444'},fullName:'Bea Check'}]}"));
+            for(JSONObject m:new JSONObject[]{newer,older,mine,chatter,link})store.message(m,0,true);}
+        for(JSONObject m:new JSONObject[]{newer,older,mine,chatter,link})RecipeBox.arrived(ctx,m);
+        RecipeBox box=new RecipeBox(ctx);
+        check(box.has("rb-new")&&box.has("rb-link"),"A recipe someone sent (written out, or a recipe link) didn't go in the recipe box");
+        check(!box.has("rb-old"),"An older copy of the same recipe went in the recipe box too");
+        check(!box.has("rb-mine")&&!box.has("rb-chat"),"Your own message or an everyday text went in the recipe box");
+        // The box and one recipe, on screen.
+        runOnMainSync(()->{try{field("recipeBox").set(a,new RecipeBox(ctx));method("recipeBoxScreen",String.class).invoke(a,"");}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();
+        check(waitForText("Bloody Basil",3000,true)&&waitForText("Bea Check",1000,true),"The recipe box didn't show the recipe under who sent it");shoot("shot-recipe-box");
+        runOnMainSync(()->{try{method("recipeCard",JSONObject.class).invoke(a,newer);}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();
+        check(waitForText("Shake and strain over ice",3000,true)&&waitForText("Remove from recipe box",1000,true),"A recipe's card didn't show the whole recipe");shoot("shot-recipe-card");
+        closeTourDialogs(a);
+        // Taken out stays out when it's seen again; saving it by hand brings it back.
+        box.remove("rb-new");RecipeBox.arrived(ctx,newer);check(!box.has("rb-new"),"A recipe you removed came back by itself");
+        box.save(newer,true);check(box.has("rb-new"),"Saving a recipe by hand didn't keep it");
+        // The one-time look through the history finds it too.
+        for(String p:new String[]{"recipes","recipes_removed","recipes_meta"})ctx.getSharedPreferences(p,0).edit().clear().commit();
+        try(PairedStore store=new PairedStore(ctx)){RecipeBox.scanOnce(ctx,store);}
+        check(box.has("rb-new")&&!box.has("rb-old")&&!box.has("rb-mine"),"The look through the history didn't find the recipe (or found the wrong copies)");
+        for(String p:new String[]{"recipes","recipes_removed"})ctx.getSharedPreferences(p,0).edit().clear().commit();
+        runOnMainSync(()->{try{field("recipeBox").set(a,new RecipeBox(ctx));method("inbox").invoke(a);}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();}
     /** Tapping an old message in search opens its chat at that message, not at the newest. */
     private void checkSearchJump(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();String chat="jump-far";int total=2000,target=40;
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'jump-far',name:'Jo Far',type:'RCS',participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'p1',number:'+15557770333'},fullName:'Jo Far'}]}"));
@@ -3545,6 +3578,9 @@ public final class OnDeviceSmoke extends Instrumentation {
         tour(a,"inbox-menu",()->method("inboxMenu",android.view.View.class).invoke(a,(android.view.View)null));
         tour(a,"new-chat",()->method("newChat").invoke(a));
         tour(a,"starred",()->method("starredScreen").invoke(a));
+        tour(a,"recipe-box",()->{android.content.Context tc=getTargetContext();JSONObject r=said("tour-dana","tour-recipe",false,System.currentTimeMillis()*1000,"\u201cSpicy Margarita\u201d\n- 2oz tequila\n- 1oz lime juice\n- 0.75oz agave\n- 2 jalape\u00f1o slices, muddled\nShake hard, salt rim");
+            try(PairedStore s=new PairedStore(tc)){s.message(r,0,true);}RecipeBox.arrived(tc,r);field("recipeBox").set(a,new RecipeBox(tc));return method("recipeBoxScreen",String.class).invoke(a,"");});
+        tour(a,"recipe-card",()->{try(PairedStore s=new PairedStore(getTargetContext())){return method("recipeCard",JSONObject.class).invoke(a,s.message("tour-recipe"));}});
         tour(a,"chat",()->thread.invoke(a,"tour-dana"));
         tour(a,"chat-menu",()->{thread.invoke(a,"tour-dana");return method("chatMenu",android.view.View.class).invoke(a,(android.view.View)null);});
         tour(a,"message-sheet",()->{thread.invoke(a,"tour-dana");return method("messageSheet",JSONObject.class).invoke(a,danaMsg.get());});
@@ -4044,6 +4080,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkPhotoMechanics((PairedActivity)activity);
         checkLinkPreviewSteady((PairedActivity)activity);
         checkSearchJump((PairedActivity)activity);
+        checkRecipeBox((PairedActivity)activity);
         checkCustomTheme((PairedActivity)activity);
         checkUnreadCount((PairedActivity)activity);
         checkCallLines((PairedActivity)activity);

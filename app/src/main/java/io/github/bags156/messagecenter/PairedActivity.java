@@ -174,7 +174,7 @@ public class PairedActivity extends Activity {
     private static final long REDRAW_BURST_MS=80;private boolean drawnReady;
     private final Runnable refreshScreen=()->{if(screen.equals("inbox"))renderInbox();else if(screen.equals("chat")){renderMessages(false);markReadIfAllowed();updateTyping();}};
     @Override public void onCreate(Bundle state) {
-        super.onCreate(state);decoder.execute(()->HeardSongs.warm(this));Diagnostics.init(this);KeepAlive.schedule(this);HevcSandbox.init(this);GivenNames.init(this);drafts=new Drafts(this);drafts.prefs().registerOnSharedPreferenceChangeListener(draftChanged);store=new PairedStore(this);chatSettings=new ChatSettings(this);outbox=new Outbox(this);starred=new Starred(this);pins=new ChatPins(this);Nicknames.load(this);
+        super.onCreate(state);decoder.execute(()->HeardSongs.warm(this));Diagnostics.init(this);KeepAlive.schedule(this);HevcSandbox.init(this);GivenNames.init(this);drafts=new Drafts(this);drafts.prefs().registerOnSharedPreferenceChangeListener(draftChanged);store=new PairedStore(this);chatSettings=new ChatSettings(this);outbox=new Outbox(this);starred=new Starred(this);recipeBox=new RecipeBox(this);decoder.execute(()->{try{RecipeBox.scanOnce(this,store);}catch(Exception e){Diagnostics.note("Recipe box: the history couldn't be looked through: "+e.getClass().getSimpleName());}});pins=new ChatPins(this);Nicknames.load(this);
         if(state!=null){unreadOnly=state.getBoolean("unread_only",false);String shot=state.getString("capture");if(shot!=null)pendingCapture=new File(shot);chatId=state.getString("chat","");replyId=state.getString("reply","");if(drafts.getOrDefault(chatId,"").isEmpty())drafts.put(chatId,state.getString("draft",""));}
         String target=getIntent().getStringExtra("chat");if(target!=null&&!target.isEmpty())chatId=target;
         // Android closed this screen in the background (or the theme changed): reopen the chat where you were reading.
@@ -219,6 +219,7 @@ public class PairedActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out){remember();out.putString("screen",screen);out.putBoolean("unread_only",unreadOnly);if(screen.equals("settings")&&settingsScroll!=null){out.putInt("settings_y",settingsScroll.getScrollY());out.putString("settings_page",settingsScreen.settingsPage);}if(pendingCapture!=null)out.putString("capture",pendingCapture.getPath());out.putString("chat",chatId);if(screen.equals("chat")){Spot at=chatSpotNow();if(at!=null){out.putString("spot",at.id);out.putInt("spot_offset",at.offset);}}out.putString("reply",replyId);out.putString("draft",drafts.getOrDefault(chatId,""));super.onSaveInstanceState(out);}
     @Override public void onBackPressed(){if(selecting){stopSelecting();return;}
         if(screen.equals("inbox")&&searchRow!=null&&searchRow.getVisibility()==View.VISIBLE){closeSearch();return;}
+        if(screen.equals("recipes")){if(recipeChat.isEmpty())inbox();else details();return;}
         // A new group: back from naming it goes back to picking people; back from picking leaves the group.
         if(screen.equals("namegroup")){groupMode=true;contactQuery="";newChat();return;}if(screen.equals("newchat")&&groupMode){groupMode=false;picked.clear();pickedHex.clear();groupName="";contactQuery="";newChat();return;}if(screen.equals("note")){leaveNote();return;}if(screen.equals("settings")){settingsBack();return;}if(screen.equals("notes")){leaveNotes();return;}if(screen.equals("media")){details();return;}if(screen.equals("details")){thread(chatId);return;}if(bubble()){super.onBackPressed();return;}if(login!=null){destroyLogin();inbox();}else if(screen.equals("inbox")&&(folder!=1||unknownOnly||promoOnly||needsReplyOnly||unreadOnly)){folder=1;unknownOnly=false;promoOnly=false;needsReplyOnly=false;unreadOnly=false;inbox();}else if(!screen.equals("inbox")){remember();inbox();}else super.onBackPressed();}
 
@@ -498,6 +499,9 @@ public class PairedActivity extends Activity {
         if(unread>0)menuRow(actions,R.drawable.ic_done_all,0xff3b82f6,"Mark all as read",unread+" unread",false,closing.apply(this::markAllRead));
         else{LinearLayout done=menuLine(R.drawable.ic_done_all,0xff3b82f6,"Mark all as read",false);TextView v=text("All read",14,muted,false);done.addView(v);done.setAlpha(0.55f);done.setContentDescription("Mark all as read: all read");addSettingRow(actions,done);}
         menuRow(actions,R.drawable.ic_refresh,0xff14b8a6,"Refresh from Google",null,false,closing.apply(()->{if(!screen.equals("inbox"))allChats.run();refreshInbox(true);}));
+        gap(content,12);
+        int recipes=recipeBox.count();LinearLayout keep=menuGroup(content);
+        menuRow(keep,R.drawable.ic_recipe,0xfff97316,"Recipe box",recipes==0?"Recipes people send you":recipes==1?"1 recipe":recipes+" recipes",false,closing.apply(()->recipeBoxScreen("")));
         gap(content,12);
         LinearLayout more=menuGroup(content);menuRow(more,R.drawable.ic_settings,0xff64748b,"Settings","",false,closing.apply(this::openSettings));
         content.setPadding(dp(3),0,dp(3),dp(8));ScrollView sc=new ScrollView(this);sc.setVerticalScrollBarEnabled(false);sc.addView(content);
@@ -1893,6 +1897,11 @@ public class PairedActivity extends Activity {
             tile(later,R.drawable.ic_notes,"Note","New note about "+noteTo[1]+" with "+these+what,0,()->{d[0].dismiss();messageToNote(m,c,false);});}
         fillTiles(everyday);fillTiles(later);gap(content,4);
         String code=PairedProtocol.outgoing(m,c)?"":ChatText.oneTimeCode(typed);if(!code.isEmpty())sheetItem(content,R.drawable.ic_key,"Copy code "+code,()->{d[0].dismiss();copyCode(code);});
+        // The recipe box: offered on anything that could be one (some words or a link), and on what's in it.
+        boolean inRecipes=recipeBox.has(mid);
+        if(inRecipes||RecipePlan.recipe(plain)||plain.trim().length()>=40||!ChatText.firstUrl(plain).isEmpty())
+            sheetItem(content,R.drawable.ic_recipe,inRecipes?"Remove from recipe box":"Save to recipe box",()->{d[0].dismiss();
+                if(inRecipes){recipeBox.remove(mid);toast("Removed from your recipe box");}else{recipeBox.save(m,true);toast("Saved to your recipe box");}});
         boolean pinnedHere=pins.has(chatId,mid);
         sheetItem(content,R.drawable.ic_pin,pinnedHere?"Unpin":"Pin to top",()->{d[0].dismiss();
             if(pinnedHere)pins.unpin(chatId,mid);else if(pins.pin(chatId,mid,pinText(m),PairedProtocol.time(m)))toast("Up to "+ChatPins.MAX+" pins per chat: the oldest was unpinned.");
@@ -3796,7 +3805,7 @@ public class PairedActivity extends Activity {
     private void renderPendingMedia(ChatTheme theme){for(PendingMedia p:pendingMedia)if(p.chat.equals(chatId))renderSavedAttachment(p,theme);}
     private final Set<String> motionPending=new HashSet<>();
     // ---- 0.7: swipes, jump to latest, codes, jumbo emoji, details, starred, media, search, scheduling ----
-    private Starred starred;private TextView jumpButton;private int newWhileAway;private long newestSeenTime;
+    private Starred starred;private RecipeBox recipeBox;private String recipeChat="";private TextView jumpButton;private int newWhileAway;private long newestSeenTime;
     String searchedFor="";private List<JSONObject> searchHits=new ArrayList<>();private volatile int searchGeneration;
     /** How many of the search hits have everything typed (the rest are the closest matches); whether no chat names matched either. */
     private int searchFull;private boolean noChatHits;
@@ -3902,6 +3911,55 @@ public class PairedActivity extends Activity {
         r.addView(text(label,13,muted,false));TextView v=text(value,16,ink,false);v.setTextIsSelectable(true);r.addView(v);parent.addView(r);}
 
     /** Starred messages from every chat; tap one to open it in its chat. */
+    // ---- Recipe box ----
+    /** Who a kept recipe is from: the person in a one-to-one chat, or who sent it in a group. */
+    private String recipeFrom(JSONObject m){JSONObject c=store.chat(m.optString("conversationID"));if(c==null)return "Someone";
+        if(PairedProtocol.outgoing(m,c))return "You";return PairedProtocol.other(c)==null?senderName(m,c):PairedProtocol.title(c);}
+    /** Its name: from its first line ("Bloody Basil"), the recipe page's title, or its first words. */
+    private String recipeTitle(JSONObject m){String text=PairedProtocol.text(m),t=RecipePlan.title(text);if(!t.isEmpty())return t;
+        String url=ChatText.firstUrl(text);if(!url.isEmpty()){JSONObject p=LinkPreviews.peekSaved(this,url);if(p!=null&&!p.optString("title").trim().isEmpty())return p.optString("title").trim();}
+        String first=text.trim().split("\n")[0].replaceFirst("(?i)https?://\S+","").trim();if(first.isEmpty())return url.isEmpty()?"Recipe":ChatText.domain(url);return first.length()>44?first.substring(0,43).trim()+"\u2026":first;}
+    /** A line of what's in it, under its name. */
+    private String recipeGlance(JSONObject m){String text=PairedProtocol.text(m),title=RecipePlan.title(text);String url=ChatText.firstUrl(text);
+        if(!RecipePlan.written(text)&&!url.isEmpty())return ChatText.domain(url);
+        List<String> lines=new ArrayList<>();boolean skip=!title.isEmpty();
+        for(String line:text.split("\n")){String l=line.replaceAll("^[\\s\\-\u2022*]+","").trim();if(l.isEmpty())continue;if(skip){skip=false;continue;}lines.add(l);}
+        return String.join(" \u00b7 ",lines);}
+    /**
+     * The recipe box: recipes people sent you, under who sent them, newest first. {@code onlyChat} narrows
+     * it to one chat (from its Details). Tap one for the whole recipe.
+     */
+    private void recipeBoxScreen(String onlyChat){remember();recipeChat=onlyChat==null?"":onlyChat;base("recipes");
+        JSONObject oc=recipeChat.isEmpty()?null:store.chat(recipeChat);
+        header(oc==null?"Recipe box":"Recipes from "+PairedProtocol.title(oc),()->{if(recipeChat.isEmpty())inbox();else details();});
+        scroll=new ScrollView(this);items=vertical();items.setPadding(dp(12),0,dp(12),dp(32));scroll.addView(items);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        List<JSONObject> list=recipeBox.all();if(!recipeChat.isEmpty())list.removeIf(m->!recipeChat.equals(m.optString("conversationID")));
+        if(list.isEmpty()){TextView e=text("Recipes people send you land here, under who sent them.\n\nLong-press any message and tap Save to recipe box to add one yourself.",15,muted,false);
+            e.setGravity(Gravity.CENTER);e.setPadding(dp(24),dp(48),dp(24),dp(24));items.addView(e);return;}
+        Map<String,List<JSONObject>> byPerson=new LinkedHashMap<>();for(JSONObject m:list)byPerson.computeIfAbsent(recipeFrom(m),k->new ArrayList<>()).add(m);
+        boolean one=byPerson.size()==1&&oc!=null&&PairedProtocol.other(oc)!=null;
+        for(Map.Entry<String,List<JSONObject>> e:byPerson.entrySet()){if(!one)items.addView(sectionLabel(e.getKey()));LinearLayout card=menuGroup(items);
+            for(JSONObject m:e.getValue()){LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(14),dp(12),dp(14),dp(12));r.setMinimumHeight(dp(64));
+                r.addView(menuChip(R.drawable.ic_recipe,0xfff97316),new LinearLayout.LayoutParams(dp(32),dp(32)));
+                LinearLayout texts=vertical();texts.setPadding(dp(14),0,dp(4),0);String title=recipeTitle(m);texts.addView(text(title,16,ink,false));
+                TextView glance=text(recipeGlance(m),13,muted,false);glance.setMaxLines(2);glance.setEllipsize(TextUtils.TruncateAt.END);if(glance.length()>0)texts.addView(glance);
+                texts.addView(text(noteDate(PairedProtocol.time(m)),12,muted,false));r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
+                r.setContentDescription(title+", from "+e.getKey());pressable(r);r.setOnClickListener(v->recipeCard(m));r.setOnLongClickListener(v->{recipeCard(m);return true;});addSettingRow(card,r);}
+            gap(items,6);}}
+    /** One recipe, all of it: its name, who sent it and when, the recipe (or its page), and what to do with it. */
+    private void recipeCard(JSONObject m){Dialog[] d=new Dialog[1];LinearLayout content=vertical();content.setPadding(dp(8),0,dp(8),dp(4));
+        String text=PairedProtocol.text(m),title=recipeTitle(m),url=ChatText.firstUrl(text);
+        TextView name=text(title,22,ink,true);content.addView(name);
+        TextView from=text("From "+recipeFrom(m)+" \u00b7 "+noteDate(PairedProtocol.time(m)),13,muted,false);from.setPadding(0,dp(2),0,dp(12));content.addView(from);
+        String body=text;if(!RecipePlan.title(text).isEmpty()){int nl=text.indexOf('\n');body=nl<0?"":text.substring(nl+1).trim();}
+        if(!body.isEmpty()){TextView words=text(body,16,ink,false);words.setTextIsSelectable(true);words.setLineSpacing(dp(3),1f);words.setPadding(dp(14),dp(12),dp(14),dp(12));words.setBackground(shape(surface,16));content.addView(words,new LinearLayout.LayoutParams(-1,-2));gap(content,10);}
+        LinearLayout actions=menuGroup(content);
+        if(!url.isEmpty())menuRow(actions,R.drawable.ic_open,0xff3b82f6,"Open the recipe",ChatText.domain(url),false,()->{d[0].dismiss();openLink(url);});
+        menuRow(actions,R.drawable.ic_chat,0xff14b8a6,"Show in chat",null,false,()->{d[0].dismiss();openMessage(m);});
+        menuRow(actions,R.drawable.ic_copy,0xff8b5cf6,"Copy",null,false,()->{getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Recipe",text));toast("Copied");});
+        menuRow(actions,R.drawable.ic_send,0xff3b82f6,"Share",null,false,()->{d[0].dismiss();startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text),null));});
+        menuRow(actions,R.drawable.ic_delete,0xffef4444,"Remove from recipe box",null,true,()->{d[0].dismiss();recipeBox.remove(m.optString("messageID"));toast("Removed from your recipe box");if(screen.equals("recipes"))recipeBoxScreen(recipeChat);});
+        ScrollView sc=new ScrollView(this);sc.setVerticalScrollBarEnabled(false);sc.addView(content);d[0]=sheet(sc);}
     private void starredScreen(){remember();base("starred");header("Starred messages",this::inbox);
         scroll=new ScrollView(this);items=vertical();items.setPadding(dp(8),0,dp(8),dp(32));scroll.addView(items);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         List<JSONObject> list=starred.all();
@@ -3942,11 +4000,16 @@ public class PairedActivity extends Activity {
         decoder.execute(()->{Shared s=sharedIn(chat);ui.post(()->{sharedChat=chat;sharedData=s;sharedAt=System.currentTimeMillis();then.accept(s);});});}
     /** In Details: the newest photos, then how many photos, links and files, each opening its list. */
     private void fillSharedSummary(LinearLayout box,Shared s){box.removeAllViews();gap(box,20);box.addView(text("Shared",14,muted,true));gap(box,6);
-        if(s.photos.isEmpty()&&s.links.isEmpty()&&s.files.isEmpty()&&s.songs.isEmpty()){TextView none=text("Nothing shared in the synced history yet.",15,muted,false);none.setPadding(dp(8),dp(8),dp(8),dp(8));box.addView(none);return;}
+        int recipes=recipeBox.count(chatId);
+        if(s.photos.isEmpty()&&s.links.isEmpty()&&s.files.isEmpty()&&s.songs.isEmpty()&&recipes==0){TextView none=text("Nothing shared in the synced history yet.",15,muted,false);none.setPadding(dp(8),dp(8),dp(8),dp(8));box.addView(none);return;}
         if(!s.photos.isEmpty()){int cols=4,g=dp(4),tile=(getResources().getDisplayMetrics().widthPixels-dp(16)-g*(cols-1))/cols;LinearLayout strip=row();
             for(int i=0;i<Math.min(cols,s.photos.size());i++){LinearLayout.LayoutParams tl=new LinearLayout.LayoutParams(tile,tile);if(i>0)tl.setMarginStart(g);strip.addView(sharedTile(s.photos.get(i),tile),tl);}
             box.addView(strip);gap(box,4);}
-        sharedRow(box,"Photos & videos",s.photos.size(),0);if(!s.songs.isEmpty())sharedRow(box,"Songs",s.songs.size(),3);sharedRow(box,"Links",s.links.size(),1);sharedRow(box,"Files",s.files.size(),2);}
+        sharedRow(box,"Photos & videos",s.photos.size(),0);if(!s.songs.isEmpty())sharedRow(box,"Songs",s.songs.size(),3);
+        // Recipes from this chat: the recipe box, just theirs.
+        if(recipes>0){LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(8),dp(14),dp(8),dp(14));r.addView(text("Recipes",17,ink,false),new LinearLayout.LayoutParams(0,-2,1));
+            r.addView(text(recipes+"  \u203a",15,muted,false));r.setContentDescription("Recipes, "+recipes);pressable(r);String id=chatId;r.setOnClickListener(v->recipeBoxScreen(id));box.addView(r);}
+        sharedRow(box,"Links",s.links.size(),1);sharedRow(box,"Files",s.files.size(),2);}
     private void sharedRow(LinearLayout box,String label,int count,int tab){LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(8),dp(14),dp(8),dp(14));
         r.addView(text(label,17,ink,false),new LinearLayout.LayoutParams(0,-2,1));r.addView(text(count==0?"None":count+"  ›",15,muted,false));
         r.setContentDescription(label+", "+count);if(count>0){pressable(r);r.setOnClickListener(v->sharedScreen(tab));}box.addView(r);}
@@ -4924,7 +4987,7 @@ public class PairedActivity extends Activity {
                 try(java.io.InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new java.io.IOException("open");byte[] data=in.readNBytes(5<<20);
                     int n=Backup.restore(this,new String(data,java.nio.charset.StandardCharsets.UTF_8));result="Restored "+n+" items.";}
                 catch(IllegalArgumentException e){result=e.getMessage();}catch(Exception e){result="That file couldn't be read as a Message Center backup.";}
-                String r=result;ui.post(()->{starred=new Starred(this);chatSettings=new ChatSettings(this);applyThemeSetting(this);toast(r);settings();});})).show();}
+                String r=result;ui.post(()->{starred=new Starred(this);recipeBox=new RecipeBox(this);chatSettings=new ChatSettings(this);applyThemeSetting(this);toast(r);settings();});})).show();}
     // ---- 0.8: reminders, export, nicknames ----
     /** A reminder notification opens the chat at its message. */
     private void showFromIntent(Intent intent){String mid=intent==null?null:intent.getStringExtra("message");if(mid==null||mid.isEmpty())return;intent.removeExtra("message");

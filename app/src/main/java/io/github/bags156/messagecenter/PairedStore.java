@@ -104,6 +104,17 @@ final class PairedStore extends SQLiteOpenHelper {
                 if(!PairedProtocol.outgoing(m,conversation)||NeedsReply.sent(m)){out.add(m);break;}}}return out;}
     /** Every synced message with an attachment in this chat, newest first. */
     /** The newest messages across all chats (optionally only since a time), for filtered search and cleanup. */
+    /**
+     * Every message containing any of these bits of text, newest first, one at a time (so a scan of the
+     * whole history doesn't hold it all in memory). Return false from {@code each} to stop. Not
+     * synchronized, like searchAny: it's a long read in the background.
+     */
+    void eachMatching(List<String> fragments,java.util.function.Predicate<JSONObject> each) {
+        if(fragments.isEmpty())return;StringBuilder where=new StringBuilder();String[] args=new String[fragments.size()];
+        for(int i=0;i<fragments.size();i++){if(i>0)where.append(" OR ");where.append("lower(data) LIKE ? ESCAPE '\\'");
+            args[i]="%"+fragments.get(i).replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%";}
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT data FROM items WHERE "+where+" ORDER BY time DESC",args)){while(c.moveToNext())if(!each.test(json(c.getString(0))))return;}
+    }
     List<JSONObject> recent(int limit,long since) {
         List<JSONObject> out=new ArrayList<>();
         try(Cursor c=getReadableDatabase().rawQuery("SELECT data FROM items WHERE time>=? ORDER BY time DESC LIMIT ?",new String[]{String.valueOf(since),String.valueOf(limit)})){
