@@ -4094,14 +4094,11 @@ public class PairedActivity extends Activity {
         ImageView i=new ImageView(this);i.setImageResource(icon);i.setImageTintList(ColorStateList.valueOf(any?chatSettings.theme(chatId).accent(dark):muted));t.addView(i,new LinearLayout.LayoutParams(dp(22),dp(22)));
         TextView n=text(count>999?String.format(Locale.US,"%,d",count):String.valueOf(count),16,any?ink:muted,true);n.setPadding(0,dp(6),0,0);t.addView(n);
         TextView l=text(label,12,muted,false);l.setSingleLine(true);t.addView(l);if(!any)t.setAlpha(0.6f);
-        t.setContentDescription(label+", "+count);if(any){pressDim(t);t.setOnClickListener(v->open.run());}
+        t.setContentDescription((label.equals("Photos")?"Photos & videos":label)+", "+count);if(any){pressDim(t);t.setOnClickListener(v->open.run());}
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);tiles.addView(t,lp);}
     /** Recipes from this chat: the recipe box, just theirs, always there (with "Look through the whole conversation" inside). */
     private void recipesRow(LinearLayout box,int recipes){LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(8),dp(14),dp(8),dp(14));r.addView(text("Recipes",17,ink,false),new LinearLayout.LayoutParams(0,-2,1));
         r.addView(text((recipes==0?"None yet":String.valueOf(recipes))+"  \u203a",15,muted,false));r.setContentDescription("Recipes, "+(recipes==0?"none yet":String.valueOf(recipes)));pressable(r);String id=chatId;r.setOnClickListener(v->recipeBoxScreen(id));box.addView(r);}
-    private void sharedRow(LinearLayout box,String label,int count,int tab){LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(8),dp(14),dp(8),dp(14));
-        r.addView(text(label,17,ink,false),new LinearLayout.LayoutParams(0,-2,1));r.addView(text(count==0?"None":count+"  ›",15,muted,false));
-        r.setContentDescription(label+", "+count);if(count>0){pressable(r);r.setOnClickListener(v->sharedScreen(tab));}box.addView(r);}
     private void mediaScreen(){sharedScreen(0);}
     /** Photos & videos, songs (when there are any), links, and files shared in this chat, in tabs, newest first under month headings. */
     private void sharedScreen(int tab){JSONObject c=store.chat(chatId);if(c==null)return;String id=chatId;sharedTab=tab;base("media");header("Shared",this::details);
