@@ -1149,6 +1149,8 @@ public final class OnDeviceSmoke extends Instrumentation {
             store.message(new JSONObject("{messageID:'pa-2',conversationID:'pick-a',participantID:'pa',timestamp:"+now*1000+",messageStatus:{status:'INCOMING_COMPLETE'},messageInfo:[{messageContent:{content:'Lunch at noon works'}}]}"),0,true);
             store.message(new JSONObject("{messageID:'pb-1',conversationID:'pick-b',participantID:'pb',timestamp:"+(now-5000)*1000+",messageStatus:{status:'INCOMING_COMPLETE'},messageInfo:[{messageContent:{content:'See you there'}}]}"),0,true);}
         ChatSettings settings=new ChatSettings(ctx);java.lang.reflect.Field picked=field("pickedChats");
+        // The list only draws with a session, so a synthetic one stands in.
+        SessionVault vault=new SessionVault(ctx);boolean had=vault.exists();if(!had)vault.save("synthetic session for the peek and picking check only");
         try{onMainCall(()->method("inbox").invoke(a));waitForIdleSync();
             JSONObject chat;try(PairedStore store=new PairedStore(ctx)){chat=store.chat("pick-a");}
             boolean unreadBefore=settings.unread(chat);
@@ -1175,7 +1177,7 @@ public final class OnDeviceSmoke extends Instrumentation {
             prefs.edit().putString("swipe_left","none").putString("swipe_right","none").commit();onMainCall(()->{((java.util.Map<?,?>)field("rowCache").get(a)).clear();method("renderInbox").invoke(a);return null;});waitForIdleSync();
             onMainCall(()->{android.widget.LinearLayout items=(android.widget.LinearLayout)field("items").get(a);row[0]=null;for(int i=0;i<items.getChildCount();i++)if("pick-a".equals(items.getChildAt(i).getTag(R.id.chat_row)))row[0]=items.getChildAt(i);return null;});
             check(row[0]!=null&&!(row[0] instanceof SwipeRow),"With swipes set to Nothing, the row still swipes");}
-        finally{prefs.edit().remove("swipe_left").remove("swipe_right").commit();settings.setMuted("pick-a",false);settings.setMuted("pick-b",false);
+        finally{prefs.edit().remove("swipe_left").remove("swipe_right").commit();settings.setMuted("pick-a",false);settings.setMuted("pick-b",false);if(!had)vault.clear();
             onMainCall(()->{((java.util.Set<?>)field("pickedChats").get(a)).clear();method("inbox").invoke(a);return null;});waitForIdleSync();
             try(PairedStore store=new PairedStore(ctx)){store.deleteChat("pick-a");store.deleteChat("pick-b");}}}
     /** Search boxes have an ✕ while there's text: settings search, typed into and cleared with it, shows all the pages again. */
