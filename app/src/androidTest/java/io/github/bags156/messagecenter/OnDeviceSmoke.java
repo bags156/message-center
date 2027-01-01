@@ -2027,7 +2027,10 @@ public final class OnDeviceSmoke extends Instrumentation {
             // Turning it on from its sheet: the text to the chat is offered (switched off here, so nothing sends), then one Start button.
             onMainCall(()->method("startQueue",String.class).invoke(a,"sq-check"));waitForIdleSync();Thread.sleep(400);
             android.app.Dialog sheet=(android.app.Dialog)field("queueChoiceShown").get(a);android.view.View sheetView=sheet.getWindow().getDecorView();shoot("shot-queue-sheet");
-            android.widget.Switch tell=firstOf(sheetView,android.widget.Switch.class);android.view.View start=withText(sheetView,"Start");
+            // The switch for the text (the 👍 one sits above it, with the queue's options).
+            android.widget.Switch found=null;for(android.widget.Switch sw:viewsOf(sheetView,android.widget.Switch.class))if(sw.getContentDescription()==null||!String.valueOf(sw.getContentDescription()).contains("songs that join")){found=sw;break;}
+            android.widget.Switch tell=found;
+            android.view.View start=withText(sheetView,"Start");
             check(tell!=null&&tell.isChecked()&&withText(sheetView,"Text the group that it's on")!=null&&withText(sheetView,SharedQueue.defaultMessage(true,true))!=null&&firstOf(sheetView,android.widget.EditText.class)!=null&&start!=null,"The start sheet should show the text it can send (editable), switched on, and a Start button");
             onMainCall(()->{tell.setChecked(false);start.performClick();return null;});waitForIdleSync();Thread.sleep(300);
             check(SharedQueue.on(ctx,"sq-check")&&!SharedQueue.told(ctx)&&!sheet.isShowing(),"Start should turn the queue on (quietly, with the switch off) and close the sheet");
