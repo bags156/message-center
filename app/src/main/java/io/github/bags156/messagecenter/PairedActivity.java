@@ -1000,9 +1000,9 @@ public class PairedActivity extends Activity {
         if(c!=null)requestPhotos(java.util.Collections.singletonList(c));Perf.end("open: after",perf);Perf.end("open: total",perfAll);
     }
     /**
-     * The chat's ⋮ menu, as a sheet: who the chat is with, the four things you reach for most as
-     * tiles, this chat's settings with switches, then where it opens and Archive, and Block and
-     * Delete set apart in red at the bottom.
+     * The chat's ⋮ menu, as a sheet of things you'd do mid-conversation: who the chat is with
+     * (tap for Details, where everything else lives), Search, Notes, Mute and Pin as tiles, then
+     * Catch me up, Sending language, Shared queue and Text size.
      */
     private Dialog chatMenu(View anchor){JSONObject c=store.chat(chatId);if(c==null)return null;String id=chatId;boolean group=PairedProtocol.other(c)==null;
         // The keyboard goes down, and the sheet takes no notice of it while it does, so it isn't laid out squeezed above it.
@@ -1015,37 +1015,29 @@ public class PairedActivity extends Activity {
         JSONObject other=PairedProtocol.other(c);String number=other==null?"":other.optString("formattedNumber",PairedProtocol.number(other));
         String kind=PairedProtocol.rcs(c)?"RCS":"SMS";
         TextView line=text(group?"Group \u00b7 "+(PairedProtocol.members(c).size()+1)+" people \u00b7 "+kind:(number.isEmpty()||number.equals(PairedProtocol.title(c))?"":number+" \u00b7 ")+kind,13,muted,false);
-        line.setPadding(0,dp(2),0,0);names.addView(line);who.addView(names,new LinearLayout.LayoutParams(0,-2,1));content.addView(who);
-        // The four you reach for most.
-        LinearLayout tiles=row();int notes=new Notes(this).list(notesKeyFor(c)).size();
-        menuTile(tiles,R.drawable.ic_info,group?"Group info":"Details",closing.apply(this::details));
-        menuTile(tiles,R.drawable.ic_notes,notes>0?"Notes \u00b7 "+notes:"Notes",closing.apply(()->openNotes(store.chat(id),()->thread(id))));
+        line.setPadding(0,dp(2),0,0);names.addView(line);who.addView(names,new LinearLayout.LayoutParams(0,-2,1));
+        // The name opens Details, where the settings, Archive, Block and Delete live.
+        TextView more=text("\u203a",24,muted,false);more.setPadding(dp(8),0,dp(8),0);who.addView(more);who.setGravity(Gravity.CENTER_VERTICAL);
+        who.setContentDescription((group?"Group info":"Details")+" for "+PairedProtocol.title(c));pressable(who);who.setOnClickListener(v->closing.apply(this::details).run());content.addView(who);
+        // The four you reach for most, the same as the buttons in Details (Mute and Pin lit when on).
+        LinearLayout tiles=row();int notes=new Notes(this).list(notesKeyFor(c)).size();boolean isMuted=chatSettings.muted(id),pinned=chatSettings.pinned(c);
         menuTile(tiles,R.drawable.ic_search,"Search",closing.apply(this::searchChat));
-        menuTile(tiles,R.drawable.ic_palette,"Theme",closing.apply(()->chooseTheme(id)));
+        menuTile(tiles,R.drawable.ic_notes,notes>0?"Notes \u00b7 "+notes:"Notes",closing.apply(()->openNotes(store.chat(id),()->thread(id))));
+        menuTile(tiles,isMuted?R.drawable.ic_volume_off:R.drawable.ic_bell,isMuted?"Unmute":"Mute",0,isMuted,closing.apply(()->toggleMute(id)));
+        tiles.getChildAt(tiles.getChildCount()-1).setContentDescription(isMuted?"Unmute":"Mute");
+        menuTile(tiles,R.drawable.ic_pin,pinned?"Unpin":"Pin",0,pinned,closing.apply(()->togglePin(store.chat(id))));
+        tiles.getChildAt(tiles.getChildCount()-1).setContentDescription(pinned?"Unpin":"Pin");
         content.addView(tiles,new LinearLayout.LayoutParams(-1,-2));gap(content,14);
-        // This chat's settings.
+        // Things you'd do in the middle of a conversation.
         LinearLayout settings=menuGroup(content);
         menuRow(settings,R.drawable.ic_sparkle,0xffa855f7,"Catch me up",SummaryModel.ready(this)?"":"Set up",false,closing.apply(this::catchUp));
-        menuSwitch(settings,R.drawable.ic_pin,0xfff59e0b,"Pin to top",chatSettings.pinned(c),on->togglePin(store.chat(id)));
-        String notify=chatSettings.muted(id)?"Muted":chatSettings.snoozed(id)?"Snoozed until "+snoozeLabel(id):"On";
-        menuRow(settings,R.drawable.ic_bell,0xff8b5cf6,"Notifications",notify,false,closing.apply(()->notificationChoices(id)));
         menuRow(settings,R.drawable.ic_translate,0xff3b82f6,"Sending language",translationSummary(id),false,closing.apply(()->translationSettings(id)));
-        menuSwitch(settings,R.drawable.ic_eye,0xff3b82f6,"Read receipts",chatSettings.receipts(id),on->toggleReceipts(id));
         float zoom=chatSettings.zoom(id);
         int upNext=SharedQueue.on(this,id)?SharedQueue.waiting(this):0;
         menuRow(settings,R.drawable.ic_music_note,0xffec4899,"Shared queue",SharedQueue.on(this,id)?(upNext>0?"On \u00b7 "+upNext+" up next":"On"):"Off",false,closing.apply(()->{if(SharedQueue.on(this,id))queueSheet();else startQueue(id);}));
         menuRow(settings,R.drawable.ic_text_size,0xff8b5cf6,"Text size",Math.abs(zoom-1f)<0.01f?"Default":Math.round(zoom*100)+"%",false,closing.apply(()->chatTextSize(id)));
-        gap(content,12);
-        // Where it opens, and putting it away.
-        boolean archived=c.optString("status").contains("ARCHIVED"),blocked=c.optString("status").equals("BLOCKED_FOLDER")||c.optString("status").equals("SPAM_FOLDER");
-        LinearLayout places=menuGroup(content);
-        if(bubble())menuRow(places,R.drawable.ic_open,0xff14b8a6,"Open in Message Center",null,false,closing.apply(()->openInApp(id)));
-        else{menuRow(places,R.drawable.ic_chat,0xff14b8a6,"Open as bubble",null,false,closing.apply(()->openBubble(id)));
-            menuRow(places,R.drawable.ic_archive,0xff64748b,archived?"Unarchive":"Archive",null,false,closing.apply(()->archive(store.chat(id),!archived)));}
-        // Set apart, in red.
-        if(!bubble()){gap(content,12);LinearLayout risky=menuGroup(content);
-            menuRow(risky,R.drawable.ic_block,0xffef4444,blocked?"Unblock":"Block\u2026",null,!blocked,closing.apply(()->block(store.chat(id))));
-            menuRow(risky,R.drawable.ic_delete,0xffdc2626,"Delete conversation\u2026",null,true,closing.apply(()->deleteChat(store.chat(id))));}
+        // In a bubble: back to the full app.
+        if(bubble()){gap(content,12);LinearLayout places=menuGroup(content);menuRow(places,R.drawable.ic_open,0xff14b8a6,"Open in Message Center",null,false,closing.apply(()->openInApp(id)));}
         content.setPadding(dp(3),0,dp(3),dp(8));ScrollView sc=new ScrollView(this);sc.setVerticalScrollBarEnabled(false);sc.addView(content);
         d[0]=sheet(sc,WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);return d[0];}
     /** Cards in the chat menu: a step lighter than the sheet in dark themes (where shadows don't show), the usual card tint in light. */

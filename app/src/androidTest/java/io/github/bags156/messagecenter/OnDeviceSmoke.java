@@ -337,9 +337,10 @@ public final class OnDeviceSmoke extends Instrumentation {
         java.io.File folder=kept.getParentFile();for(Notes.Note n:notes.list(key))notes.delete(key,n.id);pic.delete();
         check(!folder.exists()&&!notes.has(key),"Deleting a note left its files behind");}
     /**
-     * The chat's ⋮ menu is a sheet: tiles for Details, Notes, Search and Theme; switches for pin
-     * and read receipts; Block and Delete at the bottom; Refresh no longer in it. The pin switch
-     * pins the chat, and the Notes tile opens the notes.
+     * The chat's ⋮ menu is a sheet of mid-conversation things: the name (opening Details), tiles
+     * for Search, Notes, Mute and Pin, then Catch me up, Sending language, Shared queue and Text
+     * size. Settings, Archive, Block and Delete live in Details only. The Pin tile pins the chat,
+     * and the Notes tile opens the notes.
      */
     private void checkChatMenu(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();
         try(PairedStore store=new PairedStore(ctx)){store.chat(new JSONObject("{conversationID:'menu-check',name:'Mia Check',type:'RCS',participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'mc',number:'+15557770199'},fullName:'Mia Check'}]}"));}
@@ -350,18 +351,26 @@ public final class OnDeviceSmoke extends Instrumentation {
         Thread.sleep(700);android.graphics.Bitmap shot=getUiAutomation().takeScreenshot();
         if(shot!=null)try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(ctx.getCacheDir(),"chat-menu.png"))){shot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);}
         StringBuilder missing=new StringBuilder();
-        for(String label:new String[]{"Details","Notes","Search","Theme","Pin to top","Notifications: On","Read receipts","Open as bubble","Archive","Block\u2026","Delete conversation\u2026"}){int[] n={0};
+        for(String label:new String[]{"Details for Mia Check","Notes","Search","Mute","Pin","Catch me up","Sending language","Shared queue","Text size"}){int[] n={0};
             runOnMainSync(()->{java.util.ArrayList<android.view.View> found=new java.util.ArrayList<>();d[0].getWindow().getDecorView().findViewsWithText(found,label,android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);n[0]=found.size();});
             if(n[0]==0)missing.append(label).append(", ");}
         check(missing.length()==0,"The chat menu is missing: "+missing);
-        int[] switches={0},refresh={0};runOnMainSync(()->{switches[0]=viewsOf(d[0].getWindow().getDecorView(),android.widget.Switch.class).size();
-            java.util.ArrayList<android.view.View> found=new java.util.ArrayList<>();d[0].getWindow().getDecorView().findViewsWithText(found,"Refresh",android.view.View.FIND_VIEWS_WITH_TEXT|android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);refresh[0]=found.size();});
-        check(switches[0]==2&&refresh[0]==0,"The chat menu has "+switches[0]+" switches and "+refresh[0]+" Refresh");
-        // The pin switch pins it (and again unpins it).
-        boolean[] pinned={false,true};
-        onMainCall(()->{android.widget.Switch pin=null;for(android.widget.Switch sw:viewsOf(d[0].getWindow().getDecorView(),android.widget.Switch.class))if("Pin to top".contentEquals(sw.getContentDescription()))pin=sw;
-            pin.toggle();JSONObject c=new PairedStore(ctx).chat("menu-check");pinned[0]=((ChatSettings)settings.get(a)).pinned(c);pin.toggle();pinned[1]=((ChatSettings)settings.get(a)).pinned(c);return null;});
-        check(pinned[0]&&!pinned[1],"The pin switch didn't pin and unpin the chat ("+pinned[0]+", "+pinned[1]+")");
+        StringBuilder extra=new StringBuilder();
+        for(String label:new String[]{"Refresh","Read receipts","Archive","Block","Delete","Theme","Open as bubble"}){int[] n={0};
+            runOnMainSync(()->{java.util.ArrayList<android.view.View> found=new java.util.ArrayList<>();d[0].getWindow().getDecorView().findViewsWithText(found,label,android.view.View.FIND_VIEWS_WITH_TEXT|android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);n[0]=found.size();});
+            if(n[0]>0)extra.append(label).append(", ");}
+        int[] switches={0};runOnMainSync(()->switches[0]=viewsOf(d[0].getWindow().getDecorView(),android.widget.Switch.class).size());
+        check(extra.length()==0&&switches[0]==0,"The chat menu still has "+extra+switches[0]+" switches");
+        // The Pin tile pins it and closes the sheet; opened again, the tile says Unpin.
+        boolean[] pinned={false};
+        onMainCall(()->{java.util.ArrayList<android.view.View> found=new java.util.ArrayList<>();d[0].getWindow().getDecorView().findViewsWithText(found,"Pin",android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            for(android.view.View v:found)if(v.isClickable()&&"Pin".contentEquals(v.getContentDescription())){v.performClick();break;}
+            pinned[0]=((ChatSettings)settings.get(a)).pinned(new PairedStore(ctx).chat("menu-check"));return null;});waitForIdleSync();
+        check(pinned[0]&&!d[0].isShowing(),"The Pin tile didn't pin the chat ("+pinned[0]+")");
+        onMainCall(()->{d[0]=(android.app.Dialog)menu.invoke(a,(android.view.View)null);return null;});waitForIdleSync();
+        int[] unpin={0};runOnMainSync(()->{java.util.ArrayList<android.view.View> found=new java.util.ArrayList<>();d[0].getWindow().getDecorView().findViewsWithText(found,"Unpin",android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);unpin[0]=found.size();});
+        onMainCall(()->{((ChatSettings)settings.get(a)).setPinned("menu-check",false);return null;});
+        check(unpin[0]>=1,"Opened again, the menu doesn't offer Unpin");
         // The Notes tile opens the notes.
         onMainCall(()->{java.util.ArrayList<android.view.View> found=new java.util.ArrayList<>();d[0].getWindow().getDecorView().findViewsWithText(found,"Notes",android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
             for(android.view.View v:found)if(v.isClickable()){v.performClick();break;}return null;});waitForIdleSync();
