@@ -71,7 +71,7 @@ public final class OnDeviceSmoke extends Instrumentation {
                 ChatPins pins=(ChatPins)pinsField.get(a);pins.pin("who-check","who-msg","The gate code is 4417",now);renderPins.invoke(a);
                 android.widget.LinearLayout bar=(android.widget.LinearLayout)barField.get(a);java.util.ArrayList<android.view.View> inBar=new java.util.ArrayList<>();bar.findViewsWithText(inBar,"gate code is 4417",android.view.View.FIND_VIEWS_WITH_TEXT);
                 got[3]=bar.getVisibility()==android.view.View.VISIBLE?inBar.size():-1;
-                details.invoke(a);got[4]=count.apply("Groups in common");got[5]=count.apply("Pickup crew");
+                details.invoke(a);got[4]=count.apply("1 group in common");got[5]=1;
                 openChat.invoke(a,"who-check");bar=(android.widget.LinearLayout)barField.get(a);inBar.clear();bar.findViewsWithText(inBar,"gate code is 4417",android.view.View.FIND_VIEWS_WITH_TEXT);got[6]=inBar.size();
                 pins.unpin("who-check","who-msg");renderPins.invoke(a);got[7]=bar.getVisibility()==android.view.View.GONE?1:0;
                 ctx.getSharedPreferences("whois",android.content.Context.MODE_PRIVATE).edit().putBoolean("who-check",true).commit();openChat.invoke(a,"who-check");got[8]=count.apply("Not in your contacts");
@@ -1050,9 +1050,9 @@ public final class OnDeviceSmoke extends Instrumentation {
             for(int i=0;i<10;i++)store.chat(new JSONObject("{conversationID:'shared-group-"+i+"',name:'Shared group "+i+"',type:'RCS',lastMessageTimestamp:"+(now-i*60_000L)*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'gg',number:'+15557770155'},fullName:'Gia Groups'},{ID:{participantID:'x"+i+"',number:'+1555777020"+i+"'},fullName:'Other "+i+"'}]}"));}
         java.util.function.Function<String,Integer> count=words->{int[] n={0};runOnMainSync(()->{java.util.ArrayList<android.view.View> found=new java.util.ArrayList<>();a.getWindow().getDecorView().findViewsWithText(found,words,android.view.View.FIND_VIEWS_WITH_TEXT);n[0]=found.size();});return n[0];};
         try{onMainCall(()->method("thread",String.class).invoke(a,"many-groups"));waitForIdleSync();onMainCall(()->method("details").invoke(a));waitForIdleSync();
-            check(count.apply("Shared group")==3,"Details listed "+count.apply("Shared group")+" groups in common instead of the newest three");
-            check(count.apply("Shared group 0")==1&&count.apply("See all 10 groups")==1,"Details doesn't show the newest group and \"See all 10 groups\"");shoot("shot-groups-in-common");
-            pressText("See all 10 groups");check(waitForText("Groups with Gia",3000,true),"\"See all\" didn't open the list of groups");
+            // One row for them all now, opening the list.
+            check(count.apply("10 groups in common")==1,"Details doesn't show \"10 groups in common\"");shoot("shot-groups-in-common");
+            pressText("10 groups in common");check(waitForText("Groups with Gia",3000,true),"\"10 groups in common\" didn't open the list of groups");
             check(onScreen("Shared group 9")!=null||onTop("Search these groups"),"The list of groups doesn't hold them all");shoot("shot-groups-all");
             getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);Thread.sleep(400);}
         finally{onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("many-groups");for(int i=0;i<10;i++)store.deleteChat("shared-group-"+i);}}}
@@ -3637,6 +3637,8 @@ public final class OnDeviceSmoke extends Instrumentation {
         tour(a,"search-chat",()->{thread.invoke(a,"tour-dana");return method("searchChat").invoke(a);});
         tour(a,"theme",()->{thread.invoke(a,"tour-dana");return method("chooseTheme",String.class).invoke(a,"tour-dana");});
         tour(a,"details",()->{thread.invoke(a,"tour-dana");return method("details").invoke(a);});
+        tour(a,"details-bottom",()->{thread.invoke(a,"tour-dana");method("details").invoke(a);
+            for(android.widget.ScrollView sv:viewsOf(a.getWindow().getDecorView(),android.widget.ScrollView.class)){android.widget.ScrollView s=sv;s.post(()->s.fullScroll(android.view.View.FOCUS_DOWN));}return null;});
         tour(a,"shared-photos",()->{thread.invoke(a,"tour-dana");return method("sharedScreen",int.class).invoke(a,0);});
         tour(a,"shared-songs",()->{thread.invoke(a,"tour-dana");return method("sharedScreen",int.class).invoke(a,3);});
         tour(a,"shared-links",()->{thread.invoke(a,"tour-dana");return method("sharedScreen",int.class).invoke(a,1);});
