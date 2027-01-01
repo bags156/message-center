@@ -240,7 +240,7 @@ public class SharedQueueTest {
         JSONObject skipped = new JSONObject().put("state", SharedQueue.SKIPPED).put("heard", true).put("started", 3).put("title", "Nope");
         JSONObject waiting = new JSONObject().put("state", SharedQueue.WAITING).put("title", "Later");
         String recap = SharedQueue.recapText(Arrays.asList(a, b, skipped, waiting));
-        assertTrue(recap.startsWith("Tonight's queue, 2 songs:\n1. First \u00b7 Band (me)\n2. Second (Dana)" + MAKE));
+        assertTrue(recap.startsWith("This session's music, 2 songs:\n1. First \u00b7 Band (me)\n2. Second (Dana)" + MAKE));
         JSONObject inside = songsIn(recap.substring(recap.indexOf(MAKE) + MAKE.length()));
         assertEquals("[[\"First\",\"Band\",\"me\",\"\"],[\"Second\",\"\",\"Dana\",\"\"]]", inside.getJSONArray("s").toString());
         assertEquals("", SharedQueue.recapText(Arrays.asList(waiting)));
@@ -253,14 +253,26 @@ public class SharedQueueTest {
             new JSONObject().put("title", "Queued one").put("by", "Dana").put("video", "dQw4w9WgXcQ"),
             new JSONObject().put("title", "Radio song \u00e9 \u266b").put("by", ""));
         String recap = SharedQueue.recapText(Arrays.asList(queued), log);
-        assertTrue(recap.startsWith("Tonight's music, 3 songs:\n1. My playlist song \u00b7 Band\n2. Queued one (Dana)\n3. Radio song \u00e9 \u266b" + MAKE));
+        assertTrue(recap.startsWith("This session's music, 3 songs:\n1. My playlist song \u00b7 Band\n2. Queued one (Dana)\n3. Radio song \u00e9 \u266b" + MAKE));
         JSONObject inside = songsIn(recap.substring(recap.indexOf(MAKE) + MAKE.length()));
-        assertEquals("Tonight's music", inside.getString("t"));
+        assertEquals("This session's music", inside.getString("t"));
         assertEquals(3, inside.getJSONArray("s").length());
         assertEquals("Radio song \u00e9 \u266b", inside.getJSONArray("s").getJSONArray(2).getString(0)); // any language survives the trip
         assertEquals("dQw4w9WgXcQ", inside.getJSONArray("s").getJSONArray(1).getString(3));
         // No log yet: the queued songs, as before.
-        assertTrue(SharedQueue.recapText(Arrays.asList(queued), new java.util.ArrayList<>()).startsWith("Tonight's queue, 1 song:\n1. Queued one (Dana)" + MAKE));
+        assertTrue(SharedQueue.recapText(Arrays.asList(queued), new java.util.ArrayList<>()).startsWith("This session's music, 1 song:\n1. Queued one (Dana)" + MAKE));
+    }
+
+    @Test public void theRecapSendsItsLinkAsItsOwnMessage() throws Exception {
+        JSONObject queued = new JSONObject().put("state", SharedQueue.PLAYED).put("heard", true).put("title", "Queued one").put("by", "Dana");
+        String recap = SharedQueue.recapText(Arrays.asList(queued), Arrays.asList(new JSONObject().put("title", "Queued one").put("by", "Dana")));
+        String[] parts = SharedQueue.recapMessages(recap);
+        assertEquals(2, parts.length);
+        assertTrue(parts[0].startsWith("This session's music, 1 song:\n1. Queued one (Dana)"));
+        assertTrue(parts[0].endsWith("(Spotify, Apple Music, YouTube Music and more):"));
+        assertTrue(parts[1].startsWith(SharedQueue.PLAYLIST_PAGE) && !parts[1].contains("\n"));
+        // No link in it: sent as it is.
+        assertEquals(1, SharedQueue.recapMessages("Just words").length);
     }
 
     /** A long night: the text lists 60 songs, and the playlist link carries the first 300. */

@@ -1,3 +1,4 @@
-# Message Center 1.5.240
+# Message Center 1.5.241
 
-- **👍 songs that join:** a new switch in the shared queue's options (and when you start a queue). When it's on, a friend's song gets a 👍 as soon as it's in, so they know. Only in RCS chats (nobody on plain SMS gets a "Liked …" text), not when the song plays right away, and never on songs you add. Off until you turn it on.
+- The shared queue's recap now sends its playlist link as its own message, right after the song list. The list reads cleanly, and on iPhones and in Message Center the link shows as just the playlist card.
+- The recap and its playlist page say "This session's music" instead of "Tonight's music", since a queue can run any time of day.
