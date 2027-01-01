@@ -2174,10 +2174,10 @@ public class PairedActivity extends Activity {
             num.setContentDescription(number+". Tap to copy.");String raw=PairedProtocol.number(person);
             num.setOnClickListener(v->{getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Number",raw));toast("Number copied");});top.addView(num);}
         gap(top,16);
-        LinearLayout quick=row();quick.setGravity(Gravity.CENTER);boolean muted=chatSettings.muted(id),pinned=chatSettings.pinned(c);
+        LinearLayout quick=row();quick.setGravity(Gravity.CENTER);boolean isMuted=chatSettings.muted(id),pinned=chatSettings.pinned(c);
         if(person!=null&&!PairedProtocol.number(person).isEmpty()){String raw=PairedProtocol.number(person);quick.addView(quickButton(R.drawable.ic_call,"Call",false,()->callNumber(raw)),new LinearLayout.LayoutParams(0,-2,1));}
         quick.addView(quickButton(R.drawable.ic_search,"Search",false,()->{thread(id);searchChat();}),new LinearLayout.LayoutParams(0,-2,1));
-        quick.addView(quickButton(muted?R.drawable.ic_volume_off:R.drawable.ic_bell,muted?"Unmute":"Mute",muted,()->{toggleMute(id);details();}),new LinearLayout.LayoutParams(0,-2,1));
+        quick.addView(quickButton(isMuted?R.drawable.ic_volume_off:R.drawable.ic_bell,isMuted?"Unmute":"Mute",isMuted,()->{toggleMute(id);details();}),new LinearLayout.LayoutParams(0,-2,1));
         quick.addView(quickButton(R.drawable.ic_pin,pinned?"Unpin":"Pin",pinned,()->{togglePin(c);details();}),new LinearLayout.LayoutParams(0,-2,1));
         top.addView(quick,new LinearLayout.LayoutParams(-1,-2));
         content.addView(top,new LinearLayout.LayoutParams(-1,-2));gap(content,18);
@@ -2219,7 +2219,7 @@ public class PairedActivity extends Activity {
         detailTranslationSummary=preferenceRow(preferences,R.drawable.ic_translate,0xff3b82f6,"Sending language",translationSummary(id),()->translationSettings(id));
         menuSwitch(preferences,R.drawable.ic_eye,0xff3b82f6,"Send read receipts",chatSettings.receipts(id),on->toggleReceipts(id));
         if(chatSettings.receipts(id)){receiptStatusView=text("",13,muted,false);receiptStatusView.setPadding(dp(60),0,dp(16),dp(10));preferences.addView(receiptStatusView);updateReceiptStatus();}
-        preferenceRow(preferences,R.drawable.ic_bell,0xff8b5cf6,"Notifications",muted?"Muted":chatSettings.snoozed(id)?"Paused until "+snoozeLabel(id):"On",()->notificationChoices(id));
+        preferenceRow(preferences,R.drawable.ic_bell,0xff8b5cf6,"Notifications",isMuted?"Muted":chatSettings.snoozed(id)?"Paused until "+snoozeLabel(id):"On",()->notificationChoices(id));
         if(group)preferenceRow(preferences,R.drawable.ic_gallery,0xff14b8a6,"Group photo",Avatars.ownGroupPhoto(this,id).isFile()?"Yours, on this phone":"Set one on this phone",()->groupPhotoMenu(id));
         // More things to do with this chat.
         gap(content,16);content.addView(text("More",14,muted,true));gap(content,8);LinearLayout more=menuGroup(content);
