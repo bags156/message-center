@@ -2240,7 +2240,7 @@ public class PairedActivity extends Activity {
     private View quickButton(int icon,String label,boolean on,Runnable action){LinearLayout b=vertical();b.setGravity(Gravity.CENTER_HORIZONTAL);b.setPadding(0,dp(2),0,dp(2));
         FrameLayout face=new FrameLayout(this);face.setBackground(oval(on?fab:surface));ImageView i=new ImageView(this);i.setImageResource(icon);i.setImageTintList(ColorStateList.valueOf(on?onFab:ink));i.setPadding(dp(14),dp(14),dp(14),dp(14));
         face.addView(i,new FrameLayout.LayoutParams(-1,-1));b.addView(face,new LinearLayout.LayoutParams(dp(52),dp(52)));
-        TextView t=text(label,12,muted,false);t.setPadding(0,dp(6),0,0);b.addView(t);b.setContentDescription(label);pressDim(b);b.setOnClickListener(v->action.run());return b;}
+        TextView t=text(label,12,muted,false);t.setPadding(0,dp(6),0,0);t.setGravity(Gravity.CENTER_HORIZONTAL);b.addView(t);b.setContentDescription(label);pressDim(b);b.setOnClickListener(v->action.run());return b;}
     // ---- Pinned messages and "Who's this?" (both under a chat's header) ----
     private ChatPins pins;private LinearLayout pinBar;private int pinShown;
     private LinearLayout birthdayBar;
@@ -4092,8 +4092,8 @@ public class PairedActivity extends Activity {
     private void sharedTileButton(LinearLayout tiles,int icon,String label,int count,Runnable open){boolean any=count>0||label.equals("Recipes");
         LinearLayout t=vertical();t.setGravity(Gravity.CENTER_HORIZONTAL);t.setPadding(dp(4),dp(12),dp(4),dp(10));t.setBackground(shape(surface,16));
         ImageView i=new ImageView(this);i.setImageResource(icon);i.setImageTintList(ColorStateList.valueOf(any?chatSettings.theme(chatId).accent(dark):muted));t.addView(i,new LinearLayout.LayoutParams(dp(22),dp(22)));
-        TextView n=text(count>999?String.format(Locale.US,"%,d",count):String.valueOf(count),16,any?ink:muted,true);n.setPadding(0,dp(6),0,0);t.addView(n);
-        TextView l=text(label,12,muted,false);l.setSingleLine(true);t.addView(l);if(!any)t.setAlpha(0.6f);
+        TextView n=text(count>999?String.format(Locale.US,"%,d",count):String.valueOf(count),16,any?ink:muted,true);n.setPadding(0,dp(6),0,0);n.setGravity(Gravity.CENTER_HORIZONTAL);t.addView(n);
+        TextView l=text(label,12,muted,false);l.setSingleLine(true);l.setGravity(Gravity.CENTER_HORIZONTAL);t.addView(l);if(!any)t.setAlpha(0.6f);
         t.setContentDescription((label.equals("Photos")?"Photos & videos":label)+", "+count);if(any){pressDim(t);t.setOnClickListener(v->open.run());}
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);tiles.addView(t,lp);}
     /** Recipes from this chat: the recipe box, just theirs, always there (with "Look through the whole conversation" inside). */
