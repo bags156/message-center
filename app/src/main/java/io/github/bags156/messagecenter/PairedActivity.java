@@ -688,7 +688,7 @@ public class PairedActivity extends Activity {
         box.setContentDescription("Latest messages from "+PairedProtocol.title(c)+". Tap to open the chat.");pressDim(box);box.setOnClickListener(v->open.run());return box;}
     /** One message's line in a peek: what it says, or what it carries ("📷 Photo") when it's only an attachment. */
     private String peekLine(JSONObject m,JSONObject c){boolean[] mine={false};String body=Effects.preview(ChatText.withoutMediaEmoji(previewOf(m,c,mine))).trim();
-        if(!body.isEmpty())return body;List<JSONObject> media=PairedProtocol.media(m);if(media.isEmpty())return "";String label=PairedProtocol.mediaLabel(media.get(0));
+        if(!body.isEmpty())return linkSnippet(body);List<JSONObject> media=PairedProtocol.media(m);if(media.isEmpty())return "";String label=PairedProtocol.mediaLabel(media.get(0));
         String icon=label.equals("Photo")?"\uD83D\uDCF7 ":label.equals("Video")?"\uD83C\uDFA5 ":label.equals("Voice message")?"\uD83C\uDFA4 ":label.equals("GIF")?"":"\uD83D\uDCCE ";
         return icon+label+(media.size()>1?" +"+(media.size()-1):"");}
     /** A banner at that time about the chat, with its latest message (what notifications may show permitting). */
