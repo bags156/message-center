@@ -1113,6 +1113,8 @@ public class PairedActivity extends Activity {
         if(!muted){labels.add(snoozed?"Snoozed until "+snoozeLabel(id)+": change\u2026":"Snooze\u2026");actions.add(()->snoozeMenu(id));}
         String own=NotificationPrivacy.own(this,id);labels.add("Message previews: "+NotificationPrivacy.label(own.isEmpty()?NotificationPrivacy.mode(this):own));actions.add(()->chatNotificationContent(id));
         boolean offCar=chatSettings.hiddenFromCar(id);labels.add(offCar?"Hidden from Android Auto: show it":"Hide from Android Auto");actions.add(()->showInCar(id,offCar));
+        // Sound, vibration and priority are Android's, per conversation: its settings page for this chat.
+        JSONObject c=store.chat(id);labels.add("Sound & priority");actions.add(()->{PairedService.ensureShortcut(this,id);PairedService.openConversationSettings(this,id,c==null?"":PairedProtocol.title(c));});
         menuSheet("Notifications",labels,actions);}
     /**
      * Whether a chat shows in Android Auto. Hidden, its messages don't appear or get read out in the car;
@@ -2147,77 +2149,98 @@ public class PairedActivity extends Activity {
         fill.accept("");int tall=Math.round(getResources().getDisplayMetrics().heightPixels*0.6f);content.addView(sc,new LinearLayout.LayoutParams(-1,Math.min(tall,groups.size()*dp(52)+dp(8))));
         d[0]=sheet(content,WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);}
     /** Everyone in the conversation, plus this chat's settings. */
+    /**
+     * A chat's Details: a header (photo, name, number) with quick buttons, the people (groups), groups in
+     * common (one-to-one), notes, what's been shared, then cards: the chat's settings, more things to do,
+     * and archive/block/delete on their own. Each thing appears once.
+     */
     private void details(){JSONObject c=store.chat(chatId);if(c==null)return;remember();String id=chatId;boolean group=PairedProtocol.other(c)==null;
         base("details");header(group?"Group details":"Details",()->thread(id));
         ScrollView sc=new ScrollView(this);sc.setVerticalScrollBarEnabled(false);LinearLayout content=vertical();content.setPadding(dp(8),0,dp(8),dp(24));sc.addView(content);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
+        List<JSONObject> people=PairedProtocol.members(c);boolean single=!group&&people.size()==1;JSONObject person=single?people.get(0):null;
+        String number=person==null?"":person.optString("formattedNumber",PairedProtocol.number(person));
+        // Header: photo, name (tap to rename a group, or give a person a nickname), the number or who's in it.
         LinearLayout top=vertical();top.setGravity(Gravity.CENTER_HORIZONTAL);top.addView(avatar(c,88));gap(top,12);
-        TextView t=text(PairedProtocol.title(c),22,ink,false);t.setGravity(Gravity.CENTER);List<JSONObject> people=PairedProtocol.members(c);
-        if(group&&PairedProtocol.rcs(c)){LinearLayout named=row();named.setGravity(Gravity.CENTER);named.setPadding(dp(8),dp(4),dp(8),dp(4));pressable(named);named.addView(t);
+        TextView t=text(PairedProtocol.title(c),22,ink,false);t.setGravity(Gravity.CENTER);
+        boolean renamable=group?PairedProtocol.rcs(c):person!=null&&!PairedProtocol.number(person).isEmpty();
+        if(renamable){LinearLayout named=row();named.setGravity(Gravity.CENTER);named.setPadding(dp(8),dp(4),dp(8),dp(4));pressable(named);named.addView(t);
             ImageView pen=new ImageView(this);pen.setImageResource(R.drawable.ic_edit);pen.setImageTintList(ColorStateList.valueOf(muted));LinearLayout.LayoutParams pl=new LinearLayout.LayoutParams(dp(18),dp(18));pl.leftMargin=dp(8);named.addView(pen,pl);
-            named.setContentDescription("Group name: "+PairedProtocol.title(c)+". Tap to rename it.");named.setOnClickListener(v->renameGroup(id));top.addView(named);}
+            if(group){named.setContentDescription("Group name: "+PairedProtocol.title(c)+". Tap to rename it.");named.setOnClickListener(v->renameGroup(id));}
+            else{String nick=Nicknames.get(PairedProtocol.number(person));named.setContentDescription("Name: "+PairedProtocol.title(c)+". Tap to "+(nick.isEmpty()?"set a nickname.":"change the nickname."));named.setOnClickListener(v->setNickname(person));}
+            top.addView(named);}
         else top.addView(t);
-        if(group){gap(top,4);TextView count=text((people.size()+1)+" people, including you",14,muted,false);count.setGravity(Gravity.CENTER);top.addView(count);}
-        content.addView(top,new LinearLayout.LayoutParams(-1,-2));gap(content,20);
-        content.addView(text(group?"Members":"Contact",14,muted,true));gap(content,4);
-        boolean editable=group&&PairedProtocol.rcs(c);
-        // One-to-one: their name is already the big heading, so this row is their number and what it does.
-        boolean single=!group&&people.size()==1;
-        if(single){JSONObject p=people.get(0);String number=p.optString("formattedNumber",PairedProtocol.number(p));boolean shown=number.isEmpty()||number.equals(PairedProtocol.title(c));
-            LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(4),dp(10),dp(4),dp(10));pressable(r);r.addView(roundIcon(R.drawable.ic_call,surface,ink,44));
-            LinearLayout texts=vertical();texts.setPadding(dp(16),0,dp(8),0);texts.addView(text(shown?"Phone":number,17,ink,false));texts.addView(text("Call, copy the number, set a nickname",14,muted,false));
-            r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));r.setContentDescription((shown?"Phone":number)+". Call, copy the number, or set a nickname.");r.setOnClickListener(v->memberActions(p));content.addView(r);}
-        for(JSONObject p:single?java.util.Collections.<JSONObject>emptyList():people){String name=PairedProtocol.name(p),number=p.optString("formattedNumber",PairedProtocol.number(p));
-            LinearLayout r=row();r.setPadding(dp(4),dp(10),dp(4),dp(10));pressable(r);r.addView(personAvatar(p,name,44));
-            LinearLayout texts=vertical();texts.setPadding(dp(16),0,dp(8),0);texts.addView(text(name,17,ink,false));if(!number.isEmpty()&&!number.equals(name))texts.addView(text(number,14,muted,false));
-            r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
-            // RCS groups: an X on each person takes them out (after asking); it's also in their tap menu.
-            if(editable){ImageView remove=new ImageView(this);remove.setImageResource(R.drawable.ic_close);remove.setImageTintList(ColorStateList.valueOf(muted));remove.setPadding(dp(12),dp(12),dp(12),dp(12));
-                pressDim(remove);remove.setContentDescription("Remove "+name+" from the group");remove.setOnClickListener(v->confirmRemoveMember(id,p));
-                r.addView(remove,new LinearLayout.LayoutParams(dp(44),dp(44)));}
-            r.setOnClickListener(v->memberActions(p));content.addView(r);}
-        // One-to-one: the group chats you're both in.
+        if(group){gap(top,2);TextView count=text((people.size()+1)+" people, including you",14,muted,false);count.setGravity(Gravity.CENTER);top.addView(count);}
+        else if(!number.isEmpty()&&!number.equals(PairedProtocol.title(c))){TextView num=text(number,15,muted,false);num.setGravity(Gravity.CENTER);num.setPadding(dp(12),dp(2),dp(12),dp(4));pressDim(num);
+            num.setContentDescription(number+". Tap to copy.");String raw=PairedProtocol.number(person);
+            num.setOnClickListener(v->{getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Number",raw));toast("Number copied");});top.addView(num);}
+        gap(top,16);
+        LinearLayout quick=row();quick.setGravity(Gravity.CENTER);boolean isMuted=chatSettings.muted(id),pinned=chatSettings.pinned(c);
+        if(person!=null&&!PairedProtocol.number(person).isEmpty()){String raw=PairedProtocol.number(person);quick.addView(quickButton(R.drawable.ic_call,"Call",false,()->callNumber(raw)),new LinearLayout.LayoutParams(0,-2,1));}
+        quick.addView(quickButton(R.drawable.ic_search,"Search",false,()->{thread(id);searchChat();}),new LinearLayout.LayoutParams(0,-2,1));
+        quick.addView(quickButton(isMuted?R.drawable.ic_volume_off:R.drawable.ic_bell,isMuted?"Unmute":"Mute",isMuted,()->{toggleMute(id);details();}),new LinearLayout.LayoutParams(0,-2,1));
+        quick.addView(quickButton(R.drawable.ic_pin,pinned?"Unpin":"Pin",pinned,()->{togglePin(c);details();}),new LinearLayout.LayoutParams(0,-2,1));
+        top.addView(quick,new LinearLayout.LayoutParams(-1,-2));
+        content.addView(top,new LinearLayout.LayoutParams(-1,-2));gap(content,18);
+        // Groups: who's in it (an X takes someone out of an RCS group; so does their tap menu), you, and adding people.
+        if(group){content.addView(text("Members",14,muted,true));gap(content,4);boolean editable=PairedProtocol.rcs(c);
+            for(JSONObject p:people){String name=PairedProtocol.name(p),num=p.optString("formattedNumber",PairedProtocol.number(p));
+                LinearLayout r=row();r.setPadding(dp(4),dp(10),dp(4),dp(10));pressable(r);r.addView(personAvatar(p,name,44));
+                LinearLayout texts=vertical();texts.setPadding(dp(16),0,dp(8),0);texts.addView(text(name,17,ink,false));if(!num.isEmpty()&&!num.equals(name))texts.addView(text(num,14,muted,false));
+                r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
+                if(editable){ImageView remove=new ImageView(this);remove.setImageResource(R.drawable.ic_close);remove.setImageTintList(ColorStateList.valueOf(muted));remove.setPadding(dp(12),dp(12),dp(12),dp(12));
+                    pressDim(remove);remove.setContentDescription("Remove "+name+" from the group");remove.setOnClickListener(v->confirmRemoveMember(id,p));
+                    r.addView(remove,new LinearLayout.LayoutParams(dp(44),dp(44)));}
+                r.setOnClickListener(v->memberActions(p));content.addView(r);}
+            LinearLayout me=row();me.setPadding(dp(4),dp(10),dp(4),dp(10));me.addView(personAvatar(null,"You",44));TextView you=text("You",17,ink,false);you.setPadding(dp(16),0,0,0);me.addView(you);content.addView(me);
+            if(editable){LinearLayout more=row();more.setPadding(dp(4),dp(10),dp(4),dp(10));pressable(more);FrameLayout plus=new FrameLayout(this);plus.setBackground(oval(surface));
+                ImageView add=new ImageView(this);add.setImageResource(R.drawable.ic_add);add.setImageTintList(ColorStateList.valueOf(ink));add.setPadding(dp(11),dp(11),dp(11),dp(11));plus.addView(add,new FrameLayout.LayoutParams(-1,-1));
+                more.addView(plus,new LinearLayout.LayoutParams(dp(44),dp(44)));TextView addText=text("Add people",17,ink,false);addText.setPadding(dp(16),0,0,0);more.addView(addText);
+                more.setContentDescription("Add people to the group");more.setOnClickListener(v->addPeopleTo(id));content.addView(more);}
+            else{TextView fixed=text("Picture-message (MMS) groups can't change who's in them. Start a new group instead.",13,muted,false);fixed.setPadding(dp(8),dp(8),dp(8),dp(4));content.addView(fixed);}
+            gap(content,12);}
+        // One-to-one: the groups you're both in, as one row (the list opens from it).
         if(!group){JSONObject other=PairedProtocol.other(c);List<JSONObject> common=WhoIsThis.find(PairedProtocol.number(other),id,allChats(),null).groups;
-            // The three most recent, small; the rest (people can share dozens) in a list of their own.
-            if(!common.isEmpty()){gap(content,16);LinearLayout head=row();head.addView(text("Groups in common",14,muted,true),new LinearLayout.LayoutParams(0,-2,1));head.addView(text(String.valueOf(common.size()),14,muted,false));content.addView(head);gap(content,2);
-                for(int i=0;i<Math.min(3,common.size());i++)content.addView(groupRow(common.get(i),null));
-                if(common.size()>3){TextView all=text("See all "+common.size()+" groups",15,chatSettings.theme(id).accent(dark),true);all.setPadding(dp(4),dp(12),dp(4),dp(12));pressable(all);
-                    String name=PairedProtocol.firstName(other);all.setOnClickListener(v->groupsSheet(common,name));content.addView(all);}}}
-        if(group){LinearLayout me=row();me.setPadding(dp(4),dp(10),dp(4),dp(10));me.addView(personAvatar(null,"You",44));TextView you=text("You",17,ink,false);you.setPadding(dp(16),0,0,0);me.addView(you);content.addView(me);}
-        // RCS groups: add people here (remove them from their row). Picture-message (MMS) groups are fixed.
-        if(group&&PairedProtocol.rcs(c)){LinearLayout more=row();more.setPadding(dp(4),dp(10),dp(4),dp(10));pressable(more);FrameLayout plus=new FrameLayout(this);plus.setBackground(oval(surface));
-            ImageView add=new ImageView(this);add.setImageResource(R.drawable.ic_add);add.setImageTintList(ColorStateList.valueOf(ink));add.setPadding(dp(11),dp(11),dp(11),dp(11));plus.addView(add,new FrameLayout.LayoutParams(-1,-1));
-            more.addView(plus,new LinearLayout.LayoutParams(dp(44),dp(44)));TextView addText=text("Add people",17,ink,false);addText.setPadding(dp(16),0,0,0);more.addView(addText);
-            more.setContentDescription("Add people to the group");more.setOnClickListener(v->addPeopleTo(id));content.addView(more);}
-        else if(group){TextView fixed=text("Picture-message (MMS) groups can't change who's in them. Start a new group instead.",13,muted,false);fixed.setPadding(dp(8),dp(8),dp(8),dp(4));content.addView(fixed);}
-        gap(content,16);notesCard(content,notesKeyFor(c),PairedProtocol.title(c),this::details);
+            if(!common.isEmpty()){String first=PairedProtocol.firstName(other);LinearLayout gr=row();gr.setGravity(Gravity.CENTER_VERTICAL);gr.setPadding(dp(4),dp(8),dp(4),dp(8));pressable(gr);
+                int shown=Math.min(3,common.size()),size=32,step=20;FrameLayout faces=new FrameLayout(this);
+                for(int i=shown-1;i>=0;i--){FrameLayout ring=new FrameLayout(this);ring.setBackground(oval(bg));ring.setPadding(dp(2),dp(2),dp(2),dp(2));ring.addView(avatar(common.get(i),size-4),new FrameLayout.LayoutParams(-1,-1));
+                    FrameLayout.LayoutParams fl=new FrameLayout.LayoutParams(dp(size),dp(size));fl.leftMargin=dp(i*step);faces.addView(ring,fl);}
+                gr.addView(faces,new LinearLayout.LayoutParams(dp(size+step*(shown-1)),dp(size)));
+                TextView label=text(common.size()+(common.size()==1?" group":" groups")+" in common",16,ink,false);label.setPadding(dp(14),0,dp(8),0);gr.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+                gr.addView(text("\u203a",20,muted,false));gr.setContentDescription(label.getText()+" with "+first);gr.setOnClickListener(v->groupsSheet(common,first));content.addView(gr);gap(content,8);}}
+        notesCard(content,notesKeyFor(c),PairedProtocol.title(c),this::details);
         // What's been shared here; filled in once it's been looked up.
         LinearLayout shared=vertical();content.addView(shared,new LinearLayout.LayoutParams(-1,-2));
         loadShared(id,sh->{if(screen.equals("details")&&chatId.equals(id))fillSharedSummary(shared,sh);});
+        // Chat settings.
         gap(content,20);content.addView(text("Chat settings",14,muted,true));gap(content,8);LinearLayout preferences=menuGroup(content);
-        menuSwitch(preferences,R.drawable.ic_pin,0xfff59e0b,"Pin to top",chatSettings.pinned(c),on->{togglePin(c);details();});
-        preferenceRow(preferences,R.drawable.ic_palette,0xffec4899,"Theme & background",chatSettings.theme(id).label+(chatSettings.background(id).isEmpty()?"":" · custom background"),()->chooseTheme(id));
+        preferenceRow(preferences,R.drawable.ic_palette,0xffec4899,"Theme & background",chatSettings.theme(id).label+(chatSettings.background(id).isEmpty()?"":" \u00b7 custom background"),()->chooseTheme(id));
         if(!group){String name=PairedProtocol.firstName(PairedProtocol.other(c)),app=theirMusicLabel(id);String summary=app.equals("off")?"Send links unchanged":app.equals("not known yet")?"Choose their preferred music app":app;
             preferenceRow(preferences,R.drawable.ic_play,0xff10b981,"Music links",summary,()->chooseTheirMusic(id,name));}
         detailTranslationSummary=preferenceRow(preferences,R.drawable.ic_translate,0xff3b82f6,"Sending language",translationSummary(id),()->translationSettings(id));
         menuSwitch(preferences,R.drawable.ic_eye,0xff3b82f6,"Send read receipts",chatSettings.receipts(id),on->toggleReceipts(id));
-        if(chatSettings.receipts(id)){receiptStatusView=text("",13,muted,false);receiptStatusView.setPadding(dp(60),0,dp(16),dp(10));preferences.addView(receiptStatusView);updateReceiptStatus();
-            sheetAction(content,"Read receipt status / retry…",()->{JSONObject latest=store.latestIncoming(id);if(latest!=null&&chatSettings.seen(id)>=PairedProtocol.time(latest))PairedService.viewedForReceipts(this,store.chat(id),latest,true);PairedService.refreshReceiptSettings();updateReceiptStatus();});}
-        preferenceRow(preferences,R.drawable.ic_bell,0xff8b5cf6,"Notifications",chatSettings.muted(id)?"Muted":chatSettings.snoozed(id)?"Paused until "+snoozeLabel(id):"On",()->notificationChoices(id));gap(content,14);
-        if(group){
-            // Google's connection can rename RCS groups for everyone; a group photo can only be set here, on this phone.
-            if(PairedProtocol.rcs(c))sheetAction(content,"Rename group…",()->renameGroup(id));
-            sheetAction(content,Avatars.ownGroupPhoto(this,id).isFile()?"Group photo: yours, on this phone (change)":"Group photo on this phone…",()->groupPhotoMenu(id));}
-        sheetAction(content,"Search in chat",()->{thread(id);searchChat();});
-        sheetAction(content,"Refresh from Google",()->{thread(id);loadMessages(false,true);});
-        sheetAction(content,"Load older messages",()->{thread(id);loadOlderMessages();});
-        sheetAction(content,"Needs a reply / mark handled…",()->replyFollowUp(c));
-        if(!group&&!people.isEmpty()){JSONObject p0=people.get(0);String nick=Nicknames.get(PairedProtocol.number(p0));sheetAction(content,nick.isEmpty()?"Set a nickname…":"Nickname: "+nick+" (change)",()->setNickname(p0));}
-        sheetAction(content,"Export chat to a file",()->exportChat(id));
-        sheetAction(content,"Notification sound & priority",()->{PairedService.ensureShortcut(this,id);PairedService.openConversationSettings(this,id,PairedProtocol.title(c));});
+        if(chatSettings.receipts(id)){receiptStatusView=text("",13,muted,false);receiptStatusView.setPadding(dp(60),0,dp(16),dp(10));preferences.addView(receiptStatusView);updateReceiptStatus();}
+        preferenceRow(preferences,R.drawable.ic_bell,0xff8b5cf6,"Notifications",isMuted?"Muted":chatSettings.snoozed(id)?"Paused until "+snoozeLabel(id):"On",()->notificationChoices(id));
+        if(group)preferenceRow(preferences,R.drawable.ic_gallery,0xff14b8a6,"Group photo",Avatars.ownGroupPhoto(this,id).isFile()?"Yours, on this phone":"Set one on this phone",()->groupPhotoMenu(id));
+        // More things to do with this chat.
+        gap(content,16);content.addView(text("More",14,muted,true));gap(content,8);LinearLayout more=menuGroup(content);
+        menuRow(more,R.drawable.ic_task,0xfff97316,"Needs a reply",null,false,()->replyFollowUp(c));
+        if(chatSettings.receipts(id))menuRow(more,R.drawable.ic_eye,0xff3b82f6,"Read receipt status",null,false,()->{JSONObject latest=store.latestIncoming(id);if(latest!=null&&chatSettings.seen(id)>=PairedProtocol.time(latest))PairedService.viewedForReceipts(this,store.chat(id),latest,true);PairedService.refreshReceiptSettings();updateReceiptStatus();toast("Checked again");});
+        menuRow(more,R.drawable.ic_file,0xff8b5cf6,"Export chat to a file",null,false,()->exportChat(id));
+        menuRow(more,R.drawable.ic_history,0xff10b981,"Load older messages",null,false,()->{thread(id);loadOlderMessages();});
+        menuRow(more,R.drawable.ic_refresh,0xff14b8a6,"Refresh from Google",null,false,()->{thread(id);loadMessages(false,true);});
+        if(!bubble())menuRow(more,R.drawable.ic_chat,0xff3b82f6,"Open as bubble",null,false,()->openBubble(id));
+        // Archive, block and delete, apart from the rest.
         if(!bubble()){boolean archived=c.optString("status").contains("ARCHIVED"),blocked=c.optString("status").equals("BLOCKED_FOLDER")||c.optString("status").equals("SPAM_FOLDER");
-            sheetAction(content,archived?"Unarchive":"Archive",()->archive(c,!archived));sheetAction(content,blocked?"Unblock":"Block…",()->block(c));sheetAction(content,"Delete conversation…",()->deleteChat(c));}
-        if(!bubble())sheetAction(content,"Open as bubble",()->openBubble(id));
+            gap(content,16);LinearLayout away=menuGroup(content);
+            menuRow(away,R.drawable.ic_archive,0xff64748b,archived?"Unarchive":"Archive",null,false,()->archive(c,!archived));
+            menuRow(away,R.drawable.ic_block,0xffef4444,blocked?"Unblock":"Block\u2026",null,!blocked,()->block(c));
+            menuRow(away,R.drawable.ic_delete,0xffef4444,"Delete conversation\u2026",null,true,()->deleteChat(c));}
         requestMemberPhotos(c,()->{if(screen.equals("details")&&chatId.equals(id))details();});}
+    /** A round button with a word under it, for the quick actions under a chat's name. {@code on}: lit (muted, pinned). */
+    private View quickButton(int icon,String label,boolean on,Runnable action){LinearLayout b=vertical();b.setGravity(Gravity.CENTER_HORIZONTAL);b.setPadding(0,dp(2),0,dp(2));
+        FrameLayout face=new FrameLayout(this);face.setBackground(oval(on?fab:surface));ImageView i=new ImageView(this);i.setImageResource(icon);i.setImageTintList(ColorStateList.valueOf(on?onFab:ink));i.setPadding(dp(14),dp(14),dp(14),dp(14));
+        face.addView(i,new FrameLayout.LayoutParams(-1,-1));b.addView(face,new LinearLayout.LayoutParams(dp(52),dp(52)));
+        TextView t=text(label,12,muted,false);t.setPadding(0,dp(6),0,0);t.setGravity(Gravity.CENTER_HORIZONTAL);b.addView(t);b.setContentDescription(label);pressDim(b);b.setOnClickListener(v->action.run());return b;}
     // ---- Pinned messages and "Who's this?" (both under a chat's header) ----
     private ChatPins pins;private LinearLayout pinBar;private int pinShown;
     private LinearLayout birthdayBar;
@@ -4057,15 +4080,25 @@ public class PairedActivity extends Activity {
         if(!s.photos.isEmpty()){int cols=4,g=dp(4),tile=(getResources().getDisplayMetrics().widthPixels-dp(16)-g*(cols-1))/cols;LinearLayout strip=row();
             for(int i=0;i<Math.min(cols,s.photos.size());i++){LinearLayout.LayoutParams tl=new LinearLayout.LayoutParams(tile,tile);if(i>0)tl.setMarginStart(g);strip.addView(sharedTile(s.photos.get(i),tile),tl);}
             box.addView(strip);gap(box,4);}
-        sharedRow(box,"Photos & videos",s.photos.size(),0);if(!s.songs.isEmpty())sharedRow(box,"Songs",s.songs.size(),3);
-        recipesRow(box,recipes);
-        sharedRow(box,"Links",s.links.size(),1);sharedRow(box,"Files",s.files.size(),2);}
+        // One line of small tiles, each opening its tab (recipes: the recipe box, just theirs).
+        LinearLayout tiles=row();String id=chatId;
+        sharedTileButton(tiles,R.drawable.ic_gallery,"Photos",s.photos.size(),()->sharedScreen(0));
+        if(!s.songs.isEmpty())sharedTileButton(tiles,R.drawable.ic_music_note,"Songs",s.songs.size(),()->sharedScreen(3));
+        sharedTileButton(tiles,R.drawable.ic_recipe,"Recipes",recipes,()->recipeBoxScreen(id));
+        sharedTileButton(tiles,R.drawable.ic_link,"Links",s.links.size(),()->sharedScreen(1));
+        sharedTileButton(tiles,R.drawable.ic_file,"Files",s.files.size(),()->sharedScreen(2));
+        gap(box,4);box.addView(tiles,new LinearLayout.LayoutParams(-1,-2));}
+    /** A small tile: icon, how many, what. One with none is dimmed and does nothing (except Recipes, which can look for some). */
+    private void sharedTileButton(LinearLayout tiles,int icon,String label,int count,Runnable open){boolean any=count>0||label.equals("Recipes");
+        LinearLayout t=vertical();t.setGravity(Gravity.CENTER_HORIZONTAL);t.setPadding(dp(4),dp(12),dp(4),dp(10));t.setBackground(shape(surface,16));
+        ImageView i=new ImageView(this);i.setImageResource(icon);i.setImageTintList(ColorStateList.valueOf(any?chatSettings.theme(chatId).accent(dark):muted));t.addView(i,new LinearLayout.LayoutParams(dp(22),dp(22)));
+        TextView n=text(count>999?String.format(Locale.US,"%,d",count):String.valueOf(count),16,any?ink:muted,true);n.setPadding(0,dp(6),0,0);n.setGravity(Gravity.CENTER_HORIZONTAL);t.addView(n);
+        TextView l=text(label,12,muted,false);l.setSingleLine(true);l.setGravity(Gravity.CENTER_HORIZONTAL);t.addView(l);if(!any)t.setAlpha(0.6f);
+        t.setContentDescription((label.equals("Photos")?"Photos & videos":label)+", "+count);if(any){pressDim(t);t.setOnClickListener(v->open.run());}
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);tiles.addView(t,lp);}
     /** Recipes from this chat: the recipe box, just theirs, always there (with "Look through the whole conversation" inside). */
     private void recipesRow(LinearLayout box,int recipes){LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(8),dp(14),dp(8),dp(14));r.addView(text("Recipes",17,ink,false),new LinearLayout.LayoutParams(0,-2,1));
         r.addView(text((recipes==0?"None yet":String.valueOf(recipes))+"  \u203a",15,muted,false));r.setContentDescription("Recipes, "+(recipes==0?"none yet":String.valueOf(recipes)));pressable(r);String id=chatId;r.setOnClickListener(v->recipeBoxScreen(id));box.addView(r);}
-    private void sharedRow(LinearLayout box,String label,int count,int tab){LinearLayout r=row();r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(dp(8),dp(14),dp(8),dp(14));
-        r.addView(text(label,17,ink,false),new LinearLayout.LayoutParams(0,-2,1));r.addView(text(count==0?"None":count+"  ›",15,muted,false));
-        r.setContentDescription(label+", "+count);if(count>0){pressable(r);r.setOnClickListener(v->sharedScreen(tab));}box.addView(r);}
     private void mediaScreen(){sharedScreen(0);}
     /** Photos & videos, songs (when there are any), links, and files shared in this chat, in tabs, newest first under month headings. */
     private void sharedScreen(int tab){JSONObject c=store.chat(chatId);if(c==null)return;String id=chatId;sharedTab=tab;base("media");header("Shared",this::details);
