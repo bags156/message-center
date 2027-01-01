@@ -221,6 +221,7 @@ public class PairedActivity extends Activity {
         if(stored.equals(composer.getText().toString()))return;composer.setText(stored);composer.setSelection(stored.length());}
     @Override protected void onSaveInstanceState(Bundle out){remember();out.putString("screen",screen);out.putBoolean("unread_only",unreadOnly);if(screen.equals("settings")&&settingsScroll!=null){out.putInt("settings_y",settingsScroll.getScrollY());out.putString("settings_page",settingsScreen.settingsPage);}if(pendingCapture!=null)out.putString("capture",pendingCapture.getPath());out.putString("chat",chatId);if(screen.equals("chat")){Spot at=chatSpotNow();if(at!=null){out.putString("spot",at.id);out.putInt("spot_offset",at.offset);}}out.putString("reply",replyId);out.putString("draft",drafts.getOrDefault(chatId,""));super.onSaveInstanceState(out);}
     @Override public void onBackPressed(){if(selecting){stopSelecting();return;}
+        if(screen.equals("inbox")&&pickingChats()){stopPickingChats();return;}
         if(screen.equals("inbox")&&searchRow!=null&&searchRow.getVisibility()==View.VISIBLE){closeSearch();return;}
         if(screen.equals("recipes")){if(recipeChat.isEmpty())inbox();else details();return;}
         // A new group: back from naming it goes back to picking people; back from picking leaves the group.
@@ -249,6 +250,7 @@ public class PairedActivity extends Activity {
         bg=colors[0];card=colors[1];surface=colors[2];ink=colors[3];muted=colors[4];
         fab=dark?0xff3b4766:0xffd3e3fd;onFab=dark?0xffd8e2ff:0xff0b1f3a;danger=dark?0xfff2b8b5:0xffb3261e;
         getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
+        if(!name.equals("inbox")){pickedChats.clear();chatPickBar=null;}
         frame=new FrameLayout(this);frame.setBackgroundColor(bg);
         root=vertical();root.setPadding(dp(16),dp(8),dp(16),dp(8));frame.addView(root,new FrameLayout.LayoutParams(-1,-1));
         frame.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime());v.setPadding(0,bars.top,0,bars.bottom);return insets;});
@@ -425,7 +427,7 @@ public class PairedActivity extends Activity {
         // Back from a chat (or Settings): the same rows in view, or the top if you replied (that chat moved up).
         if(inboxScrollY>0&&inboxKey.equals(inboxKey())&&!repliedSinceInbox){inboxRestore=inboxBack;inboxRestoreY=inboxScrollY;}
         inboxBack=null;inboxScrollY=-1;repliedSinceInbox=false;Perf.end("inbox: screen",perf);
-        renderInbox();refreshInbox(false);Perf.end("inbox: total",perfAll);
+        renderInbox();refreshInbox(false);if(pickingChats())showChatPickBar();Perf.end("inbox: total",perfAll);
     }
     private int inboxScrollY=-1;private String inboxKey="";private boolean repliedSinceInbox;
     // ---- Inbox: the rows you're looking at stay still when the list changes around them ----
@@ -531,7 +533,7 @@ public class PairedActivity extends Activity {
         List<JSONObject> promos=new ArrayList<>();
         if(promoOnly){List<JSONObject> only=new ArrayList<>();for(JSONObject c:chats)if(promotion(c))only.add(c);chats=only;}
         else if(folder==1&&!unknownOnly&&!needsReplyOnly&&!unreadOnly&&query.trim().isEmpty()&&promotionsSeparate()){for(JSONObject c:chats)if(promotion(c))promos.add(c);chats.removeAll(promos);}
-        noChatHits=chats.isEmpty()&&promos.isEmpty();
+        noChatHits=chats.isEmpty()&&promos.isEmpty();listedChats.clear();for(JSONObject c:chats)listedChats.add(c.optString("conversationID"));
         // While searching, an empty chat list says nothing: the message results below speak for it.
         if(chats.isEmpty()&&promos.isEmpty()&&!filtering&&query.trim().isEmpty()){TextView empty=text(PairedService.ready()?(query.isEmpty()?(unreadOnly?"No unread conversations.":needsReplyOnly?"All caught up in your synced conversations.":promoOnly?"No promotions.":"No conversations here yet."):"No chats with that name."):"Your conversations will appear once the connection is ready.",15,muted,false);
             empty.setGravity(Gravity.CENTER);empty.setPadding(dp(24),dp(48),dp(24),dp(24));items.addView(empty);}
@@ -551,8 +553,11 @@ public class PairedActivity extends Activity {
     private View inboxRow(JSONObject c){
         String id=c.optString("conversationID");boolean unread=chatSettings.unread(c),pinned=chatSettings.pinned(c);String draft=drafts.getOrDefault(id,"").trim();
         LinearLayout entry=row();entry.setPadding(dp(4),dp(unreadOnly?7:9),dp(4),dp(unreadOnly?7:9));entry.setGravity(Gravity.CENTER_VERTICAL);
-        pressable(entry);
-        entry.addView(avatar(c,unreadOnly?36:46));
+        // While picking several, a picked chat shows a check in place of its photo and a tinted row.
+        boolean picking=pickingChats(),picked=pickedChats.contains(id);
+        if(picked){entry.setBackground(shape((fab&0x00ffffff)|0x59000000,18));pressDim(entry);}else pressable(entry);
+        entry.addView(picked?pickedMark(unreadOnly?36:46):avatar(c,unreadOnly?36:46));
+        if(picking)entry.setContentDescription(PairedProtocol.title(c)+(picked?", selected":", not selected"));
         LinearLayout middle=vertical();middle.setPadding(dp(unreadOnly?10:14),0,dp(8),0);
         Birthdays.Birthday bday=Birthdays.forChat(this,c);boolean cake=bday!=null&&Birthdays.daysUntil(bday,java.time.LocalDate.now())==0;
         TextView title=text(PairedProtocol.title(c)+(cake?" \uD83C\uDF82":""),16,ink,unread);title.setTextSize(16.5f*textScale);title.setSingleLine(true);title.setEllipsize(TextUtils.TruncateAt.END);middle.addView(title);
@@ -577,7 +582,7 @@ public class PairedActivity extends Activity {
             LinearLayout.LayoutParams pl=new LinearLayout.LayoutParams(dp(18),dp(18));pl.gravity=Gravity.END;pl.topMargin=dp(unreadOnly?6:10);side.addView(pin,pl);}
         else if(unread){View dot=new View(this);dot.setBackground(oval(ChatTheme.of("default").accent(dark)));LinearLayout.LayoutParams dl=new LinearLayout.LayoutParams(dp(10),dp(10));dl.gravity=Gravity.END;dl.topMargin=dp(unreadOnly?6:12);side.addView(dot,dl);}
         entry.addView(side,new LinearLayout.LayoutParams(-2,-1));
-        entry.setOnClickListener(v->thread(id));entry.setOnLongClickListener(v->{chatOptions(c);return true;});
+        entry.setOnClickListener(v->{if(pickingChats())pickChat(id);else thread(id);});entry.setOnLongClickListener(v->{if(pickingChats())pickChat(id);else chatOptions(c);return true;});
         return entry;
     }
     private View pinnedGrid(List<JSONObject> pins){LinearLayout grid=vertical();grid.setPadding(0,dp(4),0,dp(10));
@@ -588,7 +593,7 @@ public class PairedActivity extends Activity {
         return grid;}
     private View pinnedCell(JSONObject c){String id=c.optString("conversationID");boolean unread=chatSettings.unread(c),quiet=chatSettings.muted(id)||chatSettings.snoozed(id);
         LinearLayout cell=vertical();cell.setGravity(Gravity.CENTER_HORIZONTAL);cell.setPadding(dp(4),dp(10),dp(4),dp(8));
-        FrameLayout face=new FrameLayout(this);face.addView(avatar(c,74),new FrameLayout.LayoutParams(dp(74),dp(74)));
+        FrameLayout face=new FrameLayout(this);face.addView(pickedChats.contains(id)?pickedMark(74):avatar(c,74),new FrameLayout.LayoutParams(dp(74),dp(74)));
         if(unread){View dot=new View(this);GradientDrawable d=oval(ChatTheme.of("default").accent(dark));d.setStroke(dp(3),bg);dot.setBackground(d);
             FrameLayout.LayoutParams dl=new FrameLayout.LayoutParams(dp(20),dp(20),Gravity.TOP|Gravity.END);face.addView(dot,dl);}
         else if(quiet){TextView q=text(chatSettings.muted(id)?"🔕":"💤",11,muted,false);q.setGravity(Gravity.CENTER);q.setBackground(oval(card));face.addView(q,new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.BOTTOM|Gravity.END));}
@@ -597,7 +602,7 @@ public class PairedActivity extends Activity {
         TextView name=text(shown,13,unread?ink:muted,unread);name.setTextSize(13*textScale);name.setSingleLine(true);name.setEllipsize(TextUtils.TruncateAt.END);name.setGravity(Gravity.CENTER);name.setPadding(0,dp(6),0,0);
         cell.addView(name,new LinearLayout.LayoutParams(-1,-2));
         // Only the round photo opens the chat, and pressing it shrinks and dims the photo itself (no highlight box).
-        face.setContentDescription(title+(unread?", unread":"")+", pinned");face.setOnClickListener(v->thread(id));face.setOnLongClickListener(v->{chatOptions(c);return true;});
+        face.setContentDescription(title+(unread?", unread":"")+", pinned");face.setOnClickListener(v->{if(pickingChats())pickChat(id);else thread(id);});face.setOnLongClickListener(v->{if(pickingChats())pickChat(id);else chatOptions(c);return true;});
         face.setOnTouchListener(roundPress(dp(37)));
         return cell;}
     /**
@@ -637,6 +642,8 @@ public class PairedActivity extends Activity {
         JSONObject other=PairedProtocol.other(c);String number=other==null?"":other.optString("formattedNumber",PairedProtocol.number(other)),kind=PairedProtocol.rcs(c)?"RCS":"SMS";
         TextView line=text(group?"Group \u00b7 "+(PairedProtocol.members(c).size()+1)+" people":(number.isEmpty()||number.equals(PairedProtocol.title(c))?kind:number+" \u00b7 "+kind),13,muted,false);
         line.setPadding(0,dp(2),0,0);names.addView(line);who.addView(names,new LinearLayout.LayoutParams(0,-2,1));content.addView(who);
+        // Peek: the latest few messages, without marking the chat read.
+        content.addView(peekCard(c,closing.apply(()->thread(id))),new LinearLayout.LayoutParams(-1,-2));gap(content,14);
         if(!blocked){
             LinearLayout tiles=row();
             menuTile(tiles,R.drawable.ic_pin,pinned?"Unpin":"Pin",closing.apply(()->togglePin(c)));
@@ -651,14 +658,39 @@ public class PairedActivity extends Activity {
             menuSwitch(later,R.drawable.ic_car,0xff64748b,"Show in Android Auto",!chatSettings.hiddenFromCar(id),on->showInCar(id,on));
             menuRow(later,R.drawable.ic_send,0xff0ea5e9,"Needs a reply","",false,closing.apply(()->replyFollowUp(c)));
             gap(content,12);LinearLayout places=menuGroup(content);
+            menuRow(places,R.drawable.ic_check,0xff6366f1,"Select",null,false,closing.apply(()->pickChat(id)));
             menuRow(places,R.drawable.ic_chat,0xff14b8a6,"Open as bubble",null,false,closing.apply(()->openBubble(id)));
             menuRow(places,R.drawable.ic_info,0xff3b82f6,group?"Group details":"Details",null,false,closing.apply(()->{chatId=id;details();}));
             gap(content,12);}
+        else{LinearLayout pick=menuGroup(content);menuRow(pick,R.drawable.ic_check,0xff6366f1,"Select",null,false,closing.apply(()->pickChat(id)));gap(content,12);}
         LinearLayout risky=menuGroup(content);
         menuRow(risky,R.drawable.ic_block,0xffef4444,blocked?"Unblock":"Block\u2026",null,!blocked,closing.apply(()->block(c)));
         menuRow(risky,R.drawable.ic_delete,0xffdc2626,"Delete conversation\u2026",null,true,closing.apply(()->deleteChat(c)));
         content.setPadding(dp(3),0,dp(3),dp(8));ScrollView sc=new ScrollView(this);sc.setVerticalScrollBarEnabled(false);sc.addView(content);
         d[0]=sheet(sc,WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);}
+    /**
+     * Peek: a chat's latest few messages, in the sheet you get by holding it in the list. Reading them
+     * here doesn't mark the chat read: nothing is sent, and the unread dot stays. Tap to open the chat.
+     */
+    private View peekCard(JSONObject c,Runnable open){String id=c.optString("conversationID");boolean group=PairedProtocol.other(c)==null;
+        LinearLayout box=vertical();box.setPadding(dp(12),dp(8),dp(12),dp(12));box.setBackground(shape(surface,20));
+        List<JSONObject> saved=store.messages(id,12),shown=new ArrayList<>();
+        for(int i=saved.size()-1;i>=0&&shown.size()<5;i--){JSONObject m=saved.get(i);if(!peekLine(m,c).isEmpty())shown.add(0,m);}
+        if(shown.isEmpty()){String snippet=Effects.preview(ChatText.withoutMediaEmoji(PairedProtocol.string(c.optJSONObject("latestMessage"),"displayContent"))).trim();
+            TextView none=text(snippet.isEmpty()?"Open the chat to load its messages.":snippet,14,snippet.isEmpty()?muted:ink,false);none.setPadding(dp(4),dp(4),dp(4),0);none.setMaxLines(4);none.setEllipsize(TextUtils.TruncateAt.END);box.addView(none);}
+        String lastSender=null;
+        for(JSONObject m:shown){boolean out=PairedProtocol.outgoing(m,c);
+            if(group&&!out){String who=senderFirst(m,c);if(!who.equals(lastSender)){TextView name=text(who,12,muted,true);name.setPadding(dp(8),dp(6),0,0);box.addView(name);}lastSender=who;}else lastSender=null;
+            TextView bubble=text(peekLine(m,c),14,out?onFab:ink,false);bubble.setTextSize(14*textScale);bubble.setMaxLines(3);bubble.setEllipsize(TextUtils.TruncateAt.END);
+            bubble.setPadding(dp(12),dp(7),dp(12),dp(7));bubble.setBackground(shape(out?fab:card,16));
+            LinearLayout.LayoutParams bl=new LinearLayout.LayoutParams(-2,-2);bl.gravity=out?Gravity.END:Gravity.START;bl.topMargin=dp(4);if(out)bl.setMarginStart(dp(40));else bl.setMarginEnd(dp(40));box.addView(bubble,bl);}
+        if(chatSettings.unread(c)){TextView still=text("Still unread",12,muted,false);still.setPadding(dp(4),dp(8),0,0);box.addView(still);}
+        box.setContentDescription("Latest messages from "+PairedProtocol.title(c)+". Tap to open the chat.");pressDim(box);box.setOnClickListener(v->open.run());return box;}
+    /** One message's line in a peek: what it says, or what it carries ("📷 Photo") when it's only an attachment. */
+    private String peekLine(JSONObject m,JSONObject c){boolean[] mine={false};String body=Effects.preview(ChatText.withoutMediaEmoji(previewOf(m,c,mine))).trim();
+        if(!body.isEmpty())return linkSnippet(body);List<JSONObject> media=PairedProtocol.media(m);if(media.isEmpty())return "";String label=PairedProtocol.mediaLabel(media.get(0));
+        String icon=label.equals("Photo")?"\uD83D\uDCF7 ":label.equals("Video")?"\uD83C\uDFA5 ":label.equals("Voice message")?"\uD83C\uDFA4 ":label.equals("GIF")?"":"\uD83D\uDCCE ";
+        return icon+label+(media.size()>1?" +"+(media.size()-1):"");}
     /** A banner at that time about the chat, with its latest message (what notifications may show permitting). */
     private void remindChat(JSONObject c,long at){String id=c.optString("conversationID");JSONObject last=store.latestIncoming(id);
         String said=last==null?"":displayBody(last),who=last!=null&&PairedProtocol.other(c)==null?senderFirst(last,c)+": ":"";
@@ -3851,7 +3883,6 @@ public class PairedActivity extends Activity {
     private View swipeToReply(View message,JSONObject m){
         View hint=new FrameLayout(this);TextView arrow=text("↩",22,muted,true);arrow.setPadding(dp(22),0,0,0);((FrameLayout)hint).addView(arrow,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_VERTICAL|Gravity.START));
         return new SwipeRow(this,message,hint,null,dp(64),dp(96)).onSwipeRight(()->startReply(m));}
-    /** Inbox: swipe left to archive (or move back to the inbox), right to mark read or unread. */
     /** An inbox row: the one already drawn for this chat when nothing it shows has changed, else a new one. */
     private View chatRow(JSONObject c){long perf=Perf.start();String id=c.optString("conversationID"),key=rowKey(c);Object[] hit=key==null?null:rowCache.get(id);Perf.end("row: key",perf);
         if(hit!=null&&key.equals(hit[0])){View v=(View)hit[1];if(v.getParent() instanceof ViewGroup)((ViewGroup)v.getParent()).removeView(v);
@@ -3865,7 +3896,8 @@ public class PairedActivity extends Activity {
         String id=c.optString("conversationID");long when=PairedProtocol.time(c);
         return store.savedText(c)+'\n'+folder+'|'+unreadOnly+'|'+chatSettings.unread(c)+'|'+chatSettings.pinned(c)+'|'+chatSettings.muted(id)+'|'+chatSettings.snoozed(id)+'|'+dark+'|'+textScale
             +'|'+(when>0?inboxStamp(when):"")+'|'+PairedProtocol.title(c)+'|'+Avatars.changes()+'|'+drafts.getOrDefault(id,"")+'|'+birthdayMark(c)
-            +'|'+linkSnippet(PairedProtocol.string(c.optJSONObject("latestMessage"),"displayContent"));}
+            +'|'+linkSnippet(PairedProtocol.string(c.optJSONObject("latestMessage"),"displayContent"))
+            +'|'+pickingChats()+pickedChats.contains(id)+'|'+swipeAction(true)+'|'+swipeAction(false);}
     /**
      * A newest message that's only a link, as its song or page title when that's known on this phone
      * ("🎵 Blinding Lights · The Weeknd"), instead of the address. Anything else comes back as it was.
@@ -3887,11 +3919,102 @@ public class PairedActivity extends Activity {
         return title.isEmpty()?snippet:(music?"\uD83C\uDFB5 ":"\uD83D\uDD17 ")+title;}
     /** The day's cake (or not) by a name in the list, for the row cache: a new day redraws a birthday row. */
     private String birthdayMark(JSONObject c){Birthdays.Birthday b=Birthdays.forChat(this,c);return b==null?(Birthdays.ready()?"":"?"):Birthdays.daysUntil(b,java.time.LocalDate.now())==0?"cake":"";}
-    private View swipeableChat(JSONObject c){View row=inboxRow(c);if(folder==3)return row;String id=c.optString("conversationID");boolean unread=chatSettings.unread(c),archived=folder==2;
-        SwipeRow s=new SwipeRow(this,row,swipeHint(unread?"Mark read":"Mark unread",0xff3b6fd8,true),swipeHint(archived?"Unarchive":"Archive",0xff2e7d5b,false),dp(96),dp(160));
-        s.onSwipeLeft(()->archive(c,!archived));
-        s.onSwipeRight(()->{if(unread)PairedService.markReadFromNotification(this,id,()->ui.post(this::renderInbox));else toggleUnread(id);});
+    /** Inbox: swiping left and right does what you chose in Settings (at first: archive, and mark read or unread). None while picking chats. */
+    private View swipeableChat(JSONObject c){View row=inboxRow(c);if(folder==3||pickingChats())return row;String left=swipeAction(true),right=swipeAction(false);
+        View start=swipeHintFor(right,c,true),end=swipeHintFor(left,c,false);if(start==null&&end==null)return row;
+        SwipeRow s=new SwipeRow(this,row,start,end,dp(96),dp(160));
+        if(end!=null)s.onSwipeLeft(()->swipeDo(left,c));if(start!=null)s.onSwipeRight(()->swipeDo(right,c));
         return s;}
+    // ---- Inbox: what swiping a chat does ----
+    static final String[] SWIPE_KEYS={"archive","read","mute","pin","remind","delete","none"};
+    static final String[] SWIPE_NAMES={"Archive","Mark read or unread","Mute or unmute","Pin or unpin","Remind me in 1 hour","Delete","Nothing"};
+    static final String[] SWIPE_SHORT={"Archive","Read","Mute","Pin","Remind","Delete","Off"};
+    /** What swiping a chat left (or right) does: one of SWIPE_KEYS. */
+    String swipeAction(boolean left){String key=getSharedPreferences("paired",MODE_PRIVATE).getString(left?"swipe_left":"swipe_right",left?"archive":"read");
+        for(String k:SWIPE_KEYS)if(k.equals(key))return key;return left?"archive":"read";}
+    static String swipeName(String key,boolean shortName){for(int i=0;i<SWIPE_KEYS.length;i++)if(SWIPE_KEYS[i].equals(key))return (shortName?SWIPE_SHORT:SWIPE_NAMES)[i];return shortName?"Off":"Nothing";}
+    /** Settings: a choice for swiping left and one for swiping right. */
+    void chooseSwipes(Runnable after){List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+        for(boolean left:new boolean[]{true,false}){labels.add((left?"Swipe left: ":"Swipe right: ")+swipeName(swipeAction(left),false));actions.add(()->chooseSwipe(left,after));}
+        menuSheet("Swiping a chat in the list",labels,actions);}
+    private void chooseSwipe(boolean left,Runnable after){List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();String now=swipeAction(left);
+        for(int i=0;i<SWIPE_KEYS.length;i++){String key=SWIPE_KEYS[i];labels.add(SWIPE_NAMES[i]+(key.equals(now)?"  \u2713":""));
+            actions.add(()->{getSharedPreferences("paired",MODE_PRIVATE).edit().putString(left?"swipe_left":"swipe_right",key).apply();rowCache.clear();if(after!=null)after.run();});}
+        menuSheet(left?"Swipe left":"Swipe right",labels,actions);}
+    /** The colored strip behind a swiped row, saying what letting go does; null for Nothing. */
+    private View swipeHintFor(String action,JSONObject c,boolean atStart){String id=c.optString("conversationID");
+        switch(action){
+            case "archive":return swipeHint(folder==2?"Unarchive":"Archive",0xff2e7d5b,atStart);
+            case "read":return swipeHint(chatSettings.unread(c)?"Mark read":"Mark unread",0xff3b6fd8,atStart);
+            case "mute":return swipeHint(chatSettings.muted(id)?"Unmute":"Mute",0xff7c3aed,atStart);
+            case "pin":return swipeHint(chatSettings.pinned(c)?"Unpin":"Pin",0xffd97706,atStart);
+            case "remind":return swipeHint("Remind in 1 hour",0xffea580c,atStart);
+            case "delete":return swipeHint("Delete",0xffdc2626,atStart);
+            default:return null;}}
+    private void swipeDo(String action,JSONObject c){String id=c.optString("conversationID");
+        switch(action){
+            case "archive":archive(c,folder!=2);break;
+            case "read":if(chatSettings.unread(c))PairedService.markReadFromNotification(this,id,()->ui.post(this::renderInbox));else toggleUnread(id);break;
+            case "mute":toggleMute(id);break;
+            case "pin":togglePin(c);break;
+            case "remind":remindChat(c,System.currentTimeMillis()+3_600_000L);renderInbox();break;
+            case "delete":deleteChat(c);break;
+            default:break;}}
+
+    // ---- Inbox: picking several chats at once ----
+    /** The chats picked in the list. While any are, tapping a chat picks it, and a bar of actions covers the title. */
+    private final java.util.LinkedHashSet<String> pickedChats=new java.util.LinkedHashSet<>();private final List<String> listedChats=new ArrayList<>();private LinearLayout chatPickBar;
+    private boolean pickingChats(){return !pickedChats.isEmpty();}
+    private void pickChat(String id){if(!pickedChats.remove(id))pickedChats.add(id);if(pickedChats.isEmpty()){stopPickingChats();return;}renderInbox();showChatPickBar();}
+    private void stopPickingChats(){pickedChats.clear();if(chatPickBar!=null&&chatPickBar.getParent() instanceof ViewGroup)((ViewGroup)chatPickBar.getParent()).removeView(chatPickBar);chatPickBar=null;if(screen.equals("inbox"))renderInbox();}
+    /** A round check in place of a picked chat's photo. */
+    private View pickedMark(int size){FrameLayout f=new FrameLayout(this);f.setBackground(oval(fab));ImageView i=new ImageView(this);i.setImageResource(R.drawable.ic_check);i.setImageTintList(ColorStateList.valueOf(onFab));
+        f.addView(i,new FrameLayout.LayoutParams(dp(size*11/20),dp(size*11/20),Gravity.CENTER));f.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size)));return f;}
+    /** " · 3 conversations", or nothing for one. */
+    private static String conversations(int n){return n<=1?"":" \u00b7 "+n+" conversations";}
+    /** The bar over the title while picking: how many, then read or unread, mute, archive, delete, and ⋮ for select all and pin. */
+    private void showChatPickBar(){if(!screen.equals("inbox")||frame==null)return;if(chatPickBar!=null&&chatPickBar.getParent() instanceof ViewGroup)((ViewGroup)chatPickBar.getParent()).removeView(chatPickBar);
+        List<JSONObject> list=new ArrayList<>();for(String id:pickedChats){JSONObject c=store.chat(id);if(c!=null)list.add(c);}
+        boolean anyUnread=false,allMuted=!list.isEmpty(),allPinned=!list.isEmpty();
+        for(JSONObject c:list){String id=c.optString("conversationID");if(chatSettings.unread(c))anyUnread=true;if(!chatSettings.muted(id))allMuted=false;if(!chatSettings.pinned(c))allPinned=false;}
+        boolean read=anyUnread,unmute=allMuted,unpin=allPinned,unarchive=folder==2,blockedList=folder==3;
+        LinearLayout bar=row();bar.setPadding(dp(4),dp(6),dp(4),dp(6));bar.setBackground(shape(card,18));bar.setElevation(dp(6));bar.setMinimumHeight(dp(60));
+        bar.addView(icon(R.drawable.ic_back,ink,"Stop selecting",this::stopPickingChats));
+        TextView count=text(pickedChats.size()+" selected",18,ink,true);count.setPadding(dp(6),0,dp(6),0);count.setSingleLine(true);bar.addView(count,new LinearLayout.LayoutParams(0,-2,1));
+        if(!blockedList){
+            bar.addView(icon(read?R.drawable.ic_done_all:R.drawable.ic_chat,ink,read?"Mark read":"Mark unread",()->pickedRead(list,read)));
+            bar.addView(icon(unmute?R.drawable.ic_volume_on:R.drawable.ic_volume_off,ink,unmute?"Unmute":"Mute",()->pickedMute(list,!unmute)));
+            bar.addView(icon(R.drawable.ic_archive,ink,unarchive?"Unarchive":"Archive",()->pickedArchive(list,!unarchive)));}
+        bar.addView(icon(R.drawable.ic_delete,danger,"Delete",()->pickedDelete(list)));
+        boolean all=!pickedChats.containsAll(listedChats);
+        if(all||!blockedList)bar.addView(icon(R.drawable.ic_more,ink,"More options",()->{List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+            if(all){labels.add("Select all");actions.add(()->{pickedChats.addAll(listedChats);renderInbox();showChatPickBar();});}
+            if(!blockedList){labels.add(unpin?"Unpin":"Pin to top");actions.add(()->pickedPin(list,!unpin));}
+            menuSheet(null,labels,actions);}));
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);lp.setMargins(dp(8),dp(4),dp(8),0);frame.addView(bar,lp);chatPickBar=bar;}
+    private final Runnable inboxAgain=this::renderInbox;
+    private void pickedRead(List<JSONObject> list,boolean read){int n=0;
+        for(JSONObject c:list){String id=c.optString("conversationID");boolean unread=chatSettings.unread(c);if(unread!=read)continue;n++;
+            if(read)PairedService.markReadFromNotification(this,id,()->ui.post(()->{ui.removeCallbacks(inboxAgain);ui.postDelayed(inboxAgain,150);}));else chatSettings.setMarkedUnread(id,true);}
+        toast((read?"Marked read":"Marked unread")+conversations(n));stopPickingChats();}
+    private void pickedMute(List<JSONObject> list,boolean on){int n=0;
+        for(JSONObject c:list){String id=c.optString("conversationID");if(chatSettings.muted(id)==on)continue;n++;chatSettings.setMuted(id,on);if(on)PairedService.clearNotification(this,id);
+            if(PairedService.ready())PairedService.execute(cl->{cl.muteChat(id,on);return "";},(v,e)->{});}
+        toast((on?"Muted":"Unmuted")+conversations(n));stopPickingChats();}
+    private void pickedPin(List<JSONObject> list,boolean on){for(JSONObject c:list)chatSettings.setPinned(c.optString("conversationID"),on);decoder.execute(()->Nudges.reschedule(this));
+        toast((on?"Pinned":"Unpinned")+conversations(list.size()));stopPickingChats();}
+    private void pickedArchive(List<JSONObject> list,boolean on){int[] left={list.size()},failed={0};stopPickingChats();
+        for(JSONObject c:list){String id=c.optString("conversationID");
+            PairedService.execute(cl->{cl.archiveChat(id,on);return "";},(v,e)->{if(!e.isEmpty())failed[0]++;else setStatus(c,on?"ARCHIVED":"ACTIVE");if(--left[0]>0)return;
+                toast(failed[0]>0?failed[0]+(failed[0]==1?" conversation":" conversations")+" couldn't be "+(on?"archived":"moved")+". Check the connection.":(on?"Archived":"Moved to inbox")+conversations(list.size()));
+                if(screen.equals("inbox"))renderInbox();});}}
+    /** Hides them right away and deletes them a few seconds later unless Undo is tapped; more than one asks first. */
+    private void pickedDelete(List<JSONObject> list){if(list.size()>1){new AlertDialog.Builder(this).setTitle("Delete "+list.size()+" conversations?").setMessage("They're deleted from your phone too.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->deletePicked(list)).show();return;}deletePicked(list);}
+    private void deletePicked(List<JSONObject> list){List<String> ids=new ArrayList<>();for(JSONObject c:list)ids.add(c.optString("conversationID"));pendingDeletes.addAll(ids);stopPickingChats();
+        showUndo(list.size()==1?"Conversation deleted":list.size()+" conversations deleted",6000,()->{pendingDeletes.removeAll(ids);if(screen.equals("inbox"))renderInbox();},
+            ()->{for(JSONObject c:list){String id=c.optString("conversationID");PairedService.execute(cl->{cl.deleteChat(c.toString());return "";},(v,e)->{pendingDeletes.remove(id);
+                if(!e.isEmpty()){error(e);if(screen.equals("inbox"))renderInbox();return;}store.deleteChat(id);PairedService.chatGone(this,id);if(screen.equals("inbox"))renderInbox();});}});}
 
     /** The ↓ button over a chat: shown when scrolled up, with how many new messages arrived meanwhile. */
     private void updateJumpButton(){if(jumpButton==null)return;if(pinnedBottom){jumpButton.setVisibility(View.GONE);newWhileAway=0;return;}

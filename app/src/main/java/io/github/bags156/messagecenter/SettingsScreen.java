@@ -189,6 +189,8 @@ final class SettingsScreen {
             settingSwitch(show,R.drawable.ic_call,0xff22c55e,"Calls in chats","A line for each call with the person and how long it lasted. Only on this phone, never sent",host.callsOn(),on->{
                 prefs.edit().putBoolean("show_calls",on).apply();if(on&&host.checkSelfPermission(Manifest.permission.READ_CALL_LOG)!=PackageManager.PERMISSION_GRANTED)host.requestPermissions(new String[]{Manifest.permission.READ_CALL_LOG},host.CALL_LOG_PERMISSION);});
             settingSwitch(show,R.drawable.ic_tag,0xfff59e0b,"Separate promotions","Texts from businesses and short codes go in Promotions",host.promotionsSeparate(),on->prefs.edit().putBoolean("promotions_separate",on).apply());
+            settingRow(show,R.drawable.ic_archive,0xff2e7d5b,"Swipe actions","What swiping a chat in the list does",
+                "\u2190 "+PairedActivity.swipeName(host.swipeAction(true),true)+" \u00b7 "+PairedActivity.swipeName(host.swipeAction(false),true)+" \u2192",()->host.chooseSwipes(this::settings));
             if(!Avatars.canUsePhonePhotos(host))settingRow(show,R.drawable.ic_contact,0xff22c55e,"Use names and photos from contacts","Full first names (like \"Hannah Kay\") and contact photos",null,()->{if(host.shouldShowRequestPermissionRationale(Manifest.permission.READ_CONTACTS)||!prefs.getBoolean("asked_contacts",false)){prefs.edit().putBoolean("asked_contacts",true).apply();host.requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},host.CONTACTS_PERMISSION);}
                 else host.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+host.getPackageName())));});
             break;}

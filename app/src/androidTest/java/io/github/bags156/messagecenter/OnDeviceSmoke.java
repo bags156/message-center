@@ -685,6 +685,12 @@ public final class OnDeviceSmoke extends Instrumentation {
     private boolean waitForText(String text,long ms,boolean there)throws Exception{long until=android.os.SystemClock.uptimeMillis()+ms;
         do{if((onScreen(text)!=null)==there)return true;Thread.sleep(150);}while(android.os.SystemClock.uptimeMillis()<until);return false;}
     private static Object got(Object o,String name)throws Exception{java.lang.reflect.Field f=o.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(o);}
+    /** Text in a sheet that may need scrolling to: scrolls the sheet down, then back up, until it shows. */
+    private android.view.accessibility.AccessibilityNodeInfo reveal(String text)throws Exception{
+        for(int i=0;i<8;i++){android.view.accessibility.AccessibilityNodeInfo n=onScreen(text);if(n!=null)return n;int action=i<4?android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD:android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
+            for(android.view.accessibility.AccessibilityWindowInfo w:getUiAutomation().getWindows()){android.view.accessibility.AccessibilityNodeInfo r=w.getRoot();if(r!=null)scrollAll(r,action);}Thread.sleep(300);}
+        return onScreen(text);}
+    private static void scrollAll(android.view.accessibility.AccessibilityNodeInfo n,int action){if(n==null)return;if(n.isScrollable())n.performAction(action);for(int i=0;i<n.getChildCount();i++)scrollAll(n.getChild(i),action);}
     /** Taps a dialog button (or any text on screen) with a finger. */
     private void pressText(String text)throws Exception{android.view.accessibility.AccessibilityNodeInfo n=null;for(int i=0;i<20&&n==null;i++){n=onScreen(text);if(n==null)Thread.sleep(150);}
         check(n!=null,"\""+text+"\" isn't on the screen to tap");android.graphics.Rect b=new android.graphics.Rect();n.getBoundsInScreen(b);press(b.exactCenterX(),b.exactCenterY());}
@@ -1106,14 +1112,14 @@ public final class OnDeviceSmoke extends Instrumentation {
             onMainCall(()->method("chatOptions",JSONObject.class).invoke(a,chat));
             check(waitForText("Remind me in 1 hour",3000,true),"Holding a chat doesn't offer \"Remind me in 1 hour\"");shoot("shot-chat-remind-menu");
             // The menu: four tiles, then short lists; theme and read receipts live in Details.
-            for(String tile:new String[]{"Pin","Unread","Mute","Archive","Snooze notifications","Show in Android Auto","Needs a reply","Open as bubble","Details","Block\u2026","Delete conversation\u2026"})
-                check(onScreen(tile)!=null,"Holding a chat doesn't offer "+tile);
+            for(String tile:new String[]{"Pin","Unread","Mute","Archive","Snooze notifications","Show in Android Auto","Needs a reply","Select","Open as bubble","Details","Block\u2026","Delete conversation\u2026"})
+                check(reveal(tile)!=null,"Holding a chat doesn't offer "+tile);
             // Keeping it off Android Auto is one switch, right there.
-            pressText("Show in Android Auto");check(waitUntil(()->new ChatSettings(ctx).hiddenFromCar("remind-chat"),3000),"Turning off \"Show in Android Auto\" didn't keep the chat off the car");
+            reveal("Show in Android Auto");pressText("Show in Android Auto");check(waitUntil(()->new ChatSettings(ctx).hiddenFromCar("remind-chat"),3000),"Turning off \"Show in Android Auto\" didn't keep the chat off the car");
             new ChatSettings(ctx).setHiddenFromCar("remind-chat",false);
             if(onScreen("Remind me in 1 hour")==null){onMainCall(()->method("chatOptions",JSONObject.class).invoke(a,chat));check(waitForText("Remind me in 1 hour",3000,true),"The chat menu didn't come back");}
             check(onScreen("Chat theme\u2026")==null&&onScreen("Turn on read receipts for this chat")==null,"Holding a chat still lists theme and read receipts (they're in Details)");
-            long before=System.currentTimeMillis();pressText("Remind me in 1 hour");Thread.sleep(400);
+            long before=System.currentTimeMillis();reveal("Remind me in 1 hour");pressText("Remind me in 1 hour");Thread.sleep(400);
             JSONObject set=Reminders.forChat(ctx,"remind-chat");
             check(set!=null&&Math.abs(set.optLong("at")-(before+3_600_000L))<10_000,"\"Remind me in 1 hour\" didn't set a reminder an hour out ("+set+")");
             // Due now: the banner.
@@ -1129,6 +1135,51 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(again!=null&&!again.optString("id").equals(fired[0])&&again.optLong("at")>System.currentTimeMillis()+3_500_000L,"\"Again in 1 hour\" didn't set the reminder an hour out again ("+again+")");}
         finally{JSONObject left=Reminders.forChat(ctx,"remind-chat");if(left!=null)Reminders.remove(ctx,left.optString("id"));if(fired[0]!=null)nm.cancel("reminder:"+fired[0],2);
             onMainCall(()->method("inbox").invoke(a));waitForIdleSync();try(PairedStore store=new PairedStore(ctx)){store.deleteChat("remind-chat");}}}
+    /**
+     * Holding a chat peeks at its latest messages without marking it read; "Select" there picks it, a
+     * second chat joins, and Mute in the bar mutes both. Swipes do what Settings says: Pin on the left
+     * shows "Pin" behind the row, and Nothing both ways leaves the row unswipeable.
+     */
+    private void checkPeekPickSwipe(PairedActivity a)throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
+        android.content.SharedPreferences prefs=ctx.getSharedPreferences("paired",0);
+        try(PairedStore store=new PairedStore(ctx)){
+            store.chat(new JSONObject("{conversationID:'pick-a',name:'Pia Pick',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'pa',number:'+15557770161'},fullName:'Pia Pick',firstName:'Pia'}]}"));
+            store.chat(new JSONObject("{conversationID:'pick-b',name:'Bo Pick',type:'RCS',lastMessageTimestamp:"+(now-5000)*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'pb',number:'+15557770162'},fullName:'Bo Pick',firstName:'Bo'}]}"));
+            store.message(new JSONObject("{messageID:'pa-1',conversationID:'pick-a',participantID:'me',timestamp:"+(now-120_000L)*1000+",messageStatus:{status:'OUTGOING_DELIVERED'},messageInfo:[{messageContent:{content:'Free for lunch?'}}]}"),0,true);
+            store.message(new JSONObject("{messageID:'pa-2',conversationID:'pick-a',participantID:'pa',timestamp:"+now*1000+",messageStatus:{status:'INCOMING_COMPLETE'},messageInfo:[{messageContent:{content:'Lunch at noon works'}}]}"),0,true);
+            store.message(new JSONObject("{messageID:'pb-1',conversationID:'pick-b',participantID:'pb',timestamp:"+(now-5000)*1000+",messageStatus:{status:'INCOMING_COMPLETE'},messageInfo:[{messageContent:{content:'See you there'}}]}"),0,true);}
+        ChatSettings settings=new ChatSettings(ctx);java.lang.reflect.Field picked=field("pickedChats");
+        // The list only draws with a session, so a synthetic one stands in.
+        SessionVault vault=new SessionVault(ctx);boolean had=vault.exists();if(!had)vault.save("synthetic session for the peek and picking check only");
+        try{onMainCall(()->method("inbox").invoke(a));waitForIdleSync();
+            JSONObject chat;try(PairedStore store=new PairedStore(ctx)){chat=store.chat("pick-a");}
+            boolean unreadBefore=settings.unread(chat);
+            onMainCall(()->method("chatOptions",JSONObject.class).invoke(a,chat));
+            check(waitForText("Lunch at noon works",3000,true)&&onScreen("Free for lunch?")!=null,"Holding a chat doesn't peek at its latest messages");
+            if(unreadBefore)check(onScreen("Still unread")!=null,"The peek doesn't say the chat is still unread");shoot("shot-peek");
+            try(PairedStore store=new PairedStore(ctx)){check(settings.unread(store.chat("pick-a"))==unreadBefore,"Peeking changed whether the chat is unread");}
+            reveal("Select");pressText("Select");waitForIdleSync();Thread.sleep(300);
+            check(((java.util.Set<?>)picked.get(a)).contains("pick-a"),"\"Select\" didn't pick the chat");
+            check(waitForText("1 selected",3000,true),"Picking a chat didn't show \"1 selected\"");
+            onMainCall(()->method("pickChat",String.class).invoke(a,"pick-b"));waitForIdleSync();
+            check(waitForText("2 selected",3000,true),"A second chat didn't join the picks");shoot("shot-picking");
+            onMainCall(()->{java.util.ArrayList<android.view.View> found=new java.util.ArrayList<>();a.getWindow().getDecorView().findViewsWithText(found,"Mute",android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                for(android.view.View v:found)if("Mute".contentEquals(v.getContentDescription())&&v.isClickable()){v.performClick();break;}return null;});waitForIdleSync();
+            check(settings.muted("pick-a")&&settings.muted("pick-b"),"Mute in the bar didn't mute both picked chats");
+            check(((java.util.Set<?>)picked.get(a)).isEmpty()&&onScreen("2 selected")==null,"The picks didn't end after Mute");
+            // Swipes: Pin on the left, then nothing either way.
+            prefs.edit().putString("swipe_left","pin").putString("swipe_right","read").commit();onMainCall(()->{((java.util.Map<?,?>)field("rowCache").get(a)).clear();method("renderInbox").invoke(a);return null;});waitForIdleSync();
+            android.view.View[] row={null};onMainCall(()->{android.widget.LinearLayout items=(android.widget.LinearLayout)field("items").get(a);for(int i=0;i<items.getChildCount();i++)if("pick-a".equals(items.getChildAt(i).getTag(R.id.chat_row)))row[0]=items.getChildAt(i);return null;});
+            check(row[0] instanceof SwipeRow,"The chat's row can't be swiped");
+            java.util.ArrayList<android.view.View> hints=new java.util.ArrayList<>();runOnMainSync(()->row[0].findViewsWithText(hints,"Pin",android.view.View.FIND_VIEWS_WITH_TEXT));
+            boolean pinHint=false;for(android.view.View v:hints)if(v instanceof android.widget.TextView&&"Pin".contentEquals(((android.widget.TextView)v).getText()))pinHint=true;
+            check(pinHint,"Swipe left set to Pin doesn't show \"Pin\" behind the row");
+            prefs.edit().putString("swipe_left","none").putString("swipe_right","none").commit();onMainCall(()->{((java.util.Map<?,?>)field("rowCache").get(a)).clear();method("renderInbox").invoke(a);return null;});waitForIdleSync();
+            onMainCall(()->{android.widget.LinearLayout items=(android.widget.LinearLayout)field("items").get(a);row[0]=null;for(int i=0;i<items.getChildCount();i++)if("pick-a".equals(items.getChildAt(i).getTag(R.id.chat_row)))row[0]=items.getChildAt(i);return null;});
+            check(row[0]!=null&&!(row[0] instanceof SwipeRow),"With swipes set to Nothing, the row still swipes");}
+        finally{prefs.edit().remove("swipe_left").remove("swipe_right").commit();settings.setMuted("pick-a",false);settings.setMuted("pick-b",false);if(!had)vault.clear();
+            onMainCall(()->{((java.util.Set<?>)field("pickedChats").get(a)).clear();method("inbox").invoke(a);return null;});waitForIdleSync();
+            try(PairedStore store=new PairedStore(ctx)){store.deleteChat("pick-a");store.deleteChat("pick-b");}}}
     /** Search boxes have an ✕ while there's text: settings search, typed into and cleared with it, shows all the pages again. */
     private void checkSearchClear(PairedActivity a)throws Exception{
         onMainCall(()->method("openSettings").invoke(a));waitForIdleSync();
@@ -4160,6 +4211,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkKeepAlive();
         checkSongPlaying((PairedActivity)activity);
         checkChatReminder((PairedActivity)activity);
+        checkPeekPickSwipe((PairedActivity)activity);
         checkSearchClear((PairedActivity)activity);
         checkBirthdayAndTracking((PairedActivity)activity);
         checkSuggestionsAndTranslate((PairedActivity)activity);

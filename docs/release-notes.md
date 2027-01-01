@@ -1,7 +1,6 @@
-# Message Center 1.5.238
+# Message Center 1.5.239
 
-A shorter chat menu (⋮), just for things you do mid-conversation:
-- Tap the name at the top to open Details.
-- Tiles: Search, Notes, Mute and Pin (Mute and Pin light up when on), matching the buttons in Details.
-- Then Catch me up, Sending language, Shared queue and Text size.
-- Notifications, read receipts, theme, Open as bubble, Archive, Block and Delete now live in Details.
+Three additions to the chat list:
+- **Peek:** hold a chat to see its latest messages at the top of its menu. It stays unread; tap the messages to open the chat.
+- **Select several:** hold a chat → Select, then tap others. The bar at the top marks them read or unread, mutes, archives or deletes them; ⋮ has Select all and Pin.
+- **Swipe actions:** Settings → Conversations → Swipe actions. Pick what swiping left and right does: archive, read or unread, mute, pin, remind me in 1 hour, delete, or nothing.
