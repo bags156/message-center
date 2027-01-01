@@ -15,7 +15,7 @@ import org.json.JSONObject;
  * Shared queue: while it's on for a chat (a group or one person), song links sent there, by anyone,
  * from any music app, play next on this phone in the music app you play it in (YouTube Music, Spotify,
  * Apple Music…). One chat at a time. Each link is matched to the song in that app (as "Open in…"
- * matches them), marked with 👍 so whoever sent it knows it's in, and started when the song before it
+ * matches them), given a 👍 if you asked for that (so whoever sent it knows it's in), and started when the song before it
  * ends (SharedQueuePlayer). Kept on this phone only.
  */
 final class SharedQueue {
@@ -108,6 +108,20 @@ final class SharedQueue {
     static boolean quietOn(Context c) { return prefs(c).getBoolean("quiet", true); }
     static void setQuiet(Context c, boolean on) { prefs(c).edit().putBoolean("quiet", on).apply(); }
     static boolean quiets(Context c, String chatId) { return quietOn(c) && on(c, chatId); }
+    /** A 👍 on a friend's song when it gets in (Queue options). Off at first: each one is another reaction in the chat. */
+    static boolean likeOn(Context c) { return prefs(c).getBoolean("like_joined", false); }
+    static void setLike(Context c, boolean on) { prefs(c).edit().putBoolean("like_joined", on).apply(); }
+    /**
+     * Whether a song that just got in starts as soon as the queue looks: nothing from friends is playing
+     * (your own playlist's song doesn't count) and it's first in line. Those get no 👍; they'll hear it.
+     */
+    static boolean startsNow(List<JSONObject> items, String key) {
+        for (JSONObject o : items) if (PLAYING.equals(o.optString("state")) && !home(o)) return false;
+        JSONObject next = nextOf(items);
+        return next != null && key.equals(next.optString("key"));
+    }
+    /** An RCS chat: a reaction shows on the message. (On plain SMS it would go out as a "Liked …" text.) */
+    private static boolean rcsChat(String chat) { JSONObject g = PairedService.storedChat(chat); return g != null && PairedProtocol.rcs(g); }
 
     /** The queue's group member a one-to-one chat is with (their entry in the group), or null. */
     static JSONObject memberFor(Context c, JSONObject chat) {
@@ -978,11 +992,13 @@ final class SharedQueue {
         }
         // For the problem report: how it went, never what the song was.
         Diagnostics.note("Shared queue: a link " + (ok ? video.isEmpty() && play.isEmpty() ? "joined (by name)" : "joined" : "wasn't a song it could find") + " for " + (app == null ? "no app" : app.name()));
-        // No 👍 when a song joins: every reaction pings the whole group, so a song gets one, its 🎶 when it starts.
+        // A friend's song that got in gets a 👍 only if you turned that on (Queue options): only in an RCS chat, so
+        // nobody on plain SMS gets a "Liked …" text, and not when it starts right away (they'll hear it).
         // A link with no song to be found gets a ❌ (not when the lookup itself failed: that one's worth another try),
         // and the first time, a reply saying why, so they can send another.
-        // (Texted to you privately: the ❌ and the reply go there.)
+        // (Texted to you privately: the 👍, the ❌ and the reply go there.)
         boolean open = !chat(c).isEmpty();
+        if (ok && !mine && open && talk(c) && likeOn(c) && rcsChat(chat) && !startsNow(items(c), key)) PairedService.reactQuietly(chat, messageId, "\uD83D\uDC4D", "add");
         if (!ok && !failed && !mine && open && talk(c)) PairedService.reactQuietly(chat, messageId, "\u274C", "add");
         if (!ok && !mine && open && talk(c) && sayOnce(c, "missing:" + pidOf(c, key), QUIET_MS)) tell(c, chat, pidOf(c, key), failed ? TRY_AGAIN : notFound(c), messageId);
         changed(c);
