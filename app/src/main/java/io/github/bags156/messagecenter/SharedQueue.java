@@ -185,7 +185,7 @@ final class SharedQueue {
      */
     static String recapText(List<JSONObject> items, List<JSONObject> log) {
         if (log == null || log.isEmpty()) return recapText(items);
-        StringBuilder b = new StringBuilder("Tonight's music, ").append(log.size()).append(log.size() == 1 ? " song:" : " songs:");
+        StringBuilder b = new StringBuilder(RECAP_TITLE + ", ").append(log.size()).append(log.size() == 1 ? " song:" : " songs:");
         for (int i = 0; i < log.size(); i++) {
             if (i == 60) { b.append("\n\u2026and ").append(log.size() - 60).append(" more"); break; }
             JSONObject o = log.get(i);
@@ -196,6 +196,16 @@ final class SharedQueue {
         return b.toString();
     }
     static String recapText(Context c) { return recapText(items(c), log(c)); }
+    /** What the recap and its playlist page are called. Not "tonight": a queue can run any time of day. */
+    static final String RECAP_TITLE = "This session's music";
+    /**
+     * The recap as it's sent: the list (ending with "Make it a playlist…:"), then the link by itself, so
+     * the list reads cleanly and the link shows as the page's card.
+     */
+    static String[] recapMessages(String recap) {
+        int at = recap.lastIndexOf("\n" + PLAYLIST_PAGE);
+        return at < 0 ? new String[] { recap } : new String[] { recap.substring(0, at), recap.substring(at + 1) };
+    }
 
     /** The playlist page (the app's GitHub Pages site): it reads the songs from the link itself, after "#". */
     static final String PLAYLIST_PAGE = "https://bags156.github.io/message-center/#";
@@ -207,7 +217,7 @@ final class SharedQueue {
      */
     /** As many songs as the night's log keeps (logPlayed), so the playlist has the whole night. */
     static final int LINK_SONGS = 300;
-    static String playlistLink(List<JSONObject> songs, long when) { return playlistLink("Tonight's music", songs, when); }
+    static String playlistLink(List<JSONObject> songs, long when) { return playlistLink(RECAP_TITLE, songs, when); }
     /** title: the page's heading ("Songs from Dana", for a chat's Songs tab). */
     static String playlistLink(String title, List<JSONObject> songs, long when) {
         try {
@@ -254,7 +264,7 @@ final class SharedQueue {
         }
         if (played.isEmpty()) return "";
         java.util.Collections.sort(played, (x, y) -> Long.compare(x.optLong("started"), y.optLong("started")));
-        StringBuilder b = new StringBuilder("Tonight's queue, ").append(played.size()).append(played.size() == 1 ? " song:" : " songs:");
+        StringBuilder b = new StringBuilder(RECAP_TITLE + ", ").append(played.size()).append(played.size() == 1 ? " song:" : " songs:");
         for (int i = 0; i < played.size(); i++) {
             if (i == 40) { b.append("\n\u2026and ").append(played.size() - 40).append(" more"); break; }
             JSONObject o = played.get(i);
@@ -283,7 +293,7 @@ final class SharedQueue {
         return n < 2 ? "" : "https://www.youtube.com/watch_videos?video_ids=" + ids;
     }
 
-    /** Turns the queue off: the closing text (if tell), then the recap (if asked and anything played). */
+    /** Turns the queue off: the closing text (if tell), then the recap (if asked and anything played) and its link. */
     static void close(Context c, boolean tell, String words, boolean recap, PairedService.Result done) {
         SharedQueuePlayer player = PairedService.queuePlayer();
         if (player != null) player.logCurrent(); // the song playing as it closes counts too
@@ -291,7 +301,7 @@ final class SharedQueue {
         stop(c);
         if (chat.isEmpty()) return;
         if (tell && !words.isEmpty()) PairedService.sendOrQueue(c, chat, words, "", done);
-        if (!summary.isEmpty()) PairedService.sendOrQueue(c, chat, summary, "", done);
+        if (!summary.isEmpty()) for (String part : recapMessages(summary)) PairedService.sendOrQueue(c, chat, part, "", done);
     }
 
     /** How long the queue waits with nothing coming in or playing before it closes itself. */
