@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Tonight's music</title>
+<title>This session's music</title>
 <style>
   :root {
     --bg: #fbf7f4; --card: #ffffff; --ink: #1d1a1f; --muted: #6f6874; --line: #ece6e2;
@@ -88,7 +88,7 @@
       text = new TextDecoder().decode(bytes);
     } else return null;
     var d = JSON.parse(text);
-    return { title: String(d.t || "Tonight's music"), when: Number(d.d) || 0, songs: (d.s || []).map(function (s) {
+    return { title: String(d.t || "This session's music"), when: Number(d.d) || 0, songs: (d.s || []).map(function (s) {
       return { title: String(s[0] || ""), artist: String(s[1] || ""), by: String(s[2] || ""), video: String(s[3] || "") };
     }).filter(function (s) { return s.title; }) };
   }
