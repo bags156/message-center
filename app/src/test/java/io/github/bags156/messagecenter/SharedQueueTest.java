@@ -39,6 +39,21 @@ public class SharedQueueTest {
         assertFalse(SharedQueue.endedNaturally(500_000, now, 1f, true, 0, now));
     }
 
+    @Test public void aSongStartsNowOnlyWhenNothingFromFriendsIsAhead() throws Exception {
+        JSONObject song = new JSONObject().put("key", "new").put("state", SharedQueue.WAITING).put("turn", 1);
+        // Nothing else: it starts now (no 👍).
+        assertTrue(SharedQueue.startsNow(Arrays.asList(song), "new"));
+        // Your own playlist's song playing doesn't count: it still starts now.
+        JSONObject home = new JSONObject().put("key", "home:1").put("state", SharedQueue.PLAYING).put("home", true).put("turn", 1000);
+        assertTrue(SharedQueue.startsNow(Arrays.asList(home, song), "new"));
+        // A friend's song playing: it waits (gets the 👍).
+        JSONObject playing = new JSONObject().put("key", "p").put("state", SharedQueue.PLAYING).put("turn", 0);
+        assertFalse(SharedQueue.startsNow(Arrays.asList(playing, song), "new"));
+        // Another song ahead of it in line: it waits.
+        JSONObject ahead = new JSONObject().put("key", "a").put("state", SharedQueue.WAITING).put("turn", 0);
+        assertFalse(SharedQueue.startsNow(Arrays.asList(ahead, song), "new"));
+    }
+
     @Test public void nextIsTheFirstWaiting() throws Exception {
         JSONObject played = new JSONObject().put("key", "a").put("state", SharedQueue.PLAYED);
         JSONObject finding = new JSONObject().put("key", "b").put("state", SharedQueue.FINDING);

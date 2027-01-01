@@ -2037,6 +2037,12 @@ public class PairedActivity extends Activity {
         texts.addView(text(label,16,red?danger:ink,false));if(sub!=null&&!sub.isEmpty())texts.addView(text(sub,13,muted,false));r.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
         r.setContentDescription(label+(sub==null||sub.isEmpty()?"":". "+sub));pressable(r);r.setOnClickListener(v->action.run());addSettingRow(group,r);return r;}
     private static int[] ic(int drawable,int color){return new int[]{drawable,color};}
+    static final String LIKE_JOINED_SUB="So friends know it's in. RCS chats only, and not when it plays right away";
+    /** A row with a name, a line under it, and a switch at the end (tapping anywhere on it flips the switch). */
+    private void menuDetailSwitch(LinearLayout group,int icon,int color,String label,String sub,boolean on,java.util.function.Consumer<Boolean> change){
+        android.widget.Switch sw=new android.widget.Switch(this);sw.setChecked(on);sw.setContentDescription(label);int[][] states={{android.R.attr.state_checked},{}};
+        sw.setThumbTintList(new ColorStateList(states,new int[]{BLUE,dark?0xffb8bcc6:0xfff4f5f8}));sw.setTrackTintList(new ColorStateList(states,new int[]{(BLUE&0x00ffffff)|0x80000000,(muted&0x00ffffff)|0x60000000}));
+        sw.setOnCheckedChangeListener((b,checked)->change.accept(checked));LinearLayout r=menuDetailRow(group,icon,color,label,sub,false,sw::toggle);r.addView(sw);}
     /** Your own reaction on a message, or "" — including one just sent that Google hasn't echoed back yet. */
     private String myReaction(JSONObject m,JSONObject c){String id=m.optString("messageID");Long at=sentReactionAt.get(id);
         if(at!=null&&android.os.SystemClock.uptimeMillis()-at<20_000)return sentReactions.get(id);
@@ -2327,6 +2333,7 @@ public class PairedActivity extends Activity {
         if(SharedQueue.players(this).size()>1)menuDetailRow(options,R.drawable.ic_apps,0xff14b8a6,"Play in another app",player+" now",false,()->{dialog[0].dismiss();choosePlayer(this::queueSheet);});
         menuDetailRow(options,R.drawable.ic_add,0xff10b981,"Add a song","Without texting anyone",false,()->{dialog[0].dismiss();addToQueue();});
         menuDetailRow(options,R.drawable.ic_people,0xff8b5cf6,"Songs waiting per person",SharedQueue.limit(this)==0?"No limit":SharedQueue.limitName(SharedQueue.limit(this))+" each",false,()->{dialog[0].dismiss();chooseLimit(this::queueSheet);});
+        menuDetailSwitch(options,R.drawable.ic_thumb_up,0xff0ea5e9,"\uD83D\uDC4D songs that join",LIKE_JOINED_SUB,SharedQueue.likeOn(this),v->SharedQueue.setLike(this,v));
         gap(list,8);LinearLayout off=menuGroup(list);
         menuDetailRow(off,R.drawable.ic_stop,0xffef4444,"Turn off the shared queue",null,true,()->{dialog[0].dismiss();stopQueue(id);});
         dialog[0]=sheet(list);}
@@ -2356,6 +2363,7 @@ public class PairedActivity extends Activity {
             LinearLayout where=menuGroup(content);
             if(apps.size()>1)menuRow(where,R.drawable.ic_music_note,0xff22c55e,"Plays in",app==null?"":app.label,false,()->choosePlayer(()->{d[0].dismiss();startQueue(id);}));
             menuRow(where,R.drawable.ic_people,0xfff59e0b,"Songs waiting per person",SharedQueue.limitName(SharedQueue.limit(this)),false,()->chooseLimit(()->{d[0].dismiss();startQueue(id);}));
+            menuDetailSwitch(where,R.drawable.ic_thumb_up,0xff0ea5e9,"\uD83D\uDC4D songs that join",LIKE_JOINED_SUB,SharedQueue.likeOn(this),v->SharedQueue.setLike(this,v));
             gap(content,12);}
         // The text it would send, as it'll look in the chat: yours to rewrite, under the switch that decides.
         JSONObject person=PairedProtocol.other(c);boolean group=person==null;String who=group?"the group":PairedProtocol.firstName(person);
