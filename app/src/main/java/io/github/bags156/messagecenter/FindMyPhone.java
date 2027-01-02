@@ -98,7 +98,8 @@ public final class FindMyPhone extends BroadcastReceiver {
             p.edit().putString("last_id", id).putLong("last_at", again ? p.getLong("last_at", 0) : now).apply();
             if (again) { Diagnostics.note("Find my phone: another /findme within a minute; already on it"); return true; }
             Diagnostics.note("Find my phone: ringing (" + (kind == WORD ? "code word" : "pinned contact") + ")");
-            ring(c);
+            String chatId0 = m.optString("conversationID");
+            ring(c, chat != null && NotificationPrivacy.showName(c, chatId0) ? PairedProtocol.title(chat) : "");
             int battery = battery(c);
             String chatId = m.optString("conversationID");
             PairedService.sendOrQueue(c, chatId, "Ringing now \uD83D\uDD14" + (battery >= 0 ? " \u00b7 battery " + battery + "%" : ""), "", (v, e) -> {
@@ -142,7 +143,16 @@ public final class FindMyPhone extends BroadcastReceiver {
     static boolean ringing() { return track != null; }
 
     /** Chimes at full alarm volume and vibrates for 2 minutes (again from the start if it's already going), with the "Here I am!" alert. */
-    static void ring(Context context) { sound(context, RING_MS, true); }
+    static void ring(Context context) { ring(context, ""); }
+    /** who: shown on the alert ("Hannah is looking for this phone"), or "" for no name. */
+    static void ring(Context context, String who) { alertWho = who == null ? "" : who; sound(context, RING_MS, true); }
+    private static String alertWho = "";
+    /** Whether Android lets the alert fill the screen over the lock screen (Settings › Apps › Special app access › Full screen notifications). */
+    static boolean canFullScreen(Context c) {
+        if (android.os.Build.VERSION.SDK_INT < 34) return true; // before Android 14 it's allowed with the permission
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        return nm == null || nm.canUseFullScreenIntent();
+    }
     /**
      * The chime at full alarm volume, with vibration, for ms (from now, if it's already going). alert:
      * show the /findme alert (tap it to stop); /urgent shows its own notification instead.
@@ -198,12 +208,17 @@ public final class FindMyPhone extends BroadcastReceiver {
             if (savedVolume >= 0) { try { c.getSystemService(AudioManager.class).setStreamVolume(AudioManager.STREAM_ALARM, savedVolume, 0); } catch (Exception ignored) {} }
             if (alertShown) c.getSystemService(NotificationManager.class).cancel(NOTIFICATION);
         }
+        if (alertShown) FindMeAlert.close();
         alertShown = false;
         savedVolume = -1;
     }
     @Override public void onReceive(Context c, Intent i) { if (FOUND.equals(i.getAction())) stop(c); }
 
-    /** The alert while it rings: tap it or "Found it" to stop. Its own channel, silent (the chime is the sound). */
+    /**
+     * The alert while it rings: on the lock screen, a full-screen "Here I am!" with Found it (FindMeAlert);
+     * with the phone in use, a popup with Found it. Shown in full on the lock screen. Its own channel,
+     * silent (the chime is the sound).
+     */
     private static void showAlert(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Find my phone", NotificationManager.IMPORTANCE_HIGH);
@@ -211,11 +226,16 @@ public final class FindMyPhone extends BroadcastReceiver {
         ch.setSound(null, null);
         ch.enableVibration(false);
         ch.setBypassDnd(true);
+        ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(ch);
         PendingIntent found = PendingIntent.getBroadcast(c, 0, new Intent(c, FindMyPhone.class).setAction(FOUND), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent screen = PendingIntent.getActivity(c, 1, new Intent(c, FindMeAlert.class).putExtra(FindMeAlert.WHO, alertWho)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_USER_ACTION), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        String line = alertWho.isEmpty() ? "Someone's looking for this phone." : alertWho + " is looking for this phone.";
         Notification n = new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Here I am! \uD83D\uDD14").setContentText("Someone texted /findme. Tap to stop, or press a volume key.")
-            .setCategory(Notification.CATEGORY_ALARM).setOngoing(true).setContentIntent(found).setDeleteIntent(found)
+            .setContentTitle("Here I am! \uD83D\uDD14").setContentText(line + " Tap Found it, or press a volume key.")
+            .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(true)
+            .setContentIntent(found).setDeleteIntent(found).setFullScreenIntent(screen, true)
             .addAction(new Notification.Action.Builder(null, "Found it", found).build()).build();
         try { nm.notify(NOTIFICATION, n); } catch (Exception ignored) {}
     }
