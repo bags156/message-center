@@ -59,7 +59,7 @@ public final class FindMyPhone extends BroadcastReceiver {
         if (w.length() > 40 || w.matches(".*\\s.*")) return null;
         return w;
     }
-    private static String unquote(String s) { return s.replaceAll("^[\"'\u201c\u201d\u2018\u2019]+|[\"'\u201c\u201d\u2018\u2019]+$", "").trim(); }
+    static String unquote(String s) { return s.replaceAll("^[\"'\u201c\u201d\u2018\u2019]+|[\"'\u201c\u201d\u2018\u2019]+$", "").trim(); }
     /**
      * NONE: not /findme. BARE: "/findme" alone. WORD: "/findme" and the code word (any case, quotes
      * allowed). OTHER: "/findme" and something else.
@@ -138,16 +138,22 @@ public final class FindMyPhone extends BroadcastReceiver {
     private static int savedVolume = -1, fullVolume = -1;
     private static Context app;
     private static final Runnable TIME_UP = () -> stopNow(null);
+    private static boolean alertShown;
     static boolean ringing() { return track != null; }
 
-    /** Chimes at full alarm volume and vibrates for 2 minutes (again from the start if it's already going). */
-    static void ring(Context context) {
+    /** Chimes at full alarm volume and vibrates for 2 minutes (again from the start if it's already going), with the "Here I am!" alert. */
+    static void ring(Context context) { sound(context, RING_MS, true); }
+    /**
+     * The chime at full alarm volume, with vibration, for ms (from now, if it's already going). alert:
+     * show the /findme alert (tap it to stop); /urgent shows its own notification instead.
+     */
+    static void sound(Context context, long ms, boolean alert) {
         Context c = context.getApplicationContext();
         app = c;
         main().post(() -> {
             main().removeCallbacks(TIME_UP);
-            main().postDelayed(TIME_UP, RING_MS);
-            showAlert(c);
+            main().postDelayed(TIME_UP, ms);
+            if (alert) { showAlert(c); alertShown = true; }
             if (track != null) return;
             AudioManager am = c.getSystemService(AudioManager.class);
             try {
@@ -190,8 +196,9 @@ public final class FindMyPhone extends BroadcastReceiver {
         if (vibrator != null) { try { vibrator.cancel(); } catch (Exception ignored) {} vibrator = null; }
         if (c != null) {
             if (savedVolume >= 0) { try { c.getSystemService(AudioManager.class).setStreamVolume(AudioManager.STREAM_ALARM, savedVolume, 0); } catch (Exception ignored) {} }
-            c.getSystemService(NotificationManager.class).cancel(NOTIFICATION);
+            if (alertShown) c.getSystemService(NotificationManager.class).cancel(NOTIFICATION);
         }
+        alertShown = false;
         savedVolume = -1;
     }
     @Override public void onReceive(Context c, Intent i) { if (FOUND.equals(i.getAction())) stop(c); }

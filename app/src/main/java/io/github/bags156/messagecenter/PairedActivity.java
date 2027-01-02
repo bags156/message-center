@@ -5078,6 +5078,16 @@ public class PairedActivity extends Activity {
     void editKeywords(){EditText e=input("Words or phrases, separated by commas");e.setText(getSharedPreferences("paired",MODE_PRIVATE).getString("alert_keywords",""));
         new AlertDialog.Builder(this).setTitle("Keyword alerts").setMessage("When a message contains one of these, you're notified even if that chat is muted or snoozed.").setView(e)
             .setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{getSharedPreferences("paired",MODE_PRIVATE).edit().putString("alert_keywords",e.getText().toString().trim()).apply();settings();}).show();}
+    /** /where: location permission (precise, then all the time, since the phone's usually in a pocket when asked). Each step says why first. */
+    private static final int WHERE_PERMISSION=85,WHERE_BACKGROUND=86;
+    void whereLocation(){
+        if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){
+            new AlertDialog.Builder(this).setTitle("/where needs your location").setMessage("When someone texts /where and your code word, Message Center texts back where your phone is, and tells you. It reads your location only then.")
+                .setPositiveButton("Continue",(d,w)->requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},WHERE_PERMISSION)).setNegativeButton("Not now",null).show();return;}
+        if(checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION)!=PackageManager.PERMISSION_GRANTED){
+            new AlertDialog.Builder(this).setTitle("Allow location all the time").setMessage("A /where usually comes while Message Center is in the background (or the phone's lost), so it needs location \u201call the time\u201d. On the next screen, choose \u201cAllow all the time\u201d.")
+                .setPositiveButton("Continue",(d,w)->requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION},WHERE_BACKGROUND)).setNegativeButton("Not now",null).show();return;}
+        if(FindMyPhone.word(this).isEmpty())toast("Set a code word too, so /where can be used.");}
     /** Settings: the /findme code word. One word (no spaces), any case; empty turns the code word off. */
     void editFindWord(Runnable after){EditText e=input("Code word");e.setText(FindMyPhone.word(this));e.setSingleLine(true);
         AlertDialog d=new AlertDialog.Builder(this).setTitle("Code word").setMessage("Anyone who texts /findme and this word makes your phone ring. One word, no spaces; capitals don't matter. Leave it empty to turn it off.").setView(e)
@@ -5933,6 +5943,8 @@ public class PairedActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);GivenNames.forget();
         if(request==CALL_PERMISSION){String n=pendingCall;pendingCall="";if(!n.isEmpty())callNumber(n);return;}
+        if(request==WHERE_PERMISSION){if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED||checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED)whereLocation();else toast("Without location, /where answers that it can't share it.");return;}
+        if(request==WHERE_BACKGROUND){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)whereLocation();else toast("Choose \u201cAllow all the time\u201d for Location, so /where works while Message Center is in the background.");return;}
         if(request==77){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startRecording();else toast("Message Center needs the microphone to record voice messages.");}
         if(request==79){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startDictation();else toast("Message Center needs the microphone for speech to text.");}
         if(request==CALL_LOG_PERMISSION){boolean yes=results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED;
