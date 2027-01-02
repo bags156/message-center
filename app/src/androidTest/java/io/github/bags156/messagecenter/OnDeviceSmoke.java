@@ -1215,9 +1215,9 @@ public final class OnDeviceSmoke extends Instrumentation {
             FindMyPhone.setOn(ctx,false);fp.edit().putLong("last_at",0).commit();
             check(!FindMyPhone.arrived(ctx,store,text.apply("find-a",new String[]{"fm-5","/findme"}),store.chat("find-a")),"With Find my phone off, /findme still rang");
             FindMyPhone.setOn(ctx,true);
-            // The other commands: off until turned on, then for pinned chats (/where: the code word, from anyone).
+            // The other commands: off until turned on, then for pinned chats only. /where isn't one.
             check(!TextCommands.arrived(ctx,store,text.apply("find-a",new String[]{"tc-0","/urgent come home"}),store.chat("find-a")),"/urgent worked while it was off");
-            for(String cmd:new String[]{TextCommands.URGENT,TextCommands.REMIND,TextCommands.HELP,TextCommands.WHERE})TextCommands.setOn(ctx,cmd,true);
+            for(String cmd:new String[]{TextCommands.URGENT,TextCommands.REMIND,TextCommands.HELP})TextCommands.setOn(ctx,cmd,true);
             check(!TextCommands.arrived(ctx,store,text.apply("find-b",new String[]{"tc-1","/urgent come home"}),store.chat("find-b")),"/urgent worked from someone not pinned");
             check(TextCommands.arrived(ctx,store,text.apply("find-a",new String[]{"tc-2","/urgent come home"}),store.chat("find-a")),"/urgent from a pinned chat didn't go through");
             check(waitUntil(FindMyPhone::ringing,3000),"/urgent didn't ring");FindMyPhone.stop(ctx);check(waitUntil(()->!FindMyPhone.ringing(),3000),"/urgent's ring didn't stop");
@@ -1227,12 +1227,11 @@ public final class OnDeviceSmoke extends Instrumentation {
             if(reminder!=null)Reminders.remove(ctx,reminder.optString("id"));
             check(TextCommands.arrived(ctx,store,text.apply("find-a",new String[]{"tc-4","/help"}),store.chat("find-a")),"/help from a pinned chat wasn't answered");
             check(!TextCommands.arrived(ctx,store,text.apply("find-b",new String[]{"tc-5","/help"}),store.chat("find-b")),"/help answered someone not pinned");
-            check(!TextCommands.arrived(ctx,store,text.apply("find-a",new String[]{"tc-6","/where"}),store.chat("find-a")),"/where worked without the code word");
-            check(TextCommands.arrived(ctx,store,text.apply("find-b",new String[]{"tc-7","/where pineapple"}),store.chat("find-b")),"/where with the code word wasn't answered");
+            check(!TextCommands.arrived(ctx,store,text.apply("find-b",new String[]{"tc-7","/where pineapple"}),store.chat("find-b")),"/where was treated as a command");
             java.util.List<String> said=new java.util.ArrayList<>();
             check(waitUntil(()->{said.clear();for(String chat:new String[]{"find-a","find-b"})for(JSONObject o:outbox.forChat(chat))said.add(o.optString("text"));
-                boolean urgent=false,remind=false,help=false,where=false;for(String s:said){urgent|=s.startsWith("\uD83D\uDEA8 Got it");remind|=s.startsWith("\u23F0 Got it. Reminder set at")&&s.endsWith(": call mom");help|=s.startsWith("Texts you can send me:")&&s.contains("/urgent");where|=s.startsWith("\uD83D\uDCCD");}
-                return urgent&&remind&&help&&where;},30_000),"The commands' answers weren't all sent: "+said);}
+                boolean urgent=false,remind=false,help=false,where=false;for(String s:said){urgent|=s.startsWith("\uD83D\uDEA8 Got it");remind|=s.startsWith("\u23F0 Got it. Reminder set at")&&s.endsWith(": call mom");help|=s.startsWith("Texts you can send me:")&&s.contains("/urgent")&&!s.contains("/where");where|=s.startsWith("\uD83D\uDCCD");}
+                return urgent&&remind&&help&&!where;},30_000),"The commands' answers weren't as expected: "+said);}
         finally{FindMyPhone.stop(ctx);fp.edit().clear().commit();settings.setPinned("find-a",false);
             for(String id:new String[]{"tc-2","tc-3"}){JSONObject r=Reminders.forMessage(ctx,id);if(r!=null)Reminders.remove(ctx,r.optString("id"));}
             for(String chat:new String[]{"find-a","find-b"})for(JSONObject o:outbox.forChat(chat))outbox.remove(o.optString("id"));

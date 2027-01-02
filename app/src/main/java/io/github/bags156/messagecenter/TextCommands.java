@@ -9,32 +9,27 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.location.Location;
-import android.location.LocationManager;
 import android.net.Uri;
-import android.os.BatteryManager;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Locale;
 import java.util.TimeZone;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONObject;
 
 /**
  * Commands people can text this phone (Settings › Text commands). /findme is FindMyPhone's. The rest,
- * each off until you turn it on, work in one-on-one chats:
- * /urgent and a message (someone pinned): rings once, even on silent, and shows their message.
- * /where and the code word (anyone): texts back where the phone is; you're told each time.
- * /remind and what and when (someone pinned): a reminder on this phone then ("/remind call mom at 5").
- * /help (someone pinned): the list of what they can use.
+ * each off until you turn it on, work in one-on-one chats with someone you've pinned:
+ * /urgent and a message: rings once, even on silent, and shows their message.
+ * /remind and what and when: a reminder on this phone then ("/remind call mom at 5").
+ * /help: the list of what they can use.
  * A command that isn't allowed is left as an ordinary message. Diagnostics never record the words.
  */
 final class TextCommands {
-    static final String URGENT = "urgent", WHERE = "where", REMIND = "remind", HELP = "help", FINDME = "findme";
+    static final String URGENT = "urgent", REMIND = "remind", HELP = "help", FINDME = "findme";
     static final long URGENT_MS = 8_000;
-    private static final String NOTICE_CHANNEL = "text_commands", URGENT_CHANNEL = "urgent";
+    private static final String URGENT_CHANNEL = "urgent";
 
     static boolean on(Context c, String cmd) { return FINDME.equals(cmd) ? FindMyPhone.on(c) : FindMyPhone.prefs(c).getBoolean(cmd + "_on", false); }
     static void setOn(Context c, String cmd, boolean on) {
@@ -42,7 +37,7 @@ final class TextCommands {
     }
 
     // ---- Reading a text (plain Java) ----
-    /** The command a text starts with (FINDME, URGENT, WHERE, REMIND, HELP), or "" if it isn't one. */
+    /** The command a text starts with (FINDME, URGENT, REMIND, HELP), or "" if it isn't one. */
     static String name(String text) {
         String t = text == null ? "" : text.trim();
         if (!t.startsWith("/")) return "";
@@ -50,7 +45,7 @@ final class TextCommands {
         while (end < t.length() && Character.isLetter(t.charAt(end))) end++;
         if (end < t.length() && !Character.isWhitespace(t.charAt(end)) && "?!.:,".indexOf(t.charAt(end)) < 0) return "";
         String w = t.substring(1, end).toLowerCase(Locale.ROOT);
-        switch (w) { case FINDME: case URGENT: case WHERE: case REMIND: case HELP: return w; default: return ""; }
+        switch (w) { case FINDME: case URGENT: case REMIND: case HELP: return w; default: return ""; }
     }
     /** What comes after the command ("call mom at 5" in "/remind call mom at 5"). */
     static String rest(String text) {
@@ -59,12 +54,6 @@ final class TextCommands {
         while (end < t.length() && Character.isLetter(t.charAt(end))) end++;
         return t.substring(Math.min(end, t.length())).replaceAll("^[?!.:,]+", "").trim();
     }
-    /** Whether what came after the command is the code word (any case, quotes allowed). False with no code word set. */
-    static boolean isWord(String rest, String word) {
-        String w = FindMyPhone.cleanWord(word);
-        return w != null && !w.isEmpty() && FindMyPhone.unquote(rest == null ? "" : rest.trim()).equalsIgnoreCase(w);
-    }
-
     /** What to remind about and when. at 0: now. */
     static final class Ask { final String what; final long at; Ask(String what, long at) { this.what = what; this.at = at; } }
     private static final Pattern IN = Pattern.compile("(?i)\\s*\\bin\\s+(an?|\\d{1,3})\\s*(minutes?|mins?|m|hours?|hrs?|h)\\.?\\s*$");
@@ -149,23 +138,13 @@ final class TextCommands {
         return d.getTimeInMillis();
     }
     /** /help's answer: what that person can use (only what's on), or "" for nothing. */
-    static String helpText(boolean findme, boolean urgent, boolean where, boolean remind) {
+    static String helpText(boolean findme, boolean urgent, boolean remind) {
         StringBuilder b = new StringBuilder();
         if (findme) b.append("\n/findme: makes my phone ring");
         if (urgent) b.append("\n/urgent and a message: gets through even when my phone's on silent");
         if (remind) b.append("\n/remind and what and when, like /remind call mom at 5");
-        if (where) b.append("\n/where and the code word: where my phone is");
         return b.length() == 0 ? "" : "Texts you can send me:" + b;
     }
-    /** "📍 My phone is here (±20 m, just now): <map link>", for /where. Plain Java. */
-    static String whereText(double lat, double lng, float accuracy, long fixAt, long now, int battery) {
-        long mins = Math.max(0, (now - fixAt) / 60_000);
-        String age = mins < 2 ? "just now" : mins < 120 ? mins + " min ago" : (mins / 60) + " hours ago";
-        String acc = accuracy > 0 ? "\u00b1" + Math.round(accuracy) + " m, " : "";
-        return "\uD83D\uDCCD My phone is here (" + acc + age + "): " + String.format(Locale.US, "https://maps.google.com/?q=%.5f,%.5f", lat, lng)
-            + (battery >= 0 ? " \u00b7 battery " + battery + "%" : "");
-    }
-
     // ---- A text arriving ----
     /**
      * A new message: runs the command in it if this sender may use it, and returns true so it isn't
@@ -181,7 +160,7 @@ final class TextCommands {
             if (now - PairedProtocol.time(m) > FindMyPhone.FRESH_MS) return false;
             if (chat == null || PairedProtocol.other(chat) == null) return false; // one-on-one chats only
             String chatId = m.optString("conversationID"), rest = rest(text);
-            boolean allowed = WHERE.equals(cmd) ? isWord(rest, FindMyPhone.word(c)) : FindMyPhone.pinnedSender(c, store, m, chat);
+            boolean allowed = FindMyPhone.pinnedSender(c, store, m, chat);
             if (!allowed) { Diagnostics.note("Text commands: a /" + cmd + " from someone who can't use it"); return false; }
             if (HELP.equals(cmd) && SharedQueue.on(c, chatId)) return false; // the queue answers /help while it's on
             SharedPreferences p = FindMyPhone.prefs(c);
@@ -198,7 +177,6 @@ final class TextCommands {
             Diagnostics.note("Text commands: /" + cmd);
             switch (cmd) {
                 case URGENT: urgent(c, chatId, id, who, rest); break;
-                case WHERE: where(c, chatId, who); break;
                 case REMIND: remind(c, chatId, id, who, rest, now); break;
                 case HELP: help(c, chatId); break;
                 default: return false;
@@ -239,37 +217,6 @@ final class TextCommands {
         reply(c, chat, "\uD83D\uDEA8 Got it. My phone is ringing, so I'll see this.");
     }
 
-    /** /where: the phone's location (a fresh fix if it comes quickly, else the latest), and a notice for you. */
-    private static void where(Context c, String chat, String who) {
-        boolean allowed = c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            || c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-        LocationManager lm = c.getSystemService(LocationManager.class);
-        if (!allowed || lm == null || !lm.isLocationEnabled()) {
-            reply(c, chat, "\uD83D\uDCCD My phone can't share its location right now.");
-            notice(c, "\uD83D\uDCCD " + who + " asked where your phone is", "Message Center can't see your location, so it said it couldn't. Turn on /where in Settings to allow it.");
-            return;
-        }
-        AtomicBoolean answered = new AtomicBoolean();
-        java.util.function.Consumer<Location> answer = fresh -> {
-            if (!answered.compareAndSet(false, true)) return;
-            Location l = fresh != null ? fresh : latestFix(lm);
-            if (l == null) { reply(c, chat, "\uD83D\uDCCD My phone couldn't find its location just now."); notice(c, "\uD83D\uDCCD " + who + " asked where your phone is", "It couldn't get a location to send."); return; }
-            reply(c, chat, whereText(l.getLatitude(), l.getLongitude(), l.hasAccuracy() ? l.getAccuracy() : 0, l.getTime(), System.currentTimeMillis(), battery(c)));
-            notice(c, "\uD83D\uDCCD Your location was sent to " + who, "They texted /where with your code word.");
-        };
-        try {
-            String provider = lm.hasProvider(LocationManager.FUSED_PROVIDER) ? LocationManager.FUSED_PROVIDER : lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ? LocationManager.GPS_PROVIDER : LocationManager.NETWORK_PROVIDER;
-            lm.getCurrentLocation(provider, null, c.getMainExecutor(), answer::accept);
-        } catch (Exception e) { answer.accept(null); return; }
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> answer.accept(null), 25_000);
-    }
-    private static Location latestFix(LocationManager lm) {
-        Location best = null;
-        try { for (String p : lm.getProviders(true)) { Location l = lm.getLastKnownLocation(p); if (l != null && (best == null || l.getTime() > best.getTime())) best = l; } }
-        catch (SecurityException ignored) {}
-        return best;
-    }
-
     /** /remind: a reminder on this phone at the time they said (now if none), opening the chat at their text. */
     private static void remind(Context c, String chat, String message, String who, String rest, long now) {
         Ask ask = remind(rest, now, TimeZone.getDefault());
@@ -280,23 +227,7 @@ final class TextCommands {
     }
 
     private static void help(Context c, String chat) {
-        String text = helpText(FindMyPhone.on(c), on(c, URGENT), on(c, WHERE) && !FindMyPhone.word(c).isEmpty(), on(c, REMIND));
+        String text = helpText(FindMyPhone.on(c), on(c, URGENT), on(c, REMIND));
         if (!text.isEmpty()) reply(c, chat, text);
-    }
-
-    /** A quiet notice for you (what a command did). */
-    private static void notice(Context c, String title, String text) {
-        if (!canNotify(c)) return;
-        NotificationManager nm = c.getSystemService(NotificationManager.class);
-        NotificationChannel ch = new NotificationChannel(NOTICE_CHANNEL, "Text commands", NotificationManager.IMPORTANCE_DEFAULT);
-        ch.setDescription("When someone uses /where on your phone");
-        nm.createNotificationChannel(ch);
-        Notification n = new Notification.Builder(c, NOTICE_CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(text)
-            .setStyle(new Notification.BigTextStyle().bigText(text)).setAutoCancel(true).build();
-        try { nm.notify(("notice:" + title).hashCode(), n); } catch (Exception ignored) {}
-    }
-    private static int battery(Context c) {
-        BatteryManager bm = c.getSystemService(BatteryManager.class);
-        return bm == null ? -1 : bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
     }
 }

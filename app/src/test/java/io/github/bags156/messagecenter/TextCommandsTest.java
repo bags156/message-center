@@ -17,18 +17,12 @@ public class TextCommandsTest {
 
     @Test public void readsTheCommand() {
         assertEquals("findme", TextCommands.name("/findme"));
-        assertEquals("where", TextCommands.name("/Where pineapple"));
+        assertEquals("", TextCommands.name("/where pineapple")); // not a command (any more)
         assertEquals("remind", TextCommands.name("/remind: call mom"));
         assertEquals("help", TextCommands.name("/help?"));
         assertEquals("", TextCommands.name("/wherever"));
         assertEquals("", TextCommands.name("hi /help"));
         assertEquals("call mom", TextCommands.rest("/remind: call mom"));
-    }
-
-    @Test public void whereTakesTheCodeWord() {
-        assertTrue(TextCommands.isWord(TextCommands.rest("/where \u201cPINEAPPLE\u201d"), "pineapple"));
-        assertFalse(TextCommands.isWord("mango", "pineapple"));
-        assertFalse(TextCommands.isWord("pineapple", "")); // no code word set: nobody can
     }
 
     @Test public void readsWhatAndWhen() {
@@ -59,14 +53,9 @@ public class TextCommandsTest {
     }
 
     @Test public void helpListsOnlyWhatsOn() {
-        assertEquals("", TextCommands.helpText(false, false, false, false));
-        String some = TextCommands.helpText(true, false, false, true);
+        assertEquals("", TextCommands.helpText(false, false, false));
+        String some = TextCommands.helpText(true, false, true);
         assertTrue(some.startsWith("Texts you can send me:") && some.contains("/findme") && some.contains("/remind"));
         assertFalse(some.contains("/urgent") || some.contains("/where"));
-    }
-
-    @Test public void whereSaysHowCloseAndHowOld() {
-        String t = TextCommands.whereText(36.3727, -94.2088, 18.4f, at(1, 13, 59), at(1, 14, 0), 64);
-        assertTrue(t.contains("\u00b118 m, just now") && t.contains("https://maps.google.com/?q=36.37270,-94.20880") && t.endsWith("battery 64%"));
     }
 }
