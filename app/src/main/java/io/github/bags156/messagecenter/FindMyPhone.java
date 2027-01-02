@@ -148,7 +148,11 @@ public final class FindMyPhone extends BroadcastReceiver {
     static void ring(Context context, String who) { alertWho = who == null ? "" : who; sound(context, RING_MS, true); }
     private static String alertWho = "";
     /** Whether Android lets the alert fill the screen over the lock screen (Settings › Apps › Special app access › Full screen notifications). */
-    static boolean canFullScreen(Context c) { NotificationManager nm = c.getSystemService(NotificationManager.class); return nm == null || nm.canUseFullScreenIntent(); }
+    static boolean canFullScreen(Context c) {
+        if (android.os.Build.VERSION.SDK_INT < 34) return true; // before Android 14 it's allowed with the permission
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        return nm == null || nm.canUseFullScreenIntent();
+    }
     /**
      * The chime at full alarm volume, with vibration, for ms (from now, if it's already going). alert:
      * show the /findme alert (tap it to stop); /urgent shows its own notification instead.
