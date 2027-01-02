@@ -129,7 +129,9 @@ public final class FindMyPhone extends BroadcastReceiver {
     }
 
     // ---- Ringing (main thread) ----
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    // Made when first needed, so the plain-Java parts work in unit tests.
+    private static Handler main;
+    private static Handler main() { if (main == null) main = new Handler(Looper.getMainLooper()); return main; }
     private static AudioTrack track;
     private static Vibrator vibrator;
     private static BroadcastReceiver volumeKeys;
@@ -142,9 +144,9 @@ public final class FindMyPhone extends BroadcastReceiver {
     static void ring(Context context) {
         Context c = context.getApplicationContext();
         app = c;
-        MAIN.post(() -> {
-            MAIN.removeCallbacks(TIME_UP);
-            MAIN.postDelayed(TIME_UP, RING_MS);
+        main().post(() -> {
+            main().removeCallbacks(TIME_UP);
+            main().postDelayed(TIME_UP, RING_MS);
             showAlert(c);
             if (track != null) return;
             AudioManager am = c.getSystemService(AudioManager.class);
@@ -178,9 +180,9 @@ public final class FindMyPhone extends BroadcastReceiver {
             try { c.registerReceiver(volumeKeys, new IntentFilter("android.media.VOLUME_CHANGED_ACTION"), Context.RECEIVER_EXPORTED); } catch (Exception e) { volumeKeys = null; }
         });
     }
-    static void stop(Context c) { MAIN.post(() -> stopNow(c.getApplicationContext())); }
+    static void stop(Context c) { main().post(() -> stopNow(c.getApplicationContext())); }
     private static void stopNow(Context given) {
-        MAIN.removeCallbacks(TIME_UP);
+        main().removeCallbacks(TIME_UP);
         Context c = given != null ? given : app;
         if (volumeKeys != null && c != null) { try { c.unregisterReceiver(volumeKeys); } catch (Exception ignored) {} }
         volumeKeys = null;
