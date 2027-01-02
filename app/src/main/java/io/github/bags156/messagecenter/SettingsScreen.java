@@ -277,6 +277,11 @@ final class SettingsScreen {
             LinearLayout places=settingsGroup(content,"Places");
             int arrivals=Arrivals.all(host).size(),placeCount=Arrivals.places(host).size();
             settingRow(places,R.drawable.ic_arrive,0xff22c55e,"Text on arrival","Texts someone when you get to a place you pick (set it up from a chat's ⊕)",arrivals>0?arrivals+" on":placeCount>0?placeCount+(placeCount==1?" place":" places"):"Off",host::arrivalSettings);
+            LinearLayout find=settingsGroup(content,"Find my phone");
+            settingSwitch(find,R.drawable.ic_bell,0xffef4444,"Ring with /findme","Someone you've pinned texts /findme, or anyone texts /findme and your code word. Your phone chimes at full volume for a minute, even on silent",FindMyPhone.on(host),on->FindMyPhone.setOn(host,on));
+            String findWord=FindMyPhone.word(host);
+            settingRow(find,R.drawable.ic_key,0xfff59e0b,"Code word","One word, any case. Share it with whoever might help",findWord.isEmpty()?"Not set":findWord,()->host.editFindWord(this::settings));
+            settingRow(find,R.drawable.ic_volume_on,0xff64748b,"Test the chime","Press a volume key or tap the alert to stop",null,()->FindMyPhone.ring(host));
             LinearLayout codes=settingsGroup(content,"Verification codes");
             settingSwitch(codes,R.drawable.ic_copy,0xff3b82f6,"Auto-copy verification codes","New codes go straight to the clipboard",PairedService.autoCopyCodes(host),on->prefs.edit().putBoolean("auto_copy_codes",on).apply());
             settingSwitch(codes,R.drawable.ic_key,0xfff59e0b,"Delete codes after a day","Verification texts from businesses (not your contacts or group chats) are deleted, in Google Messages too",PairedService.autoDeleteCodes(host),on->prefs.edit().putBoolean("auto_delete_codes",on).apply());

@@ -343,7 +343,9 @@ public final class PairedService extends Service {
                     if(PairedProtocol.outgoing(message)&&!envelope.optBoolean("old",true)){dismiss(message.optString("conversationID"));EdgeReminders.replied(this,message.optString("conversationID"));EdgePanel.refresh(this);}
                     // Reminders count from when a message reached this app, even if it was sent long before (phone offline, app restarted).
                     if(!existed&&!PairedProtocol.outgoing(message)){Nudges.arrived(this,message);restArrival(message);GoogleCopies.arrived(this,message);}
-                    if(PairedProtocol.notifyLive(envelope.optBoolean("old",true),existed,message)){autoCopy(message);notifyMessage(message);maybeAutoReply(message);}
+                    // /findme: rings the phone (and isn't notified as a message) when it's from someone pinned or has the code word.
+                    boolean findMe=!existed&&!PairedProtocol.outgoing(message)&&FindMyPhone.arrived(this,store,message,store.chat(message.optString("conversationID")));
+                    if(!findMe&&PairedProtocol.notifyLive(envelope.optBoolean("old",true),existed,message)){autoCopy(message);notifyMessage(message);maybeAutoReply(message);}
                     if(!existed&&!PairedProtocol.outgoing(message))translateAhead(message);
                     changed(kind);
                 }
@@ -455,7 +457,8 @@ public final class PairedService extends Service {
                 for(int j=0;j<ms.length();j++){JSONObject m=ms.getJSONObject(j);boolean existed=store.message(m,version,false);
                     if(!existed&&!PairedProtocol.outgoing(m,chat)){fresh++;Nudges.arrived(this,m);restArrival(m);translateAhead(m);recipeArrived(m);}
                     // Only the last half hour is notified, so a long outage doesn't bring a flood of old alerts.
-                    if(!existed&&!PairedProtocol.outgoing(m,chat)&&PairedProtocol.time(m)>recent&&chat!=null&&chat.optBoolean("unread")&&!quiet(id,m)){autoCopy(m);main.post(()->postConversation(id,m,false,false));}
+                    boolean findMe=!existed&&!PairedProtocol.outgoing(m,chat)&&FindMyPhone.arrived(this,store,m,chat);
+                    if(!findMe&&!existed&&!PairedProtocol.outgoing(m,chat)&&PairedProtocol.time(m)>recent&&chat!=null&&chat.optBoolean("unread")&&!quiet(id,m)){autoCopy(m);main.post(()->postConversation(id,m,false,false));}
                     // Older ones from the past week aren't alerted one by one, but they're counted for one note saying they came.
                     else if(!existed&&!PairedProtocol.outgoing(m,chat)&&PairedProtocol.time(m)>System.currentTimeMillis()-EdgePanelPlan.MISSED_DAYS_MS&&chat!=null&&chat.optBoolean("unread")&&!settings.muted(id)&&!settings.snoozed(id))lateArrivals.merge(id,1,Integer::sum);}
                 if(fresh>0)Diagnostics.note("Caught up "+fresh+" missed message"+(fresh==1?"":"s")+" in a chat");}
