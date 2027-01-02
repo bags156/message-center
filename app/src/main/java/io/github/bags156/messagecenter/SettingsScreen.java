@@ -278,7 +278,7 @@ final class SettingsScreen {
             int arrivals=Arrivals.all(host).size(),placeCount=Arrivals.places(host).size();
             settingRow(places,R.drawable.ic_arrive,0xff22c55e,"Text on arrival","Texts someone when you get to a place you pick (set it up from a chat's ⊕)",arrivals>0?arrivals+" on":placeCount>0?placeCount+(placeCount==1?" place":" places"):"Off",host::arrivalSettings);
             LinearLayout find=settingsGroup(content,"Find my phone");
-            settingSwitch(find,R.drawable.ic_bell,0xffef4444,"Ring with /findme","Someone you've pinned texts /findme, or anyone texts /findme and your code word. Your phone chimes at full volume for a minute, even on silent",FindMyPhone.on(host),on->FindMyPhone.setOn(host,on));
+            settingSwitch(find,R.drawable.ic_bell,0xffef4444,"Ring with /findme","Someone you've pinned texts /findme, or anyone texts /findme and your code word. Your phone chimes at full volume for 2 minutes, even on silent",FindMyPhone.on(host),on->FindMyPhone.setOn(host,on));
             String findWord=FindMyPhone.word(host);
             settingRow(find,R.drawable.ic_key,0xfff59e0b,"Code word","One word, any case. Share it with whoever might help",findWord.isEmpty()?"Not set":findWord,()->host.editFindWord(this::settings));
             settingRow(find,R.drawable.ic_volume_on,0xff64748b,"Test the chime","Press a volume key or tap the alert to stop",null,()->FindMyPhone.ring(host));

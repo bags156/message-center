@@ -27,15 +27,15 @@ import org.json.JSONObject;
  * /findme: a text that makes this phone ring so you can find it. Someone whose chat you've pinned can
  * send just "/findme"; anyone can send "/findme" and the code word set in Settings (one word, any
  * case). It chimes on the alarm channel at full volume, so it rings on silent and through Do Not
- * Disturb (unless alarms are blocked there), and vibrates, for a minute or until "Found it" or a
- * volume key. The alarm volume goes back after. It answers "Ringing now 🔔 · battery 64%", at most
+ * Disturb (unless alarms are blocked there), and vibrates, for 2 minutes (time to walk the house)
+ * or until "Found it" or a volume key. The chime repeats every 2.4 s. The alarm volume goes back after. It answers "Ringing now 🔔 · battery 64%", at most
  * once a minute. Diagnostics never record the words.
  */
 public final class FindMyPhone extends BroadcastReceiver {
     static final String FOUND = "io.github.bags156.messagecenter.FOUND_IT";
     static final String CHANNEL = "find_phone";
     static final int NOTIFICATION = 0xf1d0;
-    static final long RING_MS = 60_000, AGAIN_MS = 60_000, FRESH_MS = 15 * 60_000;
+    static final long RING_MS = 2 * 60_000, AGAIN_MS = 60_000, FRESH_MS = 15 * 60_000;
     private static final String PREFS = "find_phone";
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
@@ -140,7 +140,7 @@ public final class FindMyPhone extends BroadcastReceiver {
     private static final Runnable TIME_UP = () -> stopNow(null);
     static boolean ringing() { return track != null; }
 
-    /** Chimes at full alarm volume and vibrates for a minute (again from the start if it's already going). */
+    /** Chimes at full alarm volume and vibrates for 2 minutes (again from the start if it's already going). */
     static void ring(Context context) {
         Context c = context.getApplicationContext();
         app = c;
@@ -213,17 +213,22 @@ public final class FindMyPhone extends BroadcastReceiver {
         try { nm.notify(NOTIFICATION, n); } catch (Exception ignored) {}
     }
 
-    /** A bright four-note chime (C, E, G, high C), then a pause: 2.4 s of 16-bit mono at the given rate. */
+    /**
+     * A four-note chime (C, E, G, high C) in the middle of the range with overtones, then a pause: 2.4 s
+     * of 16-bit mono at the given rate. Lower and richer than a beep, so it's easier to tell where it's
+     * coming from and it carries through a couch cushion or a bag.
+     */
     static short[] chime(int rate) {
         int n = (int) (rate * 2.4);
         double[] buf = new double[n];
-        double[] notes = { 1046.5, 1318.5, 1568.0, 2093.0 };
+        double[] notes = { 523.25, 659.25, 783.99, 1046.5 };
         for (int k = 0; k < notes.length; k++) {
             int start = (int) (rate * 0.16 * k);
             for (int i = start; i < n; i++) {
                 double t = (i - start) / (double) rate;
                 double env = Math.exp(-t * 3.0) * Math.min(1, t / 0.004);
-                buf[i] += env * (Math.sin(2 * Math.PI * notes[k] * t) + 0.25 * Math.sin(4 * Math.PI * notes[k] * t));
+                double f = 2 * Math.PI * notes[k] * t;
+                buf[i] += env * (Math.sin(f) + 0.5 * Math.sin(2 * f) * Math.exp(-t * 2.0) + 0.25 * Math.sin(3 * f) * Math.exp(-t * 4.0));
             }
         }
         double peak = 0;
