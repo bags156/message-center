@@ -1205,7 +1205,13 @@ public final class OnDeviceSmoke extends Instrumentation {
             check(FindMyPhone.arrived(ctx,store,text.apply("find-b",new String[]{"fm-3","/findme pineapple"}),store.chat("find-b")),"A second /findme within a minute wasn't taken");
             int replies=0;for(JSONObject o:outbox.forChat("find-b"))if(o.optString("text").startsWith("Ringing now"))replies++;
             check(replies==1,"A second /findme within a minute answered again ("+replies+" answers)");
-            FindMyPhone.stop(ctx);check(waitUntil(()->!FindMyPhone.ringing(),3000),"\"Found it\" didn't stop the ringing");
+            // The alert: shown in full on the lock screen, and it fills the screen there (with Found it).
+            android.app.Notification alert=null;for(android.service.notification.StatusBarNotification sbn:ctx.getSystemService(android.app.NotificationManager.class).getActiveNotifications())if(sbn.getId()==FindMyPhone.NOTIFICATION)alert=sbn.getNotification();
+            check(alert!=null&&alert.fullScreenIntent!=null&&alert.visibility==android.app.Notification.VISIBILITY_PUBLIC,"The /findme alert isn't full-screen and public on the lock screen");
+            ctx.startActivity(new android.content.Intent(ctx,FindMeAlert.class).putExtra(FindMeAlert.WHO,"Finn Find").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+            check(waitForText("Here I am!",5000,true)&&onScreen("Finn Find is looking for this phone.")!=null,"The \"Here I am!\" screen didn't show who's looking");shoot("shot-findme-alert");
+            pressText("Found it");check(waitUntil(()->!FindMyPhone.ringing(),3000),"\"Found it\" didn't stop the ringing");
+            check(waitUntil(()->!FindMeAlert.up(),3000),"The \"Here I am!\" screen didn't close after Found it");
             check(am.getStreamVolume(android.media.AudioManager.STREAM_ALARM)==before,"The alarm volume wasn't put back");
             // A pinned chat needs no word (after the minute has passed).
             fp.edit().putLong("last_at",0).commit();

@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- /findme: the "Here I am!" screen over the lock screen. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Asks Android (with your approval) not to put the connection to sleep, so messages arrive on time. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -154,6 +156,9 @@
         <service android:name=".HevcDecoderService" android:exported="false" android:process=":picture_decoder" android:isolatedProcess="true" />
         <receiver android:name=".NotificationActions" android:exported="false" />
         <receiver android:name=".FindMyPhone" android:exported="false" />
+        <activity android:name=".FindMeAlert" android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true"
+            android:excludeFromRecents="true" android:launchMode="singleInstance" android:taskAffinity="io.github.bags156.messagecenter.findme"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
         <receiver android:name=".Scheduled" android:exported="false" />
         <receiver android:name=".Reminders" android:exported="false" />
         <receiver android:name=".Nudges" android:exported="false" />
