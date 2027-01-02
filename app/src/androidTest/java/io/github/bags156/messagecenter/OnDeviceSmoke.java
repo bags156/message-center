@@ -1180,6 +1180,43 @@ public final class OnDeviceSmoke extends Instrumentation {
         finally{prefs.edit().remove("swipe_left").remove("swipe_right").commit();settings.setMuted("pick-a",false);settings.setMuted("pick-b",false);if(!had)vault.clear();
             onMainCall(()->{((java.util.Set<?>)field("pickedChats").get(a)).clear();method("inbox").invoke(a);return null;});waitForIdleSync();
             try(PairedStore store=new PairedStore(ctx)){store.deleteChat("pick-a");store.deleteChat("pick-b");}}}
+    /**
+     * /findme: from someone not pinned it takes the code word (any case); from a pinned chat it doesn't.
+     * It rings at full alarm volume (put back after), answers "Ringing now" with the battery, and a
+     * second one within a minute doesn't ring again.
+     */
+    private void checkFindMe()throws Exception{android.content.Context ctx=getTargetContext();long now=System.currentTimeMillis();
+        android.content.SharedPreferences fp=ctx.getSharedPreferences("find_phone",0);fp.edit().clear().commit();
+        android.media.AudioManager am=ctx.getSystemService(android.media.AudioManager.class);int before=Math.max(1,am.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM)/2);am.setStreamVolume(android.media.AudioManager.STREAM_ALARM,before,0);
+        ChatSettings settings=new ChatSettings(ctx);Outbox outbox=new Outbox(ctx);
+        try(PairedStore store=new PairedStore(ctx)){
+            store.chat(new JSONObject("{conversationID:'find-a',name:'Fay Find',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'fa',number:'+15557770171'},fullName:'Fay Find',firstName:'Fay'}]}"));
+            store.chat(new JSONObject("{conversationID:'find-b',name:'Finn Find',type:'RCS',lastMessageTimestamp:"+now*1000+",participants:[{ID:{participantID:'me',number:'+15550000000'},isMe:true},{ID:{participantID:'fb',number:'+15557770172'},fullName:'Finn Find',firstName:'Finn'}]}"));
+            settings.setPinned("find-a",true);settings.setPinned("find-b",false);
+            check(FindMyPhone.setWord(ctx,"Pineapple")&&!FindMyPhone.setWord(ctx,"two words"),"The code word should take one word and refuse two");
+            java.util.function.BiFunction<String,String[],JSONObject> text=(chat,w)->{try{return new JSONObject().put("messageID",w[0]).put("conversationID",chat).put("participantID",chat.equals("find-a")?"fa":"fb").put("timestamp",System.currentTimeMillis()*1000)
+                .put("messageStatus",new JSONObject().put("status","INCOMING_COMPLETE")).put("messageInfo",new org.json.JSONArray().put(new JSONObject().put("messageContent",new JSONObject().put("content",w[1]))));}catch(Exception e){throw new RuntimeException(e);}};
+            check(!FindMyPhone.arrived(ctx,store,text.apply("find-b",new String[]{"fm-1","/findme"}),store.chat("find-b")),"A /findme without the code word, from someone not pinned, rang");
+            check(FindMyPhone.arrived(ctx,store,text.apply("find-b",new String[]{"fm-2","/findme PINEAPPLE"}),store.chat("find-b")),"/findme with the code word (in capitals) didn't ring");
+            check(waitUntil(FindMyPhone::ringing,3000),"It didn't start ringing");
+            check(am.getStreamVolume(android.media.AudioManager.STREAM_ALARM)==am.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM),"The alarm volume wasn't turned all the way up");
+            boolean replied=false;for(JSONObject o:outbox.forChat("find-b"))if(o.optString("text").startsWith("Ringing now"))replied=true;
+            check(replied,"It didn't answer \"Ringing now\"");
+            check(FindMyPhone.arrived(ctx,store,text.apply("find-b",new String[]{"fm-3","/findme pineapple"}),store.chat("find-b")),"A second /findme within a minute wasn't taken");
+            int replies=0;for(JSONObject o:outbox.forChat("find-b"))if(o.optString("text").startsWith("Ringing now"))replies++;
+            check(replies==1,"A second /findme within a minute answered again ("+replies+" answers)");
+            FindMyPhone.stop(ctx);check(waitUntil(()->!FindMyPhone.ringing(),3000),"\"Found it\" didn't stop the ringing");
+            check(am.getStreamVolume(android.media.AudioManager.STREAM_ALARM)==before,"The alarm volume wasn't put back");
+            // A pinned chat needs no word (after the minute has passed).
+            fp.edit().putLong("last_at",0).commit();
+            check(FindMyPhone.arrived(ctx,store,text.apply("find-a",new String[]{"fm-4","/findme"}),store.chat("find-a")),"/findme from a pinned chat didn't ring");
+            FindMyPhone.stop(ctx);check(waitUntil(()->!FindMyPhone.ringing(),3000),"It didn't stop after the pinned /findme");
+            // Turned off: nothing rings.
+            FindMyPhone.setOn(ctx,false);fp.edit().putLong("last_at",0).commit();
+            check(!FindMyPhone.arrived(ctx,store,text.apply("find-a",new String[]{"fm-5","/findme"}),store.chat("find-a")),"With Find my phone off, /findme still rang");}
+        finally{FindMyPhone.stop(ctx);fp.edit().clear().commit();settings.setPinned("find-a",false);
+            for(String chat:new String[]{"find-a","find-b"})for(JSONObject o:outbox.forChat(chat))outbox.remove(o.optString("id"));
+            try(PairedStore store=new PairedStore(ctx)){store.deleteChat("find-a");store.deleteChat("find-b");}}}
     /** Search boxes have an ✕ while there's text: settings search, typed into and cleared with it, shows all the pages again. */
     private void checkSearchClear(PairedActivity a)throws Exception{
         onMainCall(()->method("openSettings").invoke(a));waitForIdleSync();
@@ -4221,6 +4258,7 @@ public final class OnDeviceSmoke extends Instrumentation {
         checkSongPlaying((PairedActivity)activity);
         checkChatReminder((PairedActivity)activity);
         checkPeekPickSwipe((PairedActivity)activity);
+        checkFindMe();
         checkSearchClear((PairedActivity)activity);
         checkBirthdayAndTracking((PairedActivity)activity);
         checkSuggestionsAndTranslate((PairedActivity)activity);

@@ -5078,6 +5078,11 @@ public class PairedActivity extends Activity {
     void editKeywords(){EditText e=input("Words or phrases, separated by commas");e.setText(getSharedPreferences("paired",MODE_PRIVATE).getString("alert_keywords",""));
         new AlertDialog.Builder(this).setTitle("Keyword alerts").setMessage("When a message contains one of these, you're notified even if that chat is muted or snoozed.").setView(e)
             .setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{getSharedPreferences("paired",MODE_PRIVATE).edit().putString("alert_keywords",e.getText().toString().trim()).apply();settings();}).show();}
+    /** Settings: the /findme code word. One word (no spaces), any case; empty turns the code word off. */
+    void editFindWord(Runnable after){EditText e=input("Code word");e.setText(FindMyPhone.word(this));e.setSingleLine(true);
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Code word").setMessage("Anyone who texts /findme and this word makes your phone ring. One word, no spaces; capitals don't matter. Leave it empty to turn it off.").setView(e)
+            .setNegativeButton("Cancel",null).setPositiveButton("Save",null).show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{if(!FindMyPhone.setWord(this,e.getText().toString())){e.setError("One word, no spaces");return;}d.dismiss();if(after!=null)after.run();});}
     // Busy auto-reply
     /** Offers to put the Busy tile in Quick Settings (Android asks to confirm). */
     void addBusyTile(){android.app.StatusBarManager bar=getSystemService(android.app.StatusBarManager.class);
